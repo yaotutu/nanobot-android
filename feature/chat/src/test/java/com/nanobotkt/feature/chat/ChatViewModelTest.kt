@@ -3,6 +3,7 @@ package com.nanobotkt.feature.chat
 import android.net.TestUri
 import android.net.Uri
 import com.nanobotkt.core.model.CliAppInfo
+import com.nanobotkt.core.model.GatewayProfileProvider
 import com.nanobotkt.core.model.McpPresetInfo
 import com.nanobotkt.core.model.OutboundMedia
 import com.nanobotkt.core.model.SkillSummary
@@ -13,6 +14,7 @@ import com.nanobotkt.core.persistence.ComposerDraftPayload
 import com.nanobotkt.core.persistence.ComposerDraftRecord
 import com.nanobotkt.core.persistence.ComposerDraftStore
 import com.nanobotkt.core.persistence.ComposerRecentsStore
+import com.nanobotkt.core.persistence.composerProfileKey
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -47,6 +49,45 @@ class ChatViewModelTest {
     private val voiceRecorder = FakeVoiceRecorder()
     private val composerRecentsStore = FakeComposerRecentsStore()
     private val composerDraftStore = FakeComposerDraftStore()
+    private var activeProfileId = "test-profile"
+
+    @Test
+    fun `opening the same session after profile change loads only the new draft`() = runTest {
+        val sessionKey = "websocket:a"
+        val scopeKey = "session:websocket:a:a"
+        composerDraftStore.save(scopeKey, 99, ComposerDraftPayload("legacy draft", 12))
+        val viewModel = viewModel()
+        viewModel.open(sessionKey, "a")
+        runCurrent()
+        assertEquals("", viewModel.composer.value.text)
+        viewModel.updateText("old profile draft")
+        advanceUntilIdle()
+
+        // 相同会话名也必须重新绑定；旧内容只能写回旧身份，新身份读取自己的草稿。
+        activeProfileId = "other-profile"
+        val otherKey = composerProfileKey(activeProfileId, scopeKey)
+        composerDraftStore.save(otherKey, 1, ComposerDraftPayload("new profile draft", 17))
+        viewModel.open(sessionKey, "a")
+        advanceUntilIdle()
+
+        assertEquals("new profile draft", viewModel.composer.value.text)
+        assertEquals("old profile draft", composerDraftStore.records.getValue(composerProfileKey("test-profile", scopeKey)).payload.text)
+    }
+
+    @Test
+    fun `explicit new topic still clears its draft when another session opens before hydration`() = runTest {
+        val draftKey = composerProfileKey(activeProfileId, "new-topic")
+        composerDraftStore.save(draftKey, 7, ComposerDraftPayload("previous topic", 14))
+        val viewModel = viewModel()
+
+        // 不让清空协程提前运行，模拟清空事务等待期间用户立刻点开已有会话。
+        viewModel.startNewTopic()
+        viewModel.open("websocket:a", "a")
+        advanceUntilIdle()
+
+        assertFalse(composerDraftStore.records.containsKey(draftKey))
+        assertEquals("websocket:a", repository.state.value.sessionKey)
+    }
 
     @Test
     fun `opening a different session resets composer and active recording`() = runTest {
@@ -86,7 +127,7 @@ class ChatViewModelTest {
         runCurrent()
         assertEquals(
             "大海为什么是蓝色的？",
-            composerDraftStore.records.getValue("new-topic").payload.text,
+            composerDraftStore.records.getValue(composerProfileKey("test-profile", "new-topic")).payload.text,
         )
 
         viewModel.startNewTopic()
@@ -95,14 +136,14 @@ class ChatViewModelTest {
         // “新建对话”是明确的重新开始动作：内存输入与可恢复磁盘草稿都必须一起清空，
         // 否则当前界面虽然暂时为空，进程重建后旧问题仍会再次回到输入框。
         assertEquals(ComposerUiState(), viewModel.composer.value)
-        assertFalse(composerDraftStore.records.containsKey("new-topic"))
+        assertFalse(composerDraftStore.records.containsKey(composerProfileKey("test-profile", "new-topic")))
         assertEquals(2, repository.startNewTopicCount)
     }
 
     @Test
     fun `restoring new topic keeps its process recovery draft`() = runTest {
         composerDraftStore.save(
-            scopeKey = "new-topic",
+            scopeKey = composerProfileKey("test-profile", "new-topic"),
             revision = 5L,
             payload = ComposerDraftPayload(text = "进程恢复草稿", cursorPosition = 3),
         )
@@ -381,7 +422,7 @@ class ChatViewModelTest {
         viewModel.send()
         runCurrent()
 
-        val stored = composerDraftStore.records.getValue("session:websocket:a:a")
+        val stored = composerDraftStore.records.getValue(composerProfileKey("test-profile", "session:websocket:a:a"))
         assertEquals("a very long question", stored.payload.text)
         assertEquals(7, stored.payload.cursorPosition)
         assertEquals("quoted answer", stored.payload.quotedContext)
@@ -445,7 +486,7 @@ class ChatViewModelTest {
         assertEquals("context", viewModel.composer.value.quotedContext)
         assertEquals("server_rejected", viewModel.composer.value.error)
         assertFalse(viewModel.composer.value.sending)
-        assertEquals("retry me", composerDraftStore.records.getValue("session:websocket:a:a").payload.text)
+        assertEquals("retry me", composerDraftStore.records.getValue(composerProfileKey("test-profile", "session:websocket:a:a")).payload.text)
     }
 
     @Test
@@ -464,7 +505,7 @@ class ChatViewModelTest {
         assertFalse(viewModel.composer.value.sending)
         assertEquals(
             "keep after disconnect",
-            composerDraftStore.records.getValue("session:websocket:a:a").payload.text,
+            composerDraftStore.records.getValue(composerProfileKey("test-profile", "session:websocket:a:a")).payload.text,
         )
     }
 
@@ -481,14 +522,14 @@ class ChatViewModelTest {
 
         assertEquals(
             "lock screen now",
-            composerDraftStore.records.getValue("session:websocket:a:a").payload.text,
+            composerDraftStore.records.getValue(composerProfileKey("test-profile", "session:websocket:a:a")).payload.text,
         )
     }
 
     @Test
     fun `new view model restores draft but never sends it automatically`() = runTest {
         composerDraftStore.save(
-            scopeKey = "session:websocket:a:a",
+            scopeKey = composerProfileKey("test-profile", "session:websocket:a:a"),
             revision = 7L,
             payload =
                 ComposerDraftPayload(
@@ -551,7 +592,7 @@ class ChatViewModelTest {
     @Test
     fun `draft typed during hydration cannot send until disk revision is reconciled`() = runTest {
         composerDraftStore.save(
-            scopeKey = "session:websocket:a:a",
+            scopeKey = composerProfileKey("test-profile", "session:websocket:a:a"),
             revision = 4L,
             payload = ComposerDraftPayload(text = "older disk draft", cursorPosition = 4),
         )
@@ -586,7 +627,7 @@ class ChatViewModelTest {
     @Test
     fun `background final flush waits for hydration and persists the users newer text`() = runTest {
         composerDraftStore.save(
-            scopeKey = "session:websocket:a:a",
+            scopeKey = composerProfileKey("test-profile", "session:websocket:a:a"),
             revision = 8L,
             payload = ComposerDraftPayload(text = "stale disk text", cursorPosition = 3),
         )
@@ -605,7 +646,7 @@ class ChatViewModelTest {
         loadGate.complete(Unit)
         advanceUntilIdle()
 
-        val persisted = composerDraftStore.records.getValue("session:websocket:a:a")
+        val persisted = composerDraftStore.records.getValue(composerProfileKey("test-profile", "session:websocket:a:a"))
         assertEquals("text typed immediately before lock", persisted.payload.text)
         assertTrue(persisted.revision > 8L)
     }
@@ -620,7 +661,7 @@ class ChatViewModelTest {
         advanceUntilIdle()
         assertEquals(
             "old text that must not return",
-            composerDraftStore.records.getValue("session:websocket:a:a").payload.text,
+            composerDraftStore.records.getValue(composerProfileKey("test-profile", "session:websocket:a:a")).payload.text,
         )
 
         // 清空动作会产生一个比磁盘记录更新的 revision。持久化层必须按 scope 删除旧记录，
@@ -628,7 +669,7 @@ class ChatViewModelTest {
         firstViewModel.updateText("")
         advanceTimeBy(250L)
         advanceUntilIdle()
-        assertFalse(composerDraftStore.records.containsKey("session:websocket:a:a"))
+        assertFalse(composerDraftStore.records.containsKey(composerProfileKey("test-profile", "session:websocket:a:a")))
 
         val recreatedViewModel = viewModel()
         recreatedViewModel.open("websocket:a", "a")
@@ -641,7 +682,7 @@ class ChatViewModelTest {
     @Test
     fun `typing during hydration wins over an older persisted draft`() = runTest {
         composerDraftStore.save(
-            scopeKey = "session:websocket:a:a",
+            scopeKey = composerProfileKey("test-profile", "session:websocket:a:a"),
             revision = 4L,
             payload = ComposerDraftPayload(text = "old disk text", cursorPosition = 4),
         )
@@ -661,7 +702,7 @@ class ChatViewModelTest {
         advanceUntilIdle()
         assertEquals(
             "new local text",
-            composerDraftStore.records.getValue("session:websocket:a:a").payload.text,
+            composerDraftStore.records.getValue(composerProfileKey("test-profile", "session:websocket:a:a")).payload.text,
         )
     }
 
@@ -839,6 +880,10 @@ class ChatViewModelTest {
         voiceRecorder,
         composerRecentsStore,
         composerDraftStore,
+        // JVM 测试走与生产相同的身份命名空间。
+        object : GatewayProfileProvider {
+            override fun currentProfileId() = activeProfileId
+        },
     )
 }
 
@@ -910,8 +955,8 @@ private class FakeComposerDraftStore : ComposerDraftStore {
         return true
     }
 
-    override suspend fun deleteAll() {
-        records.clear()
+    override suspend fun deleteProfile(profileId: String) {
+        records.keys.removeAll { it.startsWith(composerProfileKey(profileId, "")) }
     }
 }
 

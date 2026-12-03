@@ -3,6 +3,7 @@ package com.nanobotkt.feature.chat
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.nanobotkt.core.model.GatewayProfileProvider
 import com.nanobotkt.core.model.SessionAutomationJob
 import com.nanobotkt.core.model.SlashCommand
 import com.nanobotkt.core.model.UiCliAppAttachment
@@ -11,6 +12,7 @@ import com.nanobotkt.core.model.WorkspaceScope
 import com.nanobotkt.core.persistence.ComposerDraftRecord
 import com.nanobotkt.core.persistence.ComposerDraftStore
 import com.nanobotkt.core.persistence.ComposerRecentsStore
+import com.nanobotkt.core.persistence.ComposerQueueScope
 import com.nanobotkt.core.persistence.ComposerQueueStore
 import com.nanobotkt.core.persistence.ComposerQueue
 import com.nanobotkt.core.persistence.ComposerQueueDelivery
@@ -35,6 +37,7 @@ constructor(
     private val voiceRecorder: VoiceRecorder,
     private val composerRecentsStore: ComposerRecentsStore,
     private val composerDraftStore: ComposerDraftStore,
+    private val profileProvider: GatewayProfileProvider,
     private val queueStore: ComposerQueueStore? = null,
 ) : ViewModel() {
     val state: StateFlow<ChatUiState> = repository.state
@@ -51,7 +54,9 @@ constructor(
             transcribe = repository::transcribeAudio,
         )
 
-    private var openedSessionKey: String? = null
+    // 同名会话在不同 Gateway 或登录身份下有独立的草稿。
+    private var openedComposerScope: ComposerDraftScope? = null
+    private var composerProfileId: String? = null
 
     fun open(
         sessionKey: String,
@@ -61,12 +66,16 @@ constructor(
     ) {
         // 预览内容属于当前会话，重新打开会话时先关闭，避免旧文件内容短暂残留。
         repository.clearFilePreview()
-        if (openedSessionKey != sessionKey) {
+        val profileId = profileProvider.currentProfileId() ?: return
+        bindComposerProfile(profileId)
+        val target = existingComposerScope(profileId, sessionKey, chatId)
+        if (openedComposerScope != target) {
             voiceCoordinator.reset()
-            composerCoordinator.switchScope(existingComposerScope(sessionKey, chatId))
-            openedSessionKey = sessionKey
+            composerCoordinator.switchScope(target)
+            openedComposerScope = target
         }
         repository.openSession(sessionKey, chatId, workspaceScope, modelPreset)
+        loadQueue(ComposerQueueScope(profileId, sessionKey))
     }
 
     /** 用户明确点击“新建对话”：旧的新主题草稿属于被放弃的输入，必须从内存和磁盘一起清空。 */
@@ -80,6 +89,8 @@ constructor(
     fun restoreNewTopic() = enterNewTopic(restoreComposerDraft = true)
 
     private fun enterNewTopic(workspaceScope: WorkspaceScope? = null, restoreComposerDraft: Boolean) {
+        val profileId = profileProvider.currentProfileId() ?: return
+        bindComposerProfile(profileId)
         repository.clearFilePreview()
         voiceCoordinator.reset()
         // Composer 的草稿作用域与 Repository 的新主题 Workspace 必须使用同一个解析结果。
@@ -88,11 +99,21 @@ constructor(
             ?: state.value.workspaces?.defaultScope
             ?: state.value.workspaceScope
         composerCoordinator.switchScope(
-            target = newTopicComposerScope(resolvedScope?.projectPath),
+            target = newTopicComposerScope(profileId),
             restoreTargetDraft = restoreComposerDraft,
         )
-        openedSessionKey = null
+        openedComposerScope = null
+        loadQueue(null)
         repository.startNewTopic(resolvedScope)
+    }
+
+    private fun bindComposerProfile(profileId: String) {
+        if (composerProfileId == profileId) return
+        // 普通会话切换仍保存草稿；只有离开认证身份才淘汰旧 scope，避免清理后被回写。
+        composerCoordinator.clearScope()
+        openedComposerScope = null
+        clearQueueScope()
+        composerProfileId = profileId
     }
 
     fun setWorkspaceScope(workspaceScope: WorkspaceScope) {
@@ -300,7 +321,7 @@ constructor(
     private val mutableQueue = MutableStateFlow(ChatQueueState())
     internal val queue = mutableQueue.asStateFlow()
     internal val queueConnectionGeneration = repository.queueConnectionGeneration
-    private val queueJobs = mutableMapOf<String, Job>()
+    private val queueJobs = mutableMapOf<ComposerQueueScope, Job>()
 
     /** 离开认证范围时先清空可见快照；换回同一会话也必须从数据库重新加载。 */
     fun clearQueueScope() {
@@ -309,16 +330,23 @@ constructor(
         queueJobs.values.toList().forEach { it.cancel() }
     }
 
+    /** 首条消息可先于 Sidebar 建立会话；立即绑定该会话，不等待列表发现新条目。 */
+    internal fun loadQueueForSession(sessionKey: String?) {
+        val profileId = composerProfileId ?: return
+        if (profileId != profileProvider.currentProfileId() || state.value.sessionKey != sessionKey) return
+        loadQueue(sessionKey?.let { ComposerQueueScope(profileId, it) })
+    }
+
     /** 只恢复当前会话；迟到结果不能使另一个会话显示旧队列。 */
-    internal fun loadQueue(sessionKey: String?) {
-        if (mutableQueue.value.sessionKey == sessionKey) return
-        mutableQueue.value = ChatQueueState(sessionKey)
-        if (sessionKey != null) {
+    private fun loadQueue(target: ComposerQueueScope?) {
+        if (mutableQueue.value.scope == target) return
+        mutableQueue.value = ChatQueueState(scope = target)
+        if (target != null) {
             // 返回原会话时先等待该会话活跃的发送或落盘结束，避免把活跃发送当成崩溃遗留。
-            val previous = queueJobs[sessionKey]
+            val previous = queueJobs[target]
             changeQueue {
                 previous?.join()
-                it.recover(sessionKey)
+                it.recover(target)
             }
         }
     }
@@ -326,14 +354,16 @@ constructor(
     private fun changeQueue(operation: suspend (ComposerQueueStore) -> ComposerQueue) {
         val store = queueStore ?: return
         val before = mutableQueue.value
-        val key = before.sessionKey ?: return
-        if (before.busy) return
+        val key = before.scope ?: return
+        if (before.busy || profileProvider.currentProfileId() != key.profileId) return
         val pending = before.copy(busy = true, failed = false)
         mutableQueue.value = pending
         val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
             try {
                 val result = operation(store)
-                if (mutableQueue.value === pending) mutableQueue.value = before.copy(queue = result, failed = false)
+                if (mutableQueue.value === pending && profileProvider.currentProfileId() == key.profileId) {
+                    mutableQueue.value = before.copy(queue = result, failed = false)
+                }
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
@@ -356,7 +386,9 @@ constructor(
             (draft.text.isBlank() && draft.attachments.isEmpty() && draft.quotedContext.isNullOrBlank())
         ) return
         val epoch = composerCoordinator.epoch
-        val scope = existingComposerScope(key, chatId)
+        val owner = mutableQueue.value.scope ?: return
+        if (profileProvider.currentProfileId() != owner.profileId) return
+        val scope = existingComposerScope(owner.profileId, key, chatId)
         val payload = draft.toDraftPayload(scope)
         composerCoordinator.value = draft.copy(sending = true)
         changeQueue { store ->
@@ -364,7 +396,7 @@ constructor(
                 // 先锁定草稿快照，再在同一 Room 事务中转移所有权；断电也不会留下两份可发正文。
                 composerCoordinator.handOffDraft(epoch, draft) { target ->
                     check(target == scope)
-                    store.enqueue(key, UUID.randomUUID().toString(), payload,
+                    store.enqueue(owner, UUID.randomUUID().toString(), payload,
                         ComposerDraftRecord(scope.key, draft.revision, payload), autoSend = chat.activeTurnId != null)
                 }
             } finally {
@@ -376,17 +408,17 @@ constructor(
     }
 
     internal fun editQueued(id: String, text: String) {
-        val key = mutableQueue.value.sessionKey ?: return
+        val key = mutableQueue.value.scope ?: return
         changeQueue { it.edit(key, id, text) }
     }
 
     internal fun removeQueued(id: String) {
-        val key = mutableQueue.value.sessionKey ?: return
+        val key = mutableQueue.value.scope ?: return
         changeQueue { it.remove(key, id) }
     }
 
     internal fun moveQueuedUp(id: String) {
-        val key = mutableQueue.value.sessionKey ?: return
+        val key = mutableQueue.value.scope ?: return
         changeQueue { it.moveUp(key, id) }
     }
 
@@ -405,6 +437,8 @@ constructor(
         val chatId = chat.chatId ?: return
         val guard = ChatSessionGuard(key, chatId)
         val queueState = mutableQueue.value
+        val owner = queueState.scope ?: return
+        if (owner.profileId != profileProvider.currentProfileId()) return
         val head = queueState.queue.items.firstOrNull()?.takeIf { it.id == id } ?: return
         if (queueState.sessionKey != key || chat.loading || chat.sendingTurnIds.isNotEmpty() ||
             composerCoordinator.value.sending || (automatic && head.delivery == ComposerQueueDelivery.WAITING &&
@@ -412,20 +446,21 @@ constructor(
         ) return
         changeQueue { store ->
             val inspected = repository.inspectQueue(guard, id)
-            if (mutableQueue.value.sessionKey != key || state.value.sessionKey != key) return@changeQueue queueState.queue
+            if (mutableQueue.value.scope != owner || state.value.sessionKey != key ||
+                profileProvider.currentProfileId() != owner.profileId) return@changeQueue queueState.queue
             if (head.delivery == ComposerQueueDelivery.UNKNOWN) {
-                return@changeQueue if (inspected == QueueInspection.Accepted) store.acknowledge(key, id) else queueState.queue
+                return@changeQueue if (inspected == QueueInspection.Accepted) store.acknowledge(owner, id) else queueState.queue
             }
             if (inspected != (if (guide) QueueInspection.Active else QueueInspection.Idle) ||
                 (automatic && stoppedQueueSession == key)
             ) return@changeQueue queueState.queue
-            val item = store.claimHead(key, id)?.items?.firstOrNull() ?: return@changeQueue queueState.queue
+            val item = store.claimHead(owner, id)?.items?.firstOrNull() ?: return@changeQueue queueState.queue
             val latest = state.value
-            if (latest.sessionKey != key || latest.chatId != chatId ||
+            if (latest.sessionKey != key || latest.chatId != chatId || profileProvider.currentProfileId() != owner.profileId ||
                 (guide && (chat.activeTurnId == null || latest.activeTurnId != chat.activeTurnId)) ||
                 (!guide && latest.activeTurnId != null) || latest.stoppingTurnId != null ||
                 (automatic && stoppedQueueSession == key)
-            ) return@changeQueue store.releaseUnsent(key, id)
+            ) return@changeQueue store.releaseUnsent(owner, id)
             val payload = item.payload
             try {
                 when (repository.send(
@@ -437,14 +472,14 @@ constructor(
                         sessionGuard = guard, persistedTurnId = id,
                     ),
                 )) {
-                    ChatSendOutcome.Accepted -> store.acknowledge(key, id)
-                    is ChatSendOutcome.FailedRetained -> store.markUnknown(key, id)
+                    ChatSendOutcome.Accepted -> store.acknowledge(owner, id)
+                    is ChatSendOutcome.FailedRetained -> store.markUnknown(owner, id)
                 }
             } catch (error: CancellationException) {
                 // 磁盘仍为发送中，冷启动将其变为待核对而不会重复发出。
                 throw error
             } catch (_: Exception) {
-                store.markUnknown(key, id)
+                store.markUnknown(owner, id)
             }
         }
     }
@@ -452,6 +487,8 @@ constructor(
     private var stoppedQueueSession: String? = null
 
     fun send() {
+        // 即使旧界面的点击在账号切换后到达，也不能发送上一登录范围的正文。
+        if (composerProfileId == null || composerProfileId != profileProvider.currentProfileId()) return
         val current = composerCoordinator.value
         // 产品取舍：服务端仍有 active turn 时，主按钮和业务入口都只允许 Stop。
         // 这里的业务 guard 不能只依赖 UI，否则 IME Send、无障碍动作或迟到点击仍可能绕过按钮。
@@ -626,8 +663,11 @@ constructor(
         // Stop 只停止当前服务端 turn，绝不修改用户正在编辑的下一份 Draft。
         val key = state.value.sessionKey
         stoppedQueueSession = key
+        val owner = mutableQueue.value.scope?.takeIf {
+            it.sessionKey == key && it.profileId == profileProvider.currentProfileId()
+        }
         val store = queueStore
-        if (key == null || store == null) {
+        if (owner == null || store == null) {
             repository.stop()
             return
         }
@@ -636,18 +676,19 @@ constructor(
         viewModelScope.launch {
             try {
                 // 先落盘暂停意图，再发 Stop。即使回执前进程被杀，恢复后也不会自动出队。
-                val paused = store.pauseAutomatic(key)
+                val paused = store.pauseAutomatic(owner)
                 val ui = mutableQueue.value
-                if (ui.sessionKey == key && !ui.busy) mutableQueue.value = ui.copy(queue = paused)
+                if (ui.scope == owner && !ui.busy) mutableQueue.value = ui.copy(queue = paused)
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
                 val ui = mutableQueue.value
                 // 保留进行中操作的状态实例，避免其完成时无法释放 busy。
-                if (ui.sessionKey == key && !ui.busy) mutableQueue.value = ui.copy(failed = true)
+                if (ui.scope == owner && !ui.busy) mutableQueue.value = ui.copy(failed = true)
             }
             // 本地队列读取失败时仍应停止原回合，切换会话或回合后则放弃迟到的停止动作。
-            if (state.value.sessionKey == key && state.value.chatId == chatId && state.value.activeTurnId == turnId) {
+            if (profileProvider.currentProfileId() == owner.profileId && state.value.sessionKey == key &&
+                state.value.chatId == chatId && state.value.activeTurnId == turnId) {
                 repository.stop()
             }
         }
@@ -675,8 +716,10 @@ constructor(
 
 /** 队列 UI 快照与所属会话绑定，避免切换页面时误操作上一条会话。 */
 internal data class ChatQueueState(
-    val sessionKey: String? = null,
+    val scope: ComposerQueueScope? = null,
     val queue: ComposerQueue = ComposerQueue(),
     val busy: Boolean = false,
     val failed: Boolean = false,
-)
+) {
+    val sessionKey: String? get() = scope?.sessionKey
+}

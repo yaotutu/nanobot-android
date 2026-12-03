@@ -79,34 +79,34 @@ class ComposerDraftStoreInstrumentedTest {
     }
 
     @Test
-    fun deleteAllRemovesPrivateDrafts() = runBlocking {
+    fun deleteProfileRemovesPrivateDrafts() = runBlocking {
         store.save(SCOPE, revision = 1L, payload = payload("private draft"))
-        store.save("new-topic", revision = 2L, payload = payload("another draft"))
+        store.save(composerProfileKey(PROFILE, "new-topic"), revision = 2L, payload = payload("another draft"))
 
-        store.deleteAll()
+        store.deleteProfile(PROFILE)
 
         assertNull(store.load(SCOPE))
-        assertNull(store.load("new-topic"))
+        assertNull(store.load(composerProfileKey(PROFILE, "new-topic")))
     }
 
     @Test
     fun queueRestoresInSessionOrderAndCannotBypassAnUnconfirmedHead() = runBlocking {
         // 两个存储实例模拟进程重建，第二个实例只能从 Room 读取队列，不共享旧实例内存。
         val before = ComposerQueueStore(dao, Json)
-        before.enqueue("chat-a", "first", payload("first").copy(sessionKey = "chat-a"))
-        before.enqueue("chat-a", "second", payload("second").copy(sessionKey = "chat-a"))
-        before.edit("chat-a", "second", "edited second")
-        before.moveUp("chat-a", "second")
-        requireNotNull(before.claimHead("chat-a", "second"))
+        before.enqueue(ComposerQueueScope(PROFILE, "chat-a"), "first", payload("first").copy(sessionKey = "chat-a"))
+        before.enqueue(ComposerQueueScope(PROFILE, "chat-a"), "second", payload("second").copy(sessionKey = "chat-a"))
+        before.edit(ComposerQueueScope(PROFILE, "chat-a"), "second", "edited second")
+        before.moveUp(ComposerQueueScope(PROFILE, "chat-a"), "second")
+        requireNotNull(before.claimHead(ComposerQueueScope(PROFILE, "chat-a"), "second"))
 
         val after = ComposerQueueStore(dao, Json)
-        val recovered = after.recover("chat-a")
+        val recovered = after.recover(ComposerQueueScope(PROFILE, "chat-a"))
         assertEquals(listOf("edited second", "first"), recovered.items.map { it.payload.text })
         assertEquals(ComposerQueueDelivery.UNKNOWN, recovered.items.first().delivery)
-        assertNull(after.claimHead("chat-a", "first"))
-        assertTrue(after.recover("chat-b").items.isEmpty())
-        store.deleteAll()
-        assertTrue(after.recover("chat-a").items.isEmpty())
+        assertNull(after.claimHead(ComposerQueueScope(PROFILE, "chat-a"), "first"))
+        assertTrue(after.recover(ComposerQueueScope(PROFILE, "chat-b")).items.isEmpty())
+        store.deleteProfile(PROFILE)
+        assertTrue(after.recover(ComposerQueueScope(PROFILE, "chat-a")).items.isEmpty())
     }
 
     @Test
@@ -114,15 +114,38 @@ class ComposerDraftStoreInstrumentedTest {
         val queue = ComposerQueueStore(dao, Json)
         val body = payload("local test").copy(sessionKey = "chat-a")
         store.save(SCOPE, 12, body)
-        queue.enqueue("chat-a", "turn", body, ComposerDraftRecord(SCOPE, 12, body), autoSend = true)
+        queue.enqueue(ComposerQueueScope(PROFILE, "chat-a"), "turn", body, ComposerDraftRecord(SCOPE, 12, body), autoSend = true)
         // 移交成功后原草稿不得复活；未接触网络的认领释放后仍能安全暂停并恢复。
         assertNull(store.load(SCOPE))
-        requireNotNull(queue.claimHead("chat-a", "turn"))
-        queue.releaseUnsent("chat-a", "turn")
-        queue.pauseAutomatic("chat-a")
-        val recovered = ComposerQueueStore(dao, Json).recover("chat-a").items.single()
+        requireNotNull(queue.claimHead(ComposerQueueScope(PROFILE, "chat-a"), "turn"))
+        queue.releaseUnsent(ComposerQueueScope(PROFILE, "chat-a"), "turn")
+        queue.pauseAutomatic(ComposerQueueScope(PROFILE, "chat-a"))
+        val recovered = ComposerQueueStore(dao, Json).recover(ComposerQueueScope(PROFILE, "chat-a")).items.single()
         assertEquals(ComposerQueueDelivery.WAITING, recovered.delivery)
         assertFalse(recovered.autoSend)
+    }
+
+    @Test
+    fun profileCleanupKeepsOtherProfilesAndIgnoresLegacyRows() = runBlocking {
+        // 两套认证配置复用会话名，旧版本留下的未归属记录也不能成为新配置的发送来源。
+        val a = ComposerQueueScope("profile-a", "chat-a")
+        val b = ComposerQueueScope("profile-b", "chat-a")
+        val queue = ComposerQueueStore(dao, Json)
+        val draftA = composerProfileKey(a.profileId, "new-topic")
+        val draftB = composerProfileKey(b.profileId, "new-topic")
+        store.save("new-topic", 99, payload("legacy"))
+        store.save(draftA, 1, payload("draft A"))
+        store.save(draftB, 1, payload("draft B"))
+        queue.enqueue(a, "turn-a", payload("queue A").copy(sessionKey = a.sessionKey))
+        queue.enqueue(b, "turn-b", payload("queue B").copy(sessionKey = b.sessionKey))
+
+        store.deleteProfile(a.profileId)
+
+        assertNull(store.load(draftA))
+        assertEquals("draft B", store.load(draftB)?.payload?.text)
+        assertTrue(queue.recover(a).items.isEmpty())
+        assertEquals("queue B", queue.recover(b).items.single().payload.text)
+        assertNull(store.load(composerProfileKey("profile-c", "new-topic")))
     }
 
     private fun payload(text: String) =
@@ -133,6 +156,7 @@ class ComposerDraftStoreInstrumentedTest {
         )
 
     private companion object {
-        const val SCOPE = "session:test:chat"
+        const val PROFILE = "test-profile"
+        val SCOPE = composerProfileKey(PROFILE, "session:test:chat")
     }
 }

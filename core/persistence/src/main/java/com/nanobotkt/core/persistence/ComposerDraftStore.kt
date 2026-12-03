@@ -34,9 +34,7 @@ data class ComposerDraftAttachment(
 /**
  * 单个 Composer 草稿的完整可编辑内容。
  *
- * 持久化层只保存“用户正在编辑什么”，不保存待发送队列、自动重发记录或投递状态。服务端是否收到消息
- * 无法由客户端可靠推断，因此进程恢复后只恢复草稿、绝不自动发送，避免为了不可实现的 exactly-once
- * 语义引入复杂状态机。
+ * 草稿与已入队内容共用载荷格式，但投递状态只由消息队列保存。
  */
 @Serializable
 data class ComposerDraftPayload(
@@ -54,13 +52,19 @@ data class ComposerDraftRecord(
     val payload: ComposerDraftPayload,
 )
 
+/** 用长度标记隔离认证主体，旧版本的无归属键不会落入任何登录范围。 */
+fun composerProfileKey(profileId: String, scopeKey: String): String {
+    require(profileId.isNotBlank())
+    return "profile:${profileId.length}:$profileId:$scopeKey"
+}
+
 /** 每个会话作用域最多一条草稿；revision 用来阻止较慢的旧保存覆盖较新的输入。 */
 interface ComposerDraftStore {
     suspend fun load(scopeKey: String): ComposerDraftRecord?
     suspend fun save(scopeKey: String, revision: Long, payload: ComposerDraftPayload)
     suspend fun delete(scopeKey: String, expectedRevision: Long? = null): Boolean
-    /** 注销时删除旧认证主体的正文、引用与附件 data URL，避免跨账号泄漏。 */
-    suspend fun deleteAll()
+    /** 只删除离开的认证主体的正文、附件和队列，不影响此时已经激活的新身份。 */
+    suspend fun deleteProfile(profileId: String)
 }
 
 @Entity(tableName = "composer_drafts")
@@ -111,8 +115,8 @@ abstract class ComposerDraftDao {
     @Query("DELETE FROM composer_drafts WHERE scopeKey = :scopeKey AND revision = :expectedRevision")
     abstract suspend fun delete(scopeKey: String, expectedRevision: Long): Int
 
-    @Query("DELETE FROM composer_drafts")
-    abstract suspend fun deleteAll()
+    @Query("DELETE FROM composer_drafts WHERE substr(scopeKey, 1, length(:prefix)) = :prefix")
+    abstract suspend fun deleteProfile(prefix: String)
 }
 
 @Database(entities = [ComposerDraftEntity::class], version = 1, exportSchema = false)
@@ -168,8 +172,8 @@ internal class RoomComposerDraftStore(
             dao.delete(scopeKey, expectedRevision) > 0
         }
 
-    override suspend fun deleteAll() {
-        dao.deleteAll()
+    override suspend fun deleteProfile(profileId: String) {
+        dao.deleteProfile(composerProfileKey(profileId, ""))
     }
 }
 

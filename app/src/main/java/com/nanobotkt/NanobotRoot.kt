@@ -322,7 +322,9 @@ private fun ReadyRoot(
                 )
             }
     }
+    // 账号切换后即使 Sidebar 选择复用了相同键，也要重新绑定草稿与队列。
     LaunchedEffect(
+        authState.sessionEpoch,
         selected?.key,
         selected?.modelPreset,
         selected?.workspaceScope,

@@ -4,6 +4,7 @@ import android.net.Uri
 import com.nanobotkt.core.persistence.ComposerDraftAttachment
 import com.nanobotkt.core.persistence.ComposerDraftPayload
 import com.nanobotkt.core.persistence.ComposerDraftStore
+import com.nanobotkt.core.persistence.composerProfileKey
 import com.nanobotkt.core.persistence.ComposerRecentsStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -79,6 +80,15 @@ internal class ComposerStateCoordinator(
         value = transform(value)
     }
 
+    /** 身份切换时淘汰旧 hydration 和待保存任务；新身份恢复前不回写已撤销的草稿。 */
+    fun clearScope() {
+        draftSaveJob?.cancel()
+        epoch += 1L
+        currentScope = null
+        handedOffDraft = null
+        setInternal(ComposerUiState(recentCommands = recents.toList()))
+    }
+
     /**
      * 切换会话时先尽力保存旧会话快照，再按调用语义恢复或清空目标会话的唯一 Draft。
      *
@@ -128,6 +138,8 @@ internal class ComposerStateCoordinator(
                     return@withLock
                 }
 
+                // 明确清空使用捕获的身份键，即使已经切到其他会话也必须完成；过期读取则直接跳过。
+                if (epoch != expectedEpoch || currentScope != target) return@withLock
                 val loaded = runCatching { draftStore.load(target.key) }.getOrNull()
                 if (epoch != expectedEpoch || currentScope != target) return@withLock
 
@@ -307,14 +319,12 @@ internal class ComposerStateCoordinator(
     }
 }
 
-internal fun existingComposerScope(sessionKey: String, chatId: String): ComposerDraftScope =
-    ComposerDraftScope("session:$sessionKey:$chatId", sessionKey, chatId)
+internal fun existingComposerScope(profileId: String, sessionKey: String, chatId: String): ComposerDraftScope =
+    ComposerDraftScope(composerProfileKey(profileId, "session:$sessionKey:$chatId"), sessionKey, chatId)
 
-internal fun newTopicComposerScope(
-    @Suppress("UNUSED_PARAMETER") workspaceProjectPath: String?
-): ComposerDraftScope =
-    // 新主题在发送前允许切换 Workspace，因此使用唯一稳定 scope；Workspace 仍在点击发送时捕获。
-    ComposerDraftScope("new-topic", null, null)
+internal fun newTopicComposerScope(profileId: String): ComposerDraftScope =
+    // 新主题在发送前允许切换 Workspace；只按登录身份分区，Workspace 在发送时捕获。
+    ComposerDraftScope(composerProfileKey(profileId, "new-topic"), null, null)
 
 private fun ComposerUiState.hasDifferentDraftPayload(other: ComposerUiState): Boolean =
     text != other.text ||

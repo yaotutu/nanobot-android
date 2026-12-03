@@ -96,7 +96,8 @@ fun ChatScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val composer by viewModel.composer.collectAsStateWithLifecycle()
     val queue by viewModel.queue.collectAsStateWithLifecycle()
-    LaunchedEffect(state.sessionKey) { viewModel.loadQueue(state.sessionKey) }
+    // 新会话首次发送后 Repository 会先发布会话标识，队列入口无需等待 Sidebar 刷新。
+    LaunchedEffect(state.sessionKey) { viewModel.loadQueueForSession(state.sessionKey) }
     val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsStateWithLifecycle()
     val queueHead = queue.queue.items.firstOrNull()
     val queueConnection by viewModel.queueConnectionGeneration.collectAsStateWithLifecycle(initialValue = null)

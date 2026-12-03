@@ -449,7 +449,7 @@ class DefaultChatRepository @Inject constructor(
         scope.launch {
             restoreCachedThread(sessionKey, chatId, expectedCacheRestoreGeneration)
             if (shouldRefreshAfterRestore && mutableState.value.matchesSession(sessionKey, chatId)) {
-                refreshCanonical()
+                refreshCanonical(expectedChatId = chatId, expectedGeneration = expectedCacheRestoreGeneration)
             }
         }
     }
@@ -538,7 +538,9 @@ class DefaultChatRepository @Inject constructor(
         }
     }
     override fun refresh() {
-        scope.launch { refreshCanonical() }
+        // 手动刷新也绑定用户点击时的打开代次，排队期间切会话后不再发起旧请求。
+        val generation = synchronized(timelineWriterLock) { cacheRestoreGeneration }
+        scope.launch { refreshCanonical(expectedGeneration = generation) }
     }
 
     override fun loadOlder() {
@@ -1040,11 +1042,18 @@ class DefaultChatRepository @Inject constructor(
     override suspend fun inspectQueue(guard: ChatSessionGuard, id: String): QueueInspection {
         val connection = transport.state.value
         if (connection.status != TransportStatus.OPEN || !connection.appForeground) return QueueInspection.Unavailable
-        val result = refreshCanonical(expectedChatId = guard.chatId)
+        val generation = synchronized(timelineWriterLock) {
+            if (!mutableState.value.matchesSession(guard.sessionKey, guard.chatId)) {
+                return QueueInspection.Unavailable
+            }
+            cacheRestoreGeneration
+        }
+        val result = refreshCanonical(expectedChatId = guard.chatId, expectedGeneration = generation)
         return synchronized(timelineWriterLock) {
             val current = mutableState.value
             val latest = transport.state.value
-            if (current.sessionKey != guard.sessionKey || current.chatId != guard.chatId ||
+            if (cacheRestoreGeneration != generation ||
+                current.sessionKey != guard.sessionKey || current.chatId != guard.chatId ||
                 latest.status != TransportStatus.OPEN || !latest.appForeground ||
                 latest.canonicalRefreshGeneration != connection.canonicalRefreshGeneration ||
                 (result != CanonicalRefreshResult.AppliedSettled && result != CanonicalRefreshResult.AppliedActive)
@@ -1056,28 +1065,30 @@ class DefaultChatRepository @Inject constructor(
         }
     }
 
-    private suspend fun refreshCanonical(expectedChatId: String? = null): CanonicalRefreshResult = canonicalRefreshMutex.withLock {
-        val sessionState = mutableState.value
-        // 通知可能在刷新锁上排队；切换会话后不能用旧通知触发新会话请求。
-        if (expectedChatId != null && sessionState.chatId != expectedChatId) {
-            return@withLock CanonicalRefreshResult.Ignored
+    private suspend fun refreshCanonical(
+        expectedChatId: String? = null,
+        expectedGeneration: Long? = null,
+    ): CanonicalRefreshResult = canonicalRefreshMutex.withLock {
+        // 请求身份和打开代次必须在同一时间线锁内采集；A → B → A 后标识可能完全相同。
+        val request = synchronized(timelineWriterLock) {
+            val current = mutableState.value
+            val key = current.sessionKey ?: return@withLock CanonicalRefreshResult.Ignored
+            if ((expectedChatId != null && current.chatId != expectedChatId) ||
+                (expectedGeneration != null && cacheRestoreGeneration != expectedGeneration)
+            ) return@withLock CanonicalRefreshResult.Ignored
+            CanonicalRequest(key, current.chatId, profileProvider.currentProfileId(), cacheRestoreGeneration)
         }
-        val session = sessionState.sessionKey ?: return@withLock CanonicalRefreshResult.Ignored
-        val chatId = sessionState.chatId
-        // profileId 与 HTTP 请求同时捕获。请求返回时还要再次核对当前 profile，防止账号切换后
-        // 使用新身份删除或覆盖旧请求所属的缓存。
-        val requestProfileId = profileProvider.currentProfileId()
-        val requestCacheRestoreGeneration = synchronized(timelineWriterLock) { cacheRestoreGeneration }
+        val (session, chatId, requestProfileId, requestCacheRestoreGeneration) = request
         try {
             val payload = sessionLoader.loadThread(session, before = null, latest = true)
             // 会话在请求期间切换时，旧响应既不能写回，也不能被恢复协调器当成成功确认。
-            if (!isCurrentCanonicalRequest(session, chatId, requestProfileId)) {
+            if (!isCurrentCanonicalRequest(request)) {
                 return@withLock CanonicalRefreshResult.Ignored
             }
             if (payload == null) {
                 var applied = false
                 synchronized(timelineWriterLock) {
-                    if (isCurrentCanonicalRequest(session, chatId, requestProfileId)) {
+                    if (isCurrentCanonicalRequest(request)) {
                         remoteCanonicalGeneration = requestCacheRestoreGeneration
                         canonicalLineageGeneration += 1L
                         canonical.clear()
@@ -1098,7 +1109,7 @@ class DefaultChatRepository @Inject constructor(
                     applied &&
                     requestProfileId != null &&
                     profileProvider.currentProfileId() == requestProfileId &&
-                    isCurrentCanonicalRequest(session, chatId, requestProfileId)
+                    isCurrentCanonicalRequest(request)
                 ) {
                     runCatching { startupCacheStore.deleteChatThread(requestProfileId, session) }
                     // 删除缓存失败不影响“远端明确不存在”的当前 UI；下次联网仍会再次收敛。
@@ -1121,7 +1132,7 @@ class DefaultChatRepository @Inject constructor(
             var applied = false
             var settledSnapshotChanged = false
             synchronized(timelineWriterLock) {
-                if (isCurrentCanonicalRequest(session, chatId, requestProfileId)) {
+                if (isCurrentCanonicalRequest(request)) {
                     remoteCanonicalGeneration = requestCacheRestoreGeneration
                     if (settledSnapshot != null && visibleSettledSnapshot == settledSnapshot) {
                         // 内容未变化时只结束加载态，保留原列表对象与滚动锚点，也不重复改写 Room
@@ -1171,7 +1182,7 @@ class DefaultChatRepository @Inject constructor(
                 if (
                     requestProfileId != null &&
                     profileProvider.currentProfileId() == requestProfileId &&
-                    isCurrentCanonicalRequest(session, chatId, requestProfileId)
+                    isCurrentCanonicalRequest(request)
                 ) {
                     runCatching {
                         startupCacheStore.saveChatThread(
@@ -1194,36 +1205,38 @@ class DefaultChatRepository @Inject constructor(
                 CanonicalRefreshResult.AppliedActive
             }
         } catch (error: CancellationException) {
-            if (isCurrentCanonicalRequest(session, chatId, requestProfileId)) {
-                mutableState.value = mutableState.value.copy(loading = false, loadingOlder = false)
+            synchronized(timelineWriterLock) {
+                if (isCurrentCanonicalRequest(request)) {
+                    mutableState.update { it.copy(loading = false, loadingOlder = false) }
+                }
             }
             throw error
         } catch (error: Exception) {
-            if (isCurrentCanonicalRequest(session, chatId, requestProfileId)) {
-                mutableState.value = mutableState.value.copy(
-                    loading = false,
-                    loadingOlder = false,
-                    error = error.message ?: "thread_load_failed",
-                )
+            synchronized(timelineWriterLock) {
+                if (isCurrentCanonicalRequest(request)) {
+                    mutableState.update {
+                        it.copy(loading = false, loadingOlder = false, error = error.message ?: "thread_load_failed")
+                    }
+                }
             }
             CanonicalRefreshResult.Failed
         }
     }
 
-    /**
-     * 规范线程请求的提交身份同时包含 profileId 与会话标识。
-     *
-     * reset 后新账号可能打开同名会话；此时旧 HTTP 响应即使 sessionKey/chatId 全部相同，也必须
-     * 被丢弃，不能写入 UI、覆盖新缓存或删除新账号的快照。测试空 Provider 使用 null==null 保持
-     * 既有纯 HTTP 测试边界，生产 Ready 会话始终提供非空 profileId。
-     */
-    private fun isCurrentCanonicalRequest(
-        sessionKey: String,
-        chatId: String?,
-        profileId: String?,
-    ): Boolean =
-        mutableState.value.matchesSession(sessionKey, chatId) &&
-            profileProvider.currentProfileId() == profileId
+    private data class CanonicalRequest(
+        val sessionKey: String,
+        val chatId: String?,
+        val profileId: String?,
+        val generation: Long,
+    )
+
+    /** 同名会话重开后旧响应不得提交；写入方还须持有时间线锁。 */
+    private fun isCurrentCanonicalRequest(request: CanonicalRequest): Boolean =
+        synchronized(timelineWriterLock) {
+            cacheRestoreGeneration == request.generation &&
+                mutableState.value.matchesSession(request.sessionKey, request.chatId) &&
+                profileProvider.currentProfileId() == request.profileId
+        }
 
     private suspend fun refreshComposerCatalogs(sessionEpoch: Long, generation: Long): Boolean {
         val result = composerCatalogLoader.load()
@@ -1277,23 +1290,30 @@ class DefaultChatRepository @Inject constructor(
                 return
             }
             is InboundEvent.TurnModelUpdated -> {
-                if (event.chatId == mutableState.value.chatId) {
-                    turnModelName = event.modelName.trim().takeIf(String::isNotEmpty)
-                    publishModelSelection()
+                synchronized(timelineWriterLock) {
+                    // 模型通知同样属于指定会话，切换后不能覆盖新会话的运行模型。
+                    if (event.chatId == mutableState.value.chatId) {
+                        turnModelName = event.modelName.trim().takeIf(String::isNotEmpty)
+                        publishModelSelection()
+                    }
                 }
                 return
             }
             else -> Unit
         }
-        val activeChat = mutableState.value.chatId ?: return
-        val eventChat = event.chatIdOrNull() ?: return
-        if (eventChat != activeChat) return
-
-        val sideChannelTurnId = synchronized(timelineWriterLock) {
-            event.turnIdOrNull()?.takeIf { turnId -> turnId in sideChannelTurnIds }
+        // 会话过滤和时间线写入使用同一锁，禁止切换会话插入校验与 fold 之间。
+        synchronized(timelineWriterLock) {
+            val eventChat = event.chatIdOrNull() ?: return
+            if (eventChat != mutableState.value.chatId) return
+            handleCurrentChatEvent(event, eventChat, cacheRestoreGeneration)
         }
+    }
+
+    /** 调用者持有时间线锁；延迟刷新也必须保留本次打开代次。 */
+    private fun handleCurrentChatEvent(event: InboundEvent, eventChat: String, generation: Long) {
+        val sideChannelTurnId = event.turnIdOrNull()?.takeIf { it in sideChannelTurnIds }
         if (sideChannelTurnId != null) {
-            handleSideChannelEvent(event, sideChannelTurnId)
+            handleSideChannelEvent(event, sideChannelTurnId, eventChat, generation)
             return
         }
 
@@ -1305,60 +1325,54 @@ class DefaultChatRepository @Inject constructor(
             is InboundEvent.Message,
             is InboundEvent.StreamEnd,
             -> {
-                synchronized(timelineWriterLock) {
-                    streamFold.fold(event)
-                    publishLocked()
-                }
+                streamFold.fold(event)
+                publishLocked()
             }
 
             is InboundEvent.TurnEnd -> {
-                synchronized(timelineWriterLock) {
-                    streamFold.fold(event)
-                    event.turnId?.let(optimistic::remove)
-                    val current = mutableState.value
-                    mutableState.value = current.copy(
-                        activeTurnId = current.activeTurnId.takeUnless { activeTurnId ->
-                            event.turnId == null || activeTurnId == event.turnId
-                        },
-                        stoppingTurnId = current.stoppingTurnId.takeUnless { stoppingTurnId ->
-                            event.turnId == null || stoppingTurnId == event.turnId
-                        },
-                        sendingTurnIds = event.turnId?.let { current.sendingTurnIds - it }
-                            ?: current.sendingTurnIds,
-                    )
-                    publishLocked()
-                }
+                streamFold.fold(event)
+                event.turnId?.let(optimistic::remove)
+                val current = mutableState.value
+                mutableState.value = current.copy(
+                    activeTurnId = current.activeTurnId.takeUnless { activeTurnId ->
+                        event.turnId == null || activeTurnId == event.turnId
+                    },
+                    stoppingTurnId = current.stoppingTurnId.takeUnless { stoppingTurnId ->
+                        event.turnId == null || stoppingTurnId == event.turnId
+                    },
+                    sendingTurnIds = event.turnId?.let { current.sendingTurnIds - it }
+                        ?: current.sendingTurnIds,
+                )
+                publishLocked()
                 scope.launch {
                     delay(250)
-                    refreshCanonical()
+                    refreshCanonical(expectedChatId = eventChat, expectedGeneration = generation)
                 }
             }
 
             is InboundEvent.GoalStatus -> {
                 if (!event.status.equals("idle", ignoreCase = true)) return
-                synchronized(timelineWriterLock) {
-                    val current = mutableState.value
-                    // 当前协议允许 goal_status 不携带 turnId；这种事件表示当前 chat 的唯一活动目标
-                    // 已回到 idle。无论是否还会收到 turn_end，都必须在同一写锁内先关闭临时流式
-                    // 状态、再清理 active/stopping 并发布，避免按钮已恢复但工具卡仍持续转圈。
-                    streamFold.finishTurnLocally(event.turnId)
-                    mutableState.value = current.copy(
-                        activeTurnId = current.activeTurnId.takeUnless { activeTurnId ->
-                            event.turnId == null || activeTurnId == event.turnId
-                        },
-                        stoppingTurnId = current.stoppingTurnId.takeUnless { stoppingTurnId ->
-                            event.turnId == null || stoppingTurnId == event.turnId
-                        },
-                        sendingTurnIds = event.turnId?.let { current.sendingTurnIds - it }
-                            ?: current.sendingTurnIds,
-                    )
-                    publishLocked()
-                }
+                val current = mutableState.value
+                // 当前协议允许 goal_status 不携带 turnId；这种事件表示当前 chat 的唯一活动目标
+                // 已回到 idle。无论是否还会收到 turn_end，都必须在同一写锁内先关闭临时流式
+                // 状态、再清理 active/stopping 并发布，避免按钮已恢复但工具卡仍持续转圈。
+                streamFold.finishTurnLocally(event.turnId)
+                mutableState.value = current.copy(
+                    activeTurnId = current.activeTurnId.takeUnless { activeTurnId ->
+                        event.turnId == null || activeTurnId == event.turnId
+                    },
+                    stoppingTurnId = current.stoppingTurnId.takeUnless { stoppingTurnId ->
+                        event.turnId == null || stoppingTurnId == event.turnId
+                    },
+                    sendingTurnIds = event.turnId?.let { current.sendingTurnIds - it }
+                        ?: current.sendingTurnIds,
+                )
+                publishLocked()
                 // idle 只负责结束本地运行态，最终消息仍以规范 HTTP 快照为准；延迟一点等待服务端
                 // 完成落盘，并与 turn_end 路径共用串行 refresh，避免并发快照互相覆盖。
                 scope.launch {
                     delay(250)
-                    refreshCanonical()
+                    refreshCanonical(expectedChatId = eventChat, expectedGeneration = generation)
                 }
             }
 
@@ -1383,7 +1397,7 @@ class DefaultChatRepository @Inject constructor(
                 // Gateway 在持久化回复后广播 thread 更新；即使没有收到流式帧或 turn_end，
                 // 当前会话也应收敛到规范历史。metadata 通知不触发聊天内容请求。
                 if (event.scope == "thread") {
-                    scope.launch { refreshCanonical(expectedChatId = eventChat) }
+                    scope.launch { refreshCanonical(expectedChatId = eventChat, expectedGeneration = generation) }
                 }
                 event.workspaceScope?.let { canonicalScope ->
                     // SessionUpdated 与会话切换可能在不同线程交错，只允许修改最新状态的 workspace 字段。
@@ -1397,57 +1411,51 @@ class DefaultChatRepository @Inject constructor(
         }
     }
 
-    private fun handleSideChannelEvent(event: InboundEvent, turnId: String) {
+    private fun handleSideChannelEvent(event: InboundEvent, turnId: String, eventChat: String, generation: Long) {
         when (event) {
             is InboundEvent.Message -> {
-                synchronized(timelineWriterLock) {
-                    streamFold.fold(event)
-                    sideChannelTurnIds.remove(turnId)
-                    mutableState.update { current ->
-                        current.copy(sendingTurnIds = current.sendingTurnIds - turnId)
-                    }
-                    publishLocked()
+                streamFold.fold(event)
+                sideChannelTurnIds.remove(turnId)
+                mutableState.update { current ->
+                    current.copy(sendingTurnIds = current.sendingTurnIds - turnId)
                 }
+                publishLocked()
                 scope.launch {
                     delay(250)
-                    refreshCanonical()
+                    refreshCanonical(expectedChatId = eventChat, expectedGeneration = generation)
                 }
             }
 
             is InboundEvent.TurnEnd -> {
-                synchronized(timelineWriterLock) {
-                    sideChannelTurnIds.remove(turnId)
-                    optimistic.remove(turnId)
-                    mutableState.update { current ->
-                        current.copy(sendingTurnIds = current.sendingTurnIds - turnId)
-                    }
-                    publishLocked()
+                sideChannelTurnIds.remove(turnId)
+                optimistic.remove(turnId)
+                mutableState.update { current ->
+                    current.copy(sendingTurnIds = current.sendingTurnIds - turnId)
                 }
+                publishLocked()
                 scope.launch {
                     delay(250)
-                    refreshCanonical()
+                    refreshCanonical(expectedChatId = eventChat, expectedGeneration = generation)
                 }
             }
 
             is InboundEvent.Error -> {
-                synchronized(timelineWriterLock) {
-                    sideChannelTurnIds.remove(turnId)
-                    val current = mutableState.value
-                    val isAwaitingAcceptance = turnId in current.sendingTurnIds
-                    mutableState.value = current.copy(
-                        // optimistic 必须保留到 awaitAcceptance 决定 FAILED 或删除；先删除会让普通
-                        // side-channel 失败丢失可重试气泡，也会破坏 acceptance 失败的统一回滚路径。
-                        error =
-                            if (isAwaitingAcceptance) {
-                                current.error
-                            } else {
-                                listOfNotNull(event.detail, event.reason)
-                                    .joinToString(": ")
-                                    .ifBlank { "turn_rejected" }
-                            },
-                    )
-                    publishLocked()
-                }
+                sideChannelTurnIds.remove(turnId)
+                val current = mutableState.value
+                val isAwaitingAcceptance = turnId in current.sendingTurnIds
+                mutableState.value = current.copy(
+                    // optimistic 必须保留到 awaitAcceptance 决定 FAILED 或删除；先删除会让普通
+                    // side-channel 失败丢失可重试气泡，也会破坏 acceptance 失败的统一回滚路径。
+                    error =
+                        if (isAwaitingAcceptance) {
+                            current.error
+                        } else {
+                            listOfNotNull(event.detail, event.reason)
+                                .joinToString(": ")
+                                .ifBlank { "turn_rejected" }
+                        },
+                )
+                publishLocked()
             }
 
             else -> Unit

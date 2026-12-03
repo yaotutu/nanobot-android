@@ -331,6 +331,43 @@ class DefaultChatRepositoryTest {
     }
 
     @Test
+    fun `response from first opening cannot populate same session after switching away and back`() = runBlocking {
+        val key = "webui:reopened"
+        val requestStarted = CountDownLatch(1)
+        val releaseOldResponse = CountDownLatch(1)
+        val releaseFollowingResponses = CountDownLatch(1)
+        val followingRequestStarted = CountDownLatch(1)
+        val requestCount = AtomicInteger(0)
+        server.dispatcher = threadDispatcher {
+            if (requestCount.incrementAndGet() == 1) {
+                requestStarted.countDown()
+                check(releaseOldResponse.await(ASYNC_STATE_TIMEOUT_MS, TimeUnit.MILLISECONDS))
+                jsonResponse(threadPayload(key, messageId = "obsolete-opening", before = null))
+            } else {
+                // 保持后续请求在途，避免新的快照覆盖错误写入后让断言误通过。
+                followingRequestStarted.countDown()
+                check(releaseFollowingResponses.await(ASYNC_STATE_TIMEOUT_MS, TimeUnit.MILLISECONDS))
+                jsonResponse(threadPayload(key, messageId = "fresh-opening", before = null))
+            }
+        }
+        val repository = newRepository(cache = FakeStartupCacheStore(), profileId = "profile-a")
+        repository.openSession(key, "chat-a")
+        repository.onAuthenticated(1L)
+        try {
+            assertTrue(requestStarted.await(ASYNC_STATE_TIMEOUT_MS, TimeUnit.MILLISECONDS))
+            repository.openSession("webui:other", "chat-b")
+            repository.openSession(key, "chat-a")
+            releaseOldResponse.countDown()
+            assertTrue(followingRequestStarted.await(ASYNC_STATE_TIMEOUT_MS, TimeUnit.MILLISECONDS))
+            assertTrue(repository.state.value.messages.isEmpty())
+            assertTrue(repository.state.value.loading)
+        } finally {
+            releaseOldResponse.countDown()
+            releaseFollowingResponses.countDown()
+        }
+    }
+
+    @Test
     fun `remote missing result wins when cached load completes late`() = runBlocking {
         val sessionKey = "webui:late-cache"
         val cacheLoadStarted = CountDownLatch(1)

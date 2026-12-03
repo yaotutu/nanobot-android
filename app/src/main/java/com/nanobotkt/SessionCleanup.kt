@@ -66,8 +66,10 @@ class SessionCleanup @Inject constructor(
     }
 
     suspend fun clearPersistedSession(profileId: String?) {
-        composerDraftStore.deleteAll()
-        if (profileId != null) startupCacheStore.deleteProfile(profileId)
+        if (profileId == null) return
+        // 重新配置后新身份可能已经开始保存，清理只允许触及离开身份的命名空间。
+        composerDraftStore.deleteProfile(profileId)
+        startupCacheStore.deleteProfile(profileId)
     }
 
     /**
