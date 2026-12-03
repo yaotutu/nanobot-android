@@ -1,7 +1,6 @@
 package com.nanobotkt.feature.settings
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,28 +16,18 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.MicNone
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuAnchorType
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
@@ -49,15 +38,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nanobotkt.core.model.SettingsUsage
-import com.nanobotkt.core.persistence.DensityPreference
-import com.nanobotkt.core.persistence.FileEditDisplay
-import com.nanobotkt.core.persistence.ThemePreference
-import com.nanobotkt.core.persistence.UserPreferences
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 
-/** Overview 与 Appearance 页面；保持展示偏好和概览信息聚合在一起。 */
+/** 展示 Gateway 配置与使用情况的概览。 */
 @Composable
 internal fun OverviewPage(
     state: SettingsUiState,
@@ -396,189 +381,6 @@ internal fun TokenUsageHeatmapCard(usage: SettingsUsage?) {
                             )
                         }
                     }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-internal fun AppearancePage(preferences: UserPreferences, viewModel: SettingsViewModel) {
-    SettingsGroup(stringResource(R.string.settings_group_interface)) {
-        PreferenceBlock(
-            title = stringResource(R.string.settings_theme),
-            description = stringResource(R.string.settings_theme_summary),
-        ) {
-            val darkSelected =
-                when (preferences.theme) {
-                    ThemePreference.DARK -> true
-                    ThemePreference.LIGHT -> false
-                    ThemePreference.SYSTEM -> isSystemInDarkTheme()
-                }
-            SegmentedSetting(
-                options =
-                    listOf(
-                        stringResource(R.string.settings_theme_light),
-                        stringResource(R.string.settings_theme_dark),
-                    ),
-                selectedIndex = if (darkSelected) 1 else 0,
-                onSelected = {
-                    viewModel.setTheme(if (it == 0) ThemePreference.LIGHT else ThemePreference.DARK)
-                },
-            )
-        }
-        CardDivider()
-        LanguagePreference(preferences.languageTag, viewModel::setLanguage)
-    }
-
-    GroupSpacer(27.dp)
-    SettingsGroup(stringResource(R.string.settings_group_local_preferences)) {
-        PreferenceBlock(
-            title = stringResource(R.string.settings_density),
-            description = stringResource(R.string.settings_density_summary),
-        ) {
-            SegmentedSetting(
-                options =
-                    listOf(
-                        stringResource(R.string.settings_density_comfortable),
-                        stringResource(R.string.settings_density_compact),
-                    ),
-                selectedIndex = if (preferences.density == DensityPreference.COMPACT) 1 else 0,
-                onSelected = {
-                    viewModel.setDensity(
-                        if (it == 0) DensityPreference.COMFORTABLE else DensityPreference.COMPACT
-                    )
-                },
-            )
-        }
-        CardDivider()
-        PreferenceBlock(
-            title = stringResource(R.string.settings_activity_detail),
-            description = stringResource(R.string.settings_activity_detail_summary),
-        ) {
-            SegmentedSetting(
-                options =
-                    listOf(
-                        stringResource(R.string.settings_activity_auto),
-                        stringResource(R.string.settings_activity_expanded),
-                    ),
-                selectedIndex = if (preferences.showActivityDetails) 1 else 0,
-                onSelected = { viewModel.activity(it == 1) },
-            )
-        }
-        CardDivider()
-        PreferenceBlock(
-            title = stringResource(R.string.settings_file_edit_display),
-            description = stringResource(R.string.settings_file_edit_display_summary),
-        ) {
-            SegmentedSetting(
-                options =
-                    listOf(
-                        stringResource(R.string.settings_file_edit_summary),
-                        stringResource(R.string.settings_file_edit_diff),
-                        stringResource(R.string.settings_file_edit_collapsed_diff),
-                    ),
-                selectedIndex =
-                    when (preferences.fileEditDisplay) {
-                        FileEditDisplay.SUMMARY -> 0
-                        FileEditDisplay.DIFF -> 1
-                        FileEditDisplay.HIDDEN -> 2
-                    },
-                onSelected = {
-                    viewModel.fileEdits(
-                        when (it) {
-                            0 -> FileEditDisplay.SUMMARY
-                            1 -> FileEditDisplay.DIFF
-                            else -> FileEditDisplay.HIDDEN
-                        }
-                    )
-                },
-            )
-        }
-        CardDivider()
-        PreferenceBlock(
-            title = stringResource(R.string.settings_code_wrapping),
-            description = stringResource(R.string.settings_code_wrapping_summary),
-        ) {
-            ToggleSetting(checked = preferences.wrapCode, onCheckedChange = viewModel::wrap)
-        }
-        CardDivider()
-        PreferenceBlock(
-            title = stringResource(R.string.settings_brand_logos),
-            description = stringResource(R.string.settings_brand_logos_summary),
-        ) {
-            ToggleSetting(checked = preferences.showBrandLogos, onCheckedChange = viewModel::logos)
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-internal fun LanguagePreference(languageTag: String?, onChange: (String?) -> Unit) {
-    /**
-     * null 代表跟随 Android 系统语言，而不是英文。显式保留该选项，确保持久化值、界面展示
-     * 和实际 Locale 行为一致。
-     */
-    val languages =
-        listOf(
-            null to stringResource(R.string.settings_language_system_default),
-            "en" to stringResource(R.string.settings_language_english),
-            "zh-CN" to stringResource(R.string.settings_language_simplified_chinese),
-            "zh-TW" to stringResource(R.string.settings_language_traditional_chinese),
-            "ja" to stringResource(R.string.settings_language_japanese),
-            "ko" to stringResource(R.string.settings_language_korean),
-            "es" to stringResource(R.string.settings_language_spanish),
-            "fr" to stringResource(R.string.settings_language_french),
-            "pt-BR" to stringResource(R.string.settings_language_portuguese),
-            "vi" to stringResource(R.string.settings_language_vietnamese),
-            "id" to stringResource(R.string.settings_language_indonesian),
-        )
-    var expanded by remember { mutableStateOf(false) }
-    val currentName =
-        languages.firstOrNull { it.first == languageTag }?.second
-            ?: stringResource(R.string.settings_language_system_default)
-
-    PreferenceBlock(
-        title = stringResource(R.string.settings_language),
-        description = stringResource(R.string.settings_language_summary),
-    ) {
-        ExposedDropdownMenuBox(
-            expanded = expanded,
-            onExpandedChange = { expanded = !expanded },
-        ) {
-            OutlinedTextField(
-                value = currentName,
-                onValueChange = {},
-                readOnly = true,
-                singleLine = true,
-                modifier =
-                    Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
-                        .fillMaxWidth(),
-                leadingIcon = {
-                    Icon(imageVector = Icons.Outlined.Language, contentDescription = null)
-                },
-                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-            )
-            ExposedDropdownMenu(
-                expanded = expanded,
-                onDismissRequest = { expanded = false },
-            ) {
-                languages.forEach { (tag, label) ->
-                    DropdownMenuItem(
-                        text = { Text(label) },
-                        trailingIcon = {
-                            if (tag == languageTag) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Check,
-                                    contentDescription = null,
-                                )
-                            }
-                        },
-                        onClick = {
-                            expanded = false
-                            onChange(tag)
-                        },
-                    )
                 }
             }
         }

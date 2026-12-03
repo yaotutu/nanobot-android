@@ -1,6 +1,5 @@
 package com.nanobotkt.feature.chat
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -223,7 +222,8 @@ internal fun ComposerLayout(
                 mcpPresets,
             )
     val mutedColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val inputContainerColor = MaterialTheme.colorScheme.surfaceContainerLow
+    // 输入区作为连续的操作面，用 tonal surface 区分背景，并保留发送键的独立强调。
+    val inputContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh
     val actionColor =
         if (stopButton || (sendEnabled && hasDraft)) {
             MaterialTheme.colorScheme.primary
@@ -357,12 +357,7 @@ internal fun ComposerLayout(
                             .testTag(CHAT_INPUT_CONTAINER_TEST_TAG),
                     shape = MaterialTheme.shapes.extraLarge,
                     color = inputContainerColor,
-                    border =
-                        BorderStroke(
-                            1.dp,
-                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.48f),
-                        ),
-                    tonalElevation = 1.dp,
+                    tonalElevation = 0.dp,
                     shadowElevation = 0.dp,
                 ) {
                     Row(

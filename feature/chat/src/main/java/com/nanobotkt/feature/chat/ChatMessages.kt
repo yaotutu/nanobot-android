@@ -69,11 +69,10 @@ internal fun MessageList(
         modifier = modifier,
         contentPadding =
             PaddingValues(
-                // 文档式 Assistant 正文需要稳定页边距。20dp 比旧的 12dp 更接近阅读页面，
-                // 同时仍为用户气泡和长代码保留足够宽度。
-                start = 20.dp,
+                // 与独立输入栏共用同一条阅读列和边距，回合之间只让内容本身建立层级。
+                start = 16.dp,
                 top = NanobotThemeDefaults.spacing.sm,
-                end = 20.dp,
+                end = 16.dp,
                 // Composer 是独立底部区域，这里只保留消息与输入框之间的呼吸空间。
                 bottom = NanobotThemeDefaults.spacing.md,
             ),
@@ -154,7 +153,7 @@ internal fun MessageList(
 /**
  * 计算相邻时间轴单元之间的层级间距。
  *
- * 用户消息代表新回合，和上一轮保持 24dp；同一回合内的过程摘要与回答只保留 8–12dp。
+ * 用户消息开启新回合，轮间留 20dp；同一回合的提问、过程摘要和回答用更紧的间距。
  * 这种规则比全列表统一 16dp 更能表达“一个回合是一个整体”。
  */
 private fun timelineItemTopSpacing(
@@ -163,9 +162,9 @@ private fun timelineItemTopSpacing(
 ): Dp =
     when {
         previous == null -> 0.dp
-        current is ChatTimelineItem.UserMessage -> 24.dp
+        current is ChatTimelineItem.UserMessage -> 20.dp
         current is ChatTimelineItem.Marker || previous is ChatTimelineItem.Marker -> 16.dp
-        previous is ChatTimelineItem.UserMessage -> 12.dp
+        previous is ChatTimelineItem.UserMessage -> 8.dp
         previous is ChatTimelineItem.AgentActivity && current is ChatTimelineItem.AssistantMessage -> 8.dp
         previous is ChatTimelineItem.AssistantMessage && current is ChatTimelineItem.AgentActivity -> 8.dp
         else -> 12.dp

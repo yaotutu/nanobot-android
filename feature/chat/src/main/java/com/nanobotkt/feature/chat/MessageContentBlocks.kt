@@ -156,10 +156,13 @@ internal fun UserTimelineMessage(
                     Surface(
                         modifier =
                             Modifier.widthIn(min = 48.dp, max = maxBubbleWidth)
-                                .border(
-                                    width = if (highlighted) 2.dp else 0.dp,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    shape = MaterialTheme.shapes.large,
+                                .then(
+                                    // 0dp 仍可能画一根 hairline，只有跳转高亮时才添加描边。
+                                    if (highlighted) Modifier.border(
+                                        width = 2.dp,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        shape = MaterialTheme.shapes.large,
+                                    ) else Modifier
                                 )
                                 .onGloballyPositioned { coordinates ->
                                     messageTopPx = coordinates.boundsInWindow().top

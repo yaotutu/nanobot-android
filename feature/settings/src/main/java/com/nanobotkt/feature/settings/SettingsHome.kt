@@ -1,24 +1,16 @@
 package com.nanobotkt.feature.settings
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.outlined.Palette
-import androidx.compose.material.icons.outlined.SettingsSuggest
-import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.SystemUpdate
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -80,21 +72,13 @@ internal fun SettingsHomePage(
 
     GroupSpacer()
     SettingsGroup(stringResource(R.string.settings_group_account)) {
-        Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
-            Button(
-                onClick = onLogout,
-                modifier = Modifier.fillMaxWidth(),
-                colors =
-                    ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.errorContainer,
-                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                    ),
-            ) {
-                Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null)
-                Spacer(Modifier.size(8.dp))
-                Text(stringResource(R.string.settings_log_out))
-            }
-        }
+        // 退出仍是账户操作，沿用普通行的点击语义，视觉层级与日常导航一致。
+        SettingsRow(
+            icon = Icons.AutoMirrored.Rounded.Logout,
+            title = stringResource(R.string.settings_log_out),
+            showChevron = false,
+            onClick = onLogout,
+        )
     }
 }
 
@@ -136,6 +120,7 @@ internal fun gatewayEndpointLabel(
 ): String = gatewayEndpoint.trim().trimEnd('/').ifBlank { emptyLabel }
 
 /** Settings 首页顶部只展示用户做判断所需的连接摘要。 */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun GatewaySummaryCard(
     connectionStatus: String,
@@ -171,12 +156,10 @@ private fun GatewaySummaryCard(
                     text = stringResource(R.string.settings_gateway_system),
                     style = MaterialTheme.typography.titleMedium,
                 )
-                Spacer(Modifier.height(2.dp))
                 Text(
                     text = gateway,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
                 )
             }
             NanobotStatusLabel(
@@ -185,21 +168,15 @@ private fun GatewaySummaryCard(
             )
         }
 
-        // “管理”是稳定主路径；“重新连接”只在恢复连接时使用，因此保持较低视觉权重。
-        Row(
+        // 管理仍是主要操作；窄窗或大字号时按钮自然换行，保留完整标签与触控区域。
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.End,
-            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
         ) {
             TextButton(onClick = onReconnect) {
-                Icon(imageVector = Icons.Outlined.Sync, contentDescription = null)
-                Spacer(Modifier.width(6.dp))
                 Text(stringResource(R.string.settings_reconnect))
             }
-            Spacer(Modifier.width(4.dp))
             FilledTonalButton(onClick = onManage) {
-                Icon(imageVector = Icons.Outlined.SettingsSuggest, contentDescription = null)
-                Spacer(Modifier.width(6.dp))
                 Text(stringResource(R.string.settings_manage))
             }
         }

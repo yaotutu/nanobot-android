@@ -363,8 +363,9 @@ private fun ReadyRoot(
         drawerContent = {
             ModalDrawerSheet(
                 modifier = Modifier
-                    .fillMaxWidth(0.9f)
-                    .widthIn(max = 360.dp),
+                    // 先限制测量上限，再填充其九成；保持窄屏可点遮罩关闭，宽屏不再占满。
+                    .widthIn(max = 360.dp)
+                    .fillMaxWidth(0.9f),
                 drawerContainerColor = MaterialTheme.colorScheme.surface,
                 drawerContentColor = MaterialTheme.colorScheme.onSurface,
             ) {

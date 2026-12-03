@@ -2,9 +2,11 @@ package com.nanobotkt.feature.settings
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
@@ -19,6 +21,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -133,67 +136,70 @@ fun SettingsScreen(
             SettingsHeader(title = localizedSettingsSectionTitle(section), onBack = onBack)
         },
     ) { scaffoldPadding ->
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize(),
-            // Scaffold 统一处理状态栏和 TopAppBar inset；列表只负责内容边距，避免每个页面
-            // 自己复制 system bar 规则并产生双重 padding。
-            contentPadding =
-                PaddingValues(
-                    start = 16.dp,
-                    top = scaffoldPadding.calculateTopPadding() + 8.dp,
-                    end = 16.dp,
-                    bottom = scaffoldPadding.calculateBottomPadding() + 32.dp,
-                ),
-        ) {
-            item {
-                when (section) {
-                SETTINGS_SECTION_OVERVIEW ->
-                    SettingsHomePage(
-                        connectionStatus = connectionStatus,
-                        gatewayEndpoint = gatewayEndpoint,
-                        onReconnect = onReconnect,
-                        onManageGateway = { onOpenSection(SETTINGS_SECTION_SYSTEM) },
-                        // 首页只开放外观这一客户端偏好；保留独立的 Gateway 管理入口。
-                        onOpenAppearance = { onOpenSection(SETTINGS_SECTION_APPEARANCE) },
-                        appUpdateState = appUpdateState,
-                        onOpenAppUpdate = viewModel::openAppUpdate,
-                        onLogout = onLogout,
-                    )
-                SETTINGS_SECTION_APPEARANCE -> AppearancePage(appearance, viewModel)
-                SETTINGS_SECTION_MODELS -> ModelsPage(state, viewModel, appearance.showBrandLogos)
-                SETTINGS_SECTION_IMAGE ->
-                    ImageGenerationPage(
-                        state = state,
-                        showBrandLogos = appearance.showBrandLogos,
-                        onOpenProviders = { onSectionChange(SETTINGS_SECTION_MODELS) },
-                        onSave = viewModel::updateImage,
-                    )
-                SETTINGS_SECTION_VOICE ->
-                    TranscriptionPage(
-                        state = state,
-                        showBrandLogos = appearance.showBrandLogos,
-                        onOpenProviders = { onSectionChange(SETTINGS_SECTION_MODELS) },
-                        onSave = viewModel::updateTranscription,
-                    )
-                SETTINGS_SECTION_WEB ->
-                    WebSearchPage(
-                        state = state,
-                        showBrandLogos = appearance.showBrandLogos,
-                        onSave = viewModel::updateWebSearch,
-                    )
-                SETTINGS_SECTION_SYSTEM -> SystemPage(
-                    state = state,
-                    viewModel = viewModel,
-                    connectionStatus = connectionStatus,
-                    gatewayEndpoint = gatewayEndpoint,
-                    onReconnect = onReconnect,
-                    onReconfigureGateway = onReconfigureGateway,
-                    reconfigurationInProgress = gatewayReconfigurationInProgress,
-                    reconfigurationError = gatewayReconfigurationError,
-                    reconfigurationSuccessGeneration = gatewayReconfigurationSuccessGeneration,
-                )
-                SETTINGS_SECTION_SECURITY -> SecurityPage(state, viewModel)
+        // 窄窗沿用原有页边距；宽窗先限制阅读列，再填满可用宽度，避免行尾操作被推到屏幕边缘。
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.widthIn(max = 560.dp).fillMaxSize(),
+                // Scaffold 统一处理状态栏和 TopAppBar inset；列表只负责内容边距，避免每个页面
+                // 自己复制 system bar 规则并产生双重 padding。
+                contentPadding =
+                    PaddingValues(
+                        start = 16.dp,
+                        top = scaffoldPadding.calculateTopPadding() + 8.dp,
+                        end = 16.dp,
+                        bottom = scaffoldPadding.calculateBottomPadding() + 32.dp,
+                    ),
+            ) {
+                item {
+                    when (section) {
+                        SETTINGS_SECTION_OVERVIEW ->
+                            SettingsHomePage(
+                                connectionStatus = connectionStatus,
+                                gatewayEndpoint = gatewayEndpoint,
+                                onReconnect = onReconnect,
+                                onManageGateway = { onOpenSection(SETTINGS_SECTION_SYSTEM) },
+                                // 首页只开放外观这一客户端偏好；保留独立的 Gateway 管理入口。
+                                onOpenAppearance = { onOpenSection(SETTINGS_SECTION_APPEARANCE) },
+                                appUpdateState = appUpdateState,
+                                onOpenAppUpdate = viewModel::openAppUpdate,
+                                onLogout = onLogout,
+                            )
+                        SETTINGS_SECTION_APPEARANCE -> AppearancePage(appearance, viewModel)
+                        SETTINGS_SECTION_MODELS -> ModelsPage(state, viewModel, appearance.showBrandLogos)
+                        SETTINGS_SECTION_IMAGE ->
+                            ImageGenerationPage(
+                                state = state,
+                                showBrandLogos = appearance.showBrandLogos,
+                                onOpenProviders = { onSectionChange(SETTINGS_SECTION_MODELS) },
+                                onSave = viewModel::updateImage,
+                            )
+                        SETTINGS_SECTION_VOICE ->
+                            TranscriptionPage(
+                                state = state,
+                                showBrandLogos = appearance.showBrandLogos,
+                                onOpenProviders = { onSectionChange(SETTINGS_SECTION_MODELS) },
+                                onSave = viewModel::updateTranscription,
+                            )
+                        SETTINGS_SECTION_WEB ->
+                            WebSearchPage(
+                                state = state,
+                                showBrandLogos = appearance.showBrandLogos,
+                                onSave = viewModel::updateWebSearch,
+                            )
+                        SETTINGS_SECTION_SYSTEM -> SystemPage(
+                            state = state,
+                            viewModel = viewModel,
+                            connectionStatus = connectionStatus,
+                            gatewayEndpoint = gatewayEndpoint,
+                            onReconnect = onReconnect,
+                            onReconfigureGateway = onReconfigureGateway,
+                            reconfigurationInProgress = gatewayReconfigurationInProgress,
+                            reconfigurationError = gatewayReconfigurationError,
+                            reconfigurationSuccessGeneration = gatewayReconfigurationSuccessGeneration,
+                        )
+                        SETTINGS_SECTION_SECURITY -> SecurityPage(state, viewModel)
+                    }
                 }
             }
         }

@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -64,6 +65,9 @@ import kotlinx.coroutines.launch
  * 选用 48dp：高于系统 touch slop，降低误触；同时低于半屏，不需要大幅移动就能打开。
  */
 private val DRAWER_OPEN_DRAG_THRESHOLD = 48.dp
+
+// 消息、辅助操作和输入栏共用阅读宽度；窄屏用可用宽度，避免压缩长文本和附件。
+private val CHAT_COLUMN_MAX_WIDTH = 560.dp
 
 /** Chat 页面组合入口与顶部状态区域。复杂消息和输入组件按职责放在同包文件中。 */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -371,6 +375,8 @@ fun ChatScreen(
         Box(
             modifier = Modifier
                 .weight(1f)
+                .align(Alignment.CenterHorizontally)
+                .widthIn(max = CHAT_COLUMN_MAX_WIDTH)
                 .fillMaxWidth()
                 .pointerInput(Unit) {
                     // 只监听消息区中部 50% 的右滑，避免抢占系统返回手势边缘；
@@ -457,17 +463,26 @@ fun ChatScreen(
         }
 
         if (!state.loading) {
-            inlineErrorPresentation?.let { presentation ->
-                ChatInlineErrorNotice(
-                    presentation = presentation,
-                    onDismiss = {
-                        // 只记录当前信号的 key；底层状态保留到原有用户操作或状态转换自然清理。
-                        dismissedInlineErrorKey = visibleInlineError?.key
-                    },
-                    modifier = Modifier.padding(start = spacing.md, top = spacing.sm, end = spacing.md),
-                )
+            // 与消息区使用相同的宽度和外侧边距，IME inset 仍由 Composer 独立处理。
+            Column(
+                modifier = Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .widthIn(max = CHAT_COLUMN_MAX_WIDTH)
+                    .fillMaxWidth(),
+                horizontalAlignment = Alignment.End,
+            ) {
+                inlineErrorPresentation?.let { presentation ->
+                    ChatInlineErrorNotice(
+                        presentation = presentation,
+                        onDismiss = {
+                            // 只记录当前信号的 key；底层状态保留到原有用户操作或状态转换自然清理。
+                            dismissedInlineErrorKey = visibleInlineError?.key
+                        },
+                        modifier = Modifier.padding(horizontal = spacing.md).padding(top = spacing.sm),
+                    )
+                }
+                composerContent()
             }
-            composerContent()
         }
     }
 

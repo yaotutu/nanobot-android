@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -508,17 +509,25 @@ private fun ConversationRow(
                 null
             } else {
                 {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        item.workspaceName?.let { workspaceName ->
-                            WorkspaceNameLabel(workspaceName = workspaceName)
-                        }
+                    // 工作区放在预览旁边，单会话保持两行；长名称不能把消息摘要挤出首屏。
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                         if (item.preview.isNotBlank()) {
                             Text(
                                 text = item.preview,
+                                modifier = Modifier.weight(1f, fill = false),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        item.workspaceName?.let { workspaceName ->
+                            WorkspaceNameLabel(
+                                workspaceName = workspaceName,
+                                modifier = if (item.preview.isBlank()) Modifier else Modifier.widthIn(max = 96.dp),
                             )
                         }
                     }
@@ -590,8 +599,9 @@ private fun ConversationRow(
  * 完整路径仍留在会话模型和设置页面中，不参与每一行的常规布局。
  */
 @Composable
-private fun WorkspaceNameLabel(workspaceName: String) {
+private fun WorkspaceNameLabel(workspaceName: String, modifier: Modifier = Modifier) {
     Row(
+        modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {

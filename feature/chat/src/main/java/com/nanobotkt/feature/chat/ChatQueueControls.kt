@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.AlertDialog
@@ -35,7 +36,8 @@ internal fun ChatQueueControls(
     var open by remember(state.sessionKey) { mutableStateOf(false) }
     var editing by remember(state.sessionKey) { mutableStateOf<ComposerQueueItem?>(null) }
     var discarding by remember(state.sessionKey) { mutableStateOf<ComposerQueueItem?>(null) }
-    Row {
+    // 队列是发送区的辅助操作，与输入框的右侧边线对齐；无内容时不占高度。
+    Row(Modifier.padding(horizontal = 16.dp)) {
         if (canEnqueue) TextButton(enabled = !state.busy, onClick = viewModel::enqueueDraft) {
             Text(stringResource(R.string.chat_queue_add))
         }
@@ -43,7 +45,9 @@ internal fun ChatQueueControls(
             Text(stringResource(R.string.chat_queue_count, state.queue.items.size))
         }
     }
-    if (state.failed) Text(stringResource(R.string.chat_queue_error))
+    if (state.failed) {
+        Text(stringResource(R.string.chat_queue_error), modifier = Modifier.padding(horizontal = 16.dp))
+    }
     if (open && editing == null && discarding == null) {
         AlertDialog(
             onDismissRequest = { open = false },
