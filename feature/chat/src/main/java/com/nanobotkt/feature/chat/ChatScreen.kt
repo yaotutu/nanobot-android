@@ -75,7 +75,7 @@ private val CHAT_COLUMN_MAX_WIDTH = 560.dp
 fun ChatScreen(
     viewModel: ChatViewModel,
     title: String,
-    onOpenDrawer: () -> Unit = {},
+    onOpenDrawer: (() -> Unit)? = null,
     onOpenSettings: () -> Unit = {},
     onOpenModelSettings: () -> Unit,
     onToggleTheme: () -> Unit = {},
@@ -378,7 +378,7 @@ fun ChatScreen(
                 .align(Alignment.CenterHorizontally)
                 .widthIn(max = CHAT_COLUMN_MAX_WIDTH)
                 .fillMaxWidth()
-                .pointerInput(Unit) {
+                .then(if (onOpenDrawer != null) Modifier.pointerInput(onOpenDrawer) {
                     // 只监听消息区中部 50% 的右滑，避免抢占系统返回手势边缘；
                     // 阈值略高于 touch slop，防止滚动或点击时误触发 Drawer。
                     var active = false
@@ -406,7 +406,7 @@ fun ChatScreen(
                             }
                         }
                     }
-                },
+                } else Modifier),
         ) {
             if (state.loading) {
                 ChatTimelineLoadingSkeleton(Modifier.fillMaxSize())

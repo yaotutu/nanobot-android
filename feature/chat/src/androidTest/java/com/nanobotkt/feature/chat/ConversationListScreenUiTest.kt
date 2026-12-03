@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -82,7 +83,7 @@ class ConversationListScreenUiTest {
             NanobotTheme(darkTheme = false, dynamicColor = false) {
                 ConversationListScreen(
                     items = listOf(item),
-                    selectedKey = null,
+                    selectedKey = item.key,
                     onBack = {},
                     onSelect = { selectedKey.set(it.key) },
                     onNewTopic = {},
@@ -94,8 +95,10 @@ class ConversationListScreenUiTest {
             }
         }
 
+        // 当前会话必须向无障碍服务暴露选中状态，不能只依靠背景色。
         composeRule.onNodeWithText("Material conversation")
             .assertIsDisplayed()
+            .assertIsSelected()
             .assertHasClickAction()
             .performClick()
         composeRule.runOnIdle { assertEquals("session-1", selectedKey.get()) }

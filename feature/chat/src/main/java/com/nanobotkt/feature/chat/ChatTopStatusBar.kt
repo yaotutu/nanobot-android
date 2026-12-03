@@ -45,7 +45,7 @@ import com.nanobotkt.core.transport.TransportStatus
 internal fun ChatTopStatusBar(
     title: String,
     transportStatus: TransportStatus,
-    onOpenDrawer: () -> Unit,
+    onOpenDrawer: (() -> Unit)?,
     onOpenSettings: () -> Unit,
     onOpenSessionInfo: () -> Unit,
 ) {
@@ -75,7 +75,8 @@ internal fun ChatTopStatusBar(
         navigationIcon = {
             // 手势入口不易被新用户发现，也缺少无障碍语义；保留左上角 Menu 作为稳定兜底。
             // navigationIcon 会由 TopAppBar 统一处理 inset 与触控目标，不额外手写宽度。
-            IconButton(onClick = onOpenDrawer) {
+            // 常驻列表已可访问，避免宽窗提供一个没有动作的菜单按钮。
+            if (onOpenDrawer != null) IconButton(onClick = onOpenDrawer) {
                 Icon(
                     imageVector = Icons.Rounded.Menu,
                     contentDescription = stringResource(R.string.open_navigation),

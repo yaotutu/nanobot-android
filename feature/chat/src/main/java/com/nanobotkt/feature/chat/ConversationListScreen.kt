@@ -1,7 +1,6 @@
 package com.nanobotkt.feature.chat
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,6 +28,8 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -241,6 +242,7 @@ fun ConversationListDrawerContent(
     onRename: (ConversationListItem, String) -> Unit,
     onArchive: (String) -> Unit,
     onDelete: (ConversationListItem) -> Unit,
+    queryState: TextFieldState = rememberTextFieldState(),
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
         // Drawer 不是 BottomSheet，不能依赖聊天页底部已经移除的会话入口。
@@ -272,6 +274,7 @@ fun ConversationListDrawerContent(
             onArchive = onArchive,
             onDelete = onDelete,
             showHeader = false,
+            queryState = queryState,
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f),
@@ -296,8 +299,8 @@ private fun ConversationListContent(
     showArchivedEntry: Boolean = false,
     archivedCount: Int = 0,
     onShowArchived: () -> Unit = {},
+    queryState: TextFieldState = rememberTextFieldState(),
 ) {
-    val queryState = rememberTextFieldState()
     val query = queryState.text.toString()
     // 输入仅属于当前 UI 实例；关闭 Sheet 后不会写入业务状态，也不会改变会话选择。
     var renameTarget by remember { mutableStateOf<ConversationListItem?>(null) }
@@ -487,7 +490,8 @@ private fun ConversationRow(
             .fillMaxWidth()
             .padding(horizontal = 8.dp, vertical = 2.dp)
             .clip(MaterialTheme.shapes.medium)
-            .clickable(onClick = onClick),
+            // 不只靠颜色标出当前会话，也向 TalkBack 暴露选中状态。
+            .selectable(selected = selected, onClick = onClick),
         colors = ListItemDefaults.colors(
             containerColor = if (selected) {
                 MaterialTheme.colorScheme.secondaryContainer
@@ -637,8 +641,8 @@ private fun ConversationActionsMenu(
     Box {
         IconButton(
             onClick = onExpand,
+            // 使用 Material 标准触控目标，不按图标视觉大小限制更多操作。
             enabled = enabled,
-            modifier = Modifier.size(40.dp),
         ) {
             Icon(
                 Icons.Rounded.MoreHoriz,

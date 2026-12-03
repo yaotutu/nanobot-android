@@ -5,6 +5,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -27,6 +35,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -38,8 +47,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -187,6 +198,11 @@ private fun ReadyRoot(
     val selectedKey = rootUiState.selectedKey
     val destination = rootUiState.destination
     val draftingNewTopic = rootUiState.draftingNewTopic
+    // 配置尺寸跟随窗口调整，但软键盘弹出不会让输入中的两栏突然切回抽屉。
+    val configuration = LocalConfiguration.current
+    val wideChat = destination == AppDestination.CHAT &&
+        showsConversationPane(configuration.screenWidthDp.dp, configuration.screenHeightDp.dp)
+    val conversationQuery = rememberTextFieldState()
     val lifecycleOwner = LocalLifecycleOwner.current
     val sidebarSnackbar = remember { SnackbarHostState() }
     val gatewaySnackbar = remember { SnackbarHostState() }
@@ -199,6 +215,12 @@ private fun ReadyRoot(
     val drawerScope = rememberCoroutineScope()
     val openDrawer: () -> Unit = { drawerScope.launch { drawerState.open() } }
     val closeDrawer: () -> Unit = { drawerScope.launch { drawerState.close() } }
+    val canUseDrawer = destination == AppDestination.CHAT && !wideChat
+    LaunchedEffect(canUseDrawer) {
+        // 缩放窗口或进入设置后，旧抽屉不能留下遮罩，也不应拦截返回键。
+        if (!canUseDrawer && drawerState.currentValue != DrawerValue.Closed) drawerState.close()
+    }
+    BackHandler(enabled = canUseDrawer && drawerState.isOpen, onBack = closeDrawer)
 
     DisposableEffect(authState.sessionEpoch, chatViewModel) {
         // ChatViewModel 由 Activity 持有；离开当前认证范围时清除队列快照和在途操作。
@@ -354,119 +376,139 @@ private fun ReadyRoot(
         }
     }
 
-    // 根节点只负责组装左侧 Drawer 和当前目的地；Drawer 的会话数据仍来自同一份
-    // Sidebar 快照，导航本身不创建第二套会话状态。
+    // 两种容器共用查询、列表快照和回调；窗口变化不触碰当前会话、草稿或 Repository。
+    val conversationPane: @Composable () -> Unit = {
+        ConversationListDrawerContent(
+            items = conversationItems,
+            selectedKey = selectedKey,
+            queryState = conversationQuery,
+            onSelect = { item ->
+                if (!wideChat) closeDrawer()
+                appViewModel.selectSession(item.key)
+            },
+            onNewTopic = {
+                if (!wideChat) closeDrawer()
+                requestNewConversation()
+            },
+            onTogglePinned = sidebarViewModel::togglePinned,
+            onRename = { item, title -> sidebarViewModel.rename(item.key, title) },
+            onArchive = sidebarViewModel::toggleArchived,
+            onDelete = { item -> sidebarViewModel.delete(item.key) },
+        )
+    }
     ModalNavigationDrawer(
         drawerState = drawerState,
-        gesturesEnabled = drawerState.isOpen,
-        scrimColor = MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f),
+        gesturesEnabled = canUseDrawer && drawerState.isOpen,
+        scrimColor = if (canUseDrawer) MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f)
+            else androidx.compose.ui.graphics.Color.Transparent,
         drawerContent = {
-            ModalDrawerSheet(
-                modifier = Modifier
-                    // 先限制测量上限，再填充其九成；保持窄屏可点遮罩关闭，宽屏不再占满。
-                    .widthIn(max = 360.dp)
-                    .fillMaxWidth(0.9f),
-                drawerContainerColor = MaterialTheme.colorScheme.surface,
-                drawerContentColor = MaterialTheme.colorScheme.onSurface,
-            ) {
-                ConversationListDrawerContent(
-                    items = conversationItems,
-                    selectedKey = selectedKey,
-                    onSelect = { item ->
-                        closeDrawer()
-                        appViewModel.selectSession(item.key)
-                    },
-                    onNewTopic = {
-                        closeDrawer()
-                        requestNewConversation()
-                    },
-                    onTogglePinned = sidebarViewModel::togglePinned,
-                    onRename = { item, title ->
-                        sidebarViewModel.rename(item.key, title)
-                    },
-                    onArchive = sidebarViewModel::toggleArchived,
-                    onDelete = { item -> sidebarViewModel.delete(item.key) },
+            if (canUseDrawer) {
+                ModalDrawerSheet(
+                    modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth(0.9f),
+                    drawerContainerColor = MaterialTheme.colorScheme.surface,
+                    drawerContentColor = MaterialTheme.colorScheme.onSurface,
+                    content = { conversationPane() },
                 )
             }
         },
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             when (destination) {
-                AppDestination.CHAT -> ChatScreen(
-                    viewModel = chatViewModel,
-                    title = selected?.displayTitle(sidebar) ?: stringResource(R.string.new_topic),
-                    onOpenDrawer = openDrawer,
-                    conversationItems = conversationItems,
-                    archivedConversationItems = archivedConversationItems,
-                    selectedConversationKey = selectedKey,
-                    onSelectConversation = { item ->
-                        appViewModel.selectSession(item.key)
+                AppDestination.CHAT -> Row(Modifier.fillMaxSize()) {
+                    if (wideChat) {
+                        Surface(
+                            modifier = Modifier.width(320.dp).fillMaxHeight()
+                                .windowInsetsPadding(
+                                    WindowInsets.systemBars.only(
+                                        WindowInsetsSides.Top + WindowInsetsSides.Bottom + WindowInsetsSides.Start,
+                                    ),
+                                ),
+                            color = MaterialTheme.colorScheme.surface,
+                            content = conversationPane,
+                        )
+                        VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    }
+                    // 聊天内容保持在同一个组合位置，窗口宽度变化不会重建滚动和编辑状态。
+                    ChatScreen(
+                        modifier = Modifier.weight(1f),
+                        viewModel = chatViewModel,
+                        title = selected?.displayTitle(sidebar) ?: stringResource(R.string.new_topic),
+                        onOpenDrawer = openDrawer.takeIf { canUseDrawer },
+                        conversationItems = conversationItems,
+                        archivedConversationItems = archivedConversationItems,
+                        selectedConversationKey = selectedKey,
+                        onSelectConversation = { item ->
+                            appViewModel.selectSession(item.key)
+                        },
+                        onNewConversation = requestNewConversation,
+                        onToggleConversationPinned = sidebarViewModel::togglePinned,
+                        onRenameConversation = { item, title ->
+                            sidebarViewModel.rename(item.key, title)
+                        },
+                        conversationMutationError = sidebar.error,
+                        onClearConversationMutationError = sidebarViewModel::clearError,
+                        onArchiveConversation = sidebarViewModel::toggleArchived,
+                        onDeleteConversation = { item ->
+                            sidebarViewModel.delete(item.key)
+                        },
+                        onToggleTheme = appViewModel::toggleTheme,
+                        onOpenSettings = {
+                            // 顶部右侧入口是应用级全局设置，始终从 Settings 总览开始，
+                            // 不携带当前会话的模型或 Workspace 局部上下文。
+                            appViewModel.openSettings(SETTINGS_SECTION_OVERVIEW)
+                        },
+                        onOpenModelSettings = {
+                            // 模型快捷入口来源是 Chat，因此返回时不经过 Settings Home。
+                            appViewModel.openSettings(SETTINGS_SECTION_MODELS)
+                        },
+                        // Chat feature 只接收 TransportStatus 这一最小只读边界，用于顶部状态展示；
+                        // WebSocket 重连与生命周期仍由 AppViewModel/Transport 管理，避免 UI 产生第二状态源。
+                        transportStatus = transport.status,
+                        workspaceOptions = workspaceOptions,
+                        onSessionCreated = { key ->
+                            if (selectedKey != key) {
+                                // 新会话出现在 Sidebar 前继续保留 drafting guard，避免传播窗口内
+                                // 被第一条旧会话抢占；只在刷新后由 reconcileSessionSelection 清除。
+                                appViewModel.updateSessionSelection(
+                                    SessionSelection(key, draftingNewTopic),
+                                )
+                                sidebarViewModel.refresh()
+                            }
+                        },
+                    )
+                }
+                AppDestination.SETTINGS -> SettingsScreen(
+                    onBack = appViewModel::navigateBack,
+                    onLogout = appViewModel::logout,
+                    onReconnect = appViewModel::reconnect,
+                    onReconfigureGateway = appViewModel::reconfigureGateway,
+                    gatewayReconfigurationInProgress = gatewayReconfiguration.submitting,
+                    gatewayReconfigurationError = gatewayReconfiguration.error?.let { error ->
+                        gatewayConfigurationErrorMessage(error)
                     },
-                    onNewConversation = requestNewConversation,
-                    onToggleConversationPinned = sidebarViewModel::togglePinned,
-                    onRenameConversation = { item, title ->
-                        sidebarViewModel.rename(item.key, title)
-                    },
-                    conversationMutationError = sidebar.error,
-                    onClearConversationMutationError = sidebarViewModel::clearError,
-                    onArchiveConversation = sidebarViewModel::toggleArchived,
-                    onDeleteConversation = { item ->
-                        sidebarViewModel.delete(item.key)
-                    },
-                    onToggleTheme = appViewModel::toggleTheme,
-                    onOpenSettings = {
-                        // 顶部右侧入口是应用级全局设置，始终从 Settings 总览开始，
-                        // 不携带当前会话的模型或 Workspace 局部上下文。
-                        appViewModel.openSettings(SETTINGS_SECTION_OVERVIEW)
-                    },
-                    onOpenModelSettings = {
-                        // 模型快捷入口来源是 Chat，因此返回时不经过 Settings Home。
-                        appViewModel.openSettings(SETTINGS_SECTION_MODELS)
-                    },
-                    // Chat feature 只接收 TransportStatus 这一最小只读边界，用于顶部状态展示；
-                    // WebSocket 重连与生命周期仍由 AppViewModel/Transport 管理，避免 UI 产生第二状态源。
-                    transportStatus = transport.status,
-                    workspaceOptions = workspaceOptions,
-                    onSessionCreated = { key ->
-                        if (selectedKey != key) {
-                            // 新会话出现在 Sidebar 前继续保留 drafting guard，避免传播窗口内
-                            // 被第一条旧会话抢占；只在刷新后由 reconcileSessionSelection 清除。
-                            appViewModel.updateSessionSelection(
-                                SessionSelection(key, draftingNewTopic),
-                            )
-                            sidebarViewModel.refresh()
-                        }
-                    },
+                    gatewayReconfigurationSuccessGeneration = gatewayReconfiguration.successGeneration,
+                    connectionStatus = transport.status.displayName(),
+                    // 展示认证与网络层实际使用的客户端入口，禁止误用服务端内部监听地址。
+                    gatewayEndpoint = appViewModel.gatewayServerUrl,
+                    initialSection = rootUiState.settingsSection,
+                    onOpenSection = appViewModel::openSettingsSection,
+                    onSectionChange = appViewModel::setSettingsSection,
                 )
-            AppDestination.SETTINGS -> SettingsScreen(
-                onBack = appViewModel::navigateBack,
-                onLogout = appViewModel::logout,
-                onReconnect = appViewModel::reconnect,
-                onReconfigureGateway = appViewModel::reconfigureGateway,
-                gatewayReconfigurationInProgress = gatewayReconfiguration.submitting,
-                gatewayReconfigurationError = gatewayReconfiguration.error?.let { error ->
-                    gatewayConfigurationErrorMessage(error)
-                },
-                gatewayReconfigurationSuccessGeneration = gatewayReconfiguration.successGeneration,
-                connectionStatus = transport.status.displayName(),
-                // 展示认证与网络层实际使用的客户端入口，禁止误用服务端内部监听地址。
-                gatewayEndpoint = appViewModel.gatewayServerUrl,
-                initialSection = rootUiState.settingsSection,
-                onOpenSection = appViewModel::openSettingsSection,
-                onSectionChange = appViewModel::setSettingsSection,
+            }
+            SnackbarHost(
+                hostState = gatewaySnackbar,
+                modifier = Modifier.align(Alignment.TopCenter).padding(16.dp),
+            )
+            SnackbarHost(
+                hostState = sidebarSnackbar,
+                modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp),
             )
         }
-        SnackbarHost(
-            hostState = gatewaySnackbar,
-            modifier = Modifier.align(Alignment.TopCenter).padding(16.dp),
-        )
-        SnackbarHost(
-            hostState = sidebarSnackbar,
-            modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp),
-        )
-    }
     }
 }
+
+/** 宽窗可容纳 320dp 会话栏与独立阅读区；低矮窗口留下输入与键盘空间。 */
+internal fun showsConversationPane(width: Dp, height: Dp): Boolean = width >= 840.dp && height >= 480.dp
 
 internal data class SessionSelection(
     val selectedKey: String?,

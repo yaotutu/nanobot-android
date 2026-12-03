@@ -1,5 +1,6 @@
 package com.nanobotkt
 
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.SavedStateHandle
 import com.nanobotkt.feature.settings.SETTINGS_SECTION_MODELS
 import com.nanobotkt.feature.settings.SETTINGS_SECTION_OVERVIEW
@@ -8,6 +9,15 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class RootUiStateTest {
+    @Test
+    fun conversationPaneRequiresExpandedWidthAndUsableHeight() {
+        // 窄窗口和低矮横屏都保留抽屉，避免会话侧栏压缩聊天或遮住输入区。
+        assertEquals(false, showsConversationPane(839.dp, 900.dp))
+        assertEquals(false, showsConversationPane(960.dp, 479.dp))
+        assertEquals(true, showsConversationPane(840.dp, 480.dp))
+        assertEquals(true, showsConversationPane(960.dp, 600.dp))
+    }
+
     @Test
     fun defaultsToChatWhenNoStateWasSaved() {
         assertEquals(RootUiState(), SavedStateHandle().readRootUiState())
