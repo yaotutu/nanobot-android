@@ -18,7 +18,7 @@
 2. `/Users/yaotutu/Desktop/code/nanobot` 是服务端源码固定路径。除非用户明确要求，禁止修改、格式化、重置、清理或删除该目录中的内容。
 3. NanobotKT 是 Android 手机客户端，唯一允许连接的服务端入口是 `http://192.168.55.195:8765/`。HTTP、Bootstrap 与 WebSocket 都必须使用该主机和 `8765` 端口；WebSocket 只能在此入口上使用服务端下发的路径与令牌。除非用户明确指定新的服务端地址，禁止使用或替换为 `127.0.0.1`、`localhost`、`10.0.2.2`、`18790` 或任何其他主机/端口，禁止通过 `adb reverse` 端口映射绕过此约束，也禁止把服务端内部监听地址当成客户端连接地址。
 4. 禁止过度设计。这里的“禁止过度设计”是指禁止没有真实问题支撑的预测式抽象、套层和框架化，不等于禁止重构。
-5. 当前项目处于早期阶段，虽然主要产品功能已完成约 90%，但架构尚未冻结。发现明确的职责混乱、并发风险、生命周期漏洞、错误依赖方向或明显维护成本时，应积极重构，不要因为功能已经可用而保留已确认的结构问题。
+5. 项目仍处于早期开发阶段，产品完成度较低，架构尚未冻结。发现明确的职责混乱、并发风险、生命周期漏洞、错误依赖方向或明显维护成本时，应积极重构，不要因为功能已经可用而保留已确认的结构问题。
 6. 必要重构可以调整文件结构、模块内部职责、公开接口和跨模块组装方式；但必须有具体问题、清晰收益和匹配的验证，避免只为了形式统一、行数、设计模式或未来假设进行改造。
 
 ---
@@ -33,31 +33,24 @@ git branch --show-current
 git log -1 --oneline --decorate
 git rev-parse HEAD
 git rev-parse origin/main
+git branch -vv
 ```
 
-执行原则：
-
-- 先识别工作区已有修改、未跟踪文件和它们可能的来源，再开始编辑。
-- 同时确认当前分支及其用途：`dev` 用于 Dev 预发布，`main` 用于正式 Release；不要把 `origin/main` 误当成当前分支的上游状态。
-- 不覆盖、回退、删除或格式化用户、其他 Agent 或上一阶段留下的未知修改。
-- **在已授权范围内持续推进，直到达到完成门槛。** 把实现、必要测试、§8.7 平板验收和适用的收尾步骤当成同一项任务。子步骤通过、构建成功、已安装或发送进度更新，都不是停下来等用户说「继续」的理由。检查失败时，先自行定位并处理可解决的问题，再重跑受影响的验证。
-- **只在确实需要用户时提问或暂停。** 优先查现有规则、代码、测试和实际环境；可逆且有合理默认值的决定直接做。只有用户明确要求暂停、下一步超出授权、存在无法自行解除的阻塞，或缺少会实质改变方案的用户决定时才停。把需要用户处理的问题合并说明：已经试过什么、为什么不能继续、需要哪一项决定；未受阻的同范围工作继续做。不要把尚未完成的工作作为完成汇总。
-- 用户明确限定只做某一阶段时，以该阶段的验收为完成门槛，不擅自扩展到下一阶段。
-- 如果已有修改与本任务相关，基于当前文件继续；如果归属不明确，保留原样，并在最终汇总中说明。
+- 识别已有修改和未跟踪文件，保留归属不明的变更。开始编辑前先确认本轮目标、当前分支及其上游。`dev` 用于开发和 Dev 预发布，`main` 用于正式 Release。
+- 在授权范围内持续推进实现、验证和平板验收，按 §7 收尾。检查失败时先排查并重跑受影响的验证。只有范围、授权或外部依赖需要用户决定时才暂停对应步骤。
+- 用户限定当前阶段时，以该阶段的验收为完成门槛。最终报告区分已验证结果、外部阻塞和仍待处理的既有改动。
 
 ---
 
 ## 3. 产品参考与实现边界
 
-### 3.1 给 Aaron 的产品与实现指引
+### 3.1 移动端产品与实现边界
 
-NanobotKT 是 Nanobot 的 Android 原生手机客户端。优先做好手机上的日常任务，包括连接 Gateway、发起和继续对话、查看实时回复与运行状态，以及查找和切换会话。Settings 聚焦日常使用所需的连接、状态和常用选项。低频的高级配置留在官方 WebUI，已有 Android 管理入口按实际移动端需求维护。
+NanobotKT 优先打通手机上的日常工作流，包括连接 Gateway、发送与继续对话、查看实时回复和 Agent Activity，以及查找和管理会话。Settings 首页聚焦 Gateway 连接与管理、外观、应用更新和账户操作。高级配置优先使用官方 WebUI。仓库中已有的管理模块按实际 Android 入口和使用需求维护。
 
-- **决定做什么**。先明确用户在手机上要完成的任务，并确认 Gateway 支持该任务。新增入口或设置项时，以移动端使用频率和实际价值为依据。WebUI 的功能列表供查阅，Android 功能范围由手机使用场景决定。
-- **确认 Nanobot 如何工作**。优先阅读 Android 现有实现、测试及相关文档。遇到协议、状态语义或交互逻辑不明确时，只读查阅 `/Users/yaotutu/Desktop/code/nanobot`。官方 WebUI 位于 `webui/`，可从 `webui/src/App.tsx`、`webui/src/lib/api.ts` 和 `webui/src/components/settings/` 追踪应用组装、请求和设置行为。源码、实际行为与截图不一致时，以源码和实际行为为准，并记录差异。
-- **决定在 Android 上怎么做**。以 [Material Design 3 官方指南](https://m3.material.io/)的当前规范和 [UI 规则](docs/UI_RULES.md)为依据，用 Jetpack Compose 的 Material 3 组件组织触控、导航、返回、输入和反馈。WebUI 可用于理解操作流程及其业务结果，页面布局、控件和导航按 Android 手机场景设计。
-- **复用现有技能**。修改 Android UI 或交互前，先读 [UI 规则](docs/UI_RULES.md)，再按任务查阅 [`material-3`](.codex/skills/material-3/SKILL.md)。遇到 Android 导航等专项问题时，再查 [`mobile-android-design`](.codex/skills/mobile-android-design/SKILL.md) 的相关章节，默认不同时加载两套。Dev 发布技能仍按 §7 使用，仅在用户明确要求执行 Dev 发布流程时启用。
-- 不要把局部专项验证描述为“整个应用已经全部测试完成”；最终汇总必须明确验证范围。
+- 先查 Android 当前入口、实现和测试，确认手机上的操作与反馈。新增入口时同时说明移动端使用场景和 Gateway 已支持的操作。
+- 协议和业务语义有疑问时，只读查阅同级 Nanobot 服务端。WebUI 入口在 `webui/src/App.tsx`、`webui/src/lib/api.ts` 和 `webui/src/components/settings/`。历史事件与输出协议可从 `nanobot/webui/transcript.py` 和 `nanobot/webui/outbound_wire.py` 开始追踪。以对应版本的上游源码和实际行为为依据。
+- 修改 Android UI 或交互前读 [UI 规则](docs/UI_RULES.md) 和 [Material 3 技能](.codex/skills/material-3/SKILL.md)。遇到导航等专项问题时查 [Android 移动设计技能](.codex/skills/mobile-android-design/SKILL.md)。页面布局、触控、输入和返回采用 Android 原生 Compose 与 [Material Design 3](https://m3.material.io/)。
 
 ### 3.2 真实能力优先
 
@@ -67,17 +60,15 @@ NanobotKT 是 Nanobot 的 Android 原生手机客户端。优先做好手机上�
 - 不添加官方参考中不存在的 assistant Retry/Regenerate 操作按钮。
 - 底层已有能力不等于产品应暴露对应 UI；产品边界必须以官方实现和真实后端能力为准。
 
-### 3.3 已验证行为
+### 3.3 关键回归路径
 
 以下行为属于敏感关键路径。修改前必须先阅读现有实现和测试，修改后同步更新测试并重新验证：
 
-- 新会话首次发送后的 `SessionSelection` 与 `reconcileSessionSelection`。
-- `drafting-new-topic` guard，避免新会话尚未出现在 Sidebar 时被旧会话抢占。
-- 恢复 selected session 时，第一次空 Sidebar 的保护。
-- Sidebar 会话切换、置顶、取消置顶、归档、显示已归档、恢复和删除。
-- Root `SavedStateHandle` 的状态恢复与 logout 清理。
-- WebSocket 连接、断开、重连、流式消息和结束事件。
-- 应用更新的版本比较、渠道映射、Release 资源选择、APK 下载状态和安装 Intent。
+- **会话与导航**。新会话首次发送、`reconcileSessionSelection`、`drafting-new-topic` guard、首次空 Sidebar 下的选择恢复，以及切换、置顶、归档、恢复和删除。
+- **聊天与本地队列**。草稿入队与清理的原子性、会话隔离、队首认领、停止后暂停自动发送、重连后重新核对。发送结果不确定时保留队首并从 Gateway 规范历史核对，禁止自动重发或越过队首。
+- **历史与实时状态**。WebSocket 连接、重连、流式消息和结束事件。历史需覆盖旧消息快照和新版 Gateway 事件投影，核对文本、附件与已有 Agent Activity。HTTP 刷新、实时事件和进程恢复都可能改变时间线。
+- **认证与恢复**。Root `SavedStateHandle` 恢复、认证范围变化和 logout 清理。避免上一登录会话的内存状态、本地草稿或在途回调污染后续会话。
+- **应用更新**。版本比较、渠道映射、Release 资源选择、下载状态及安装 Intent。
 
 修改这些路径时，应遵循：先稳定复现或写清行为契约，再用单元测试锁定状态转换，最后修改实现并重新运行相关模块测试。编译成功不能替代 UI 或状态行为验证。
 
@@ -92,12 +83,12 @@ app/                    应用组合根、导航、Root 状态和 Hilt 组装
 core/model/             共享数据模型与序列化模型
 core/network/           Gateway HTTP/API 客户端
 core/transport/         Gateway WebSocket/实时传输
-core/persistence/       本地持久化
+core/persistence/       草稿、消息队列、启动缓存等本地持久化
 core/designsystem/      共享 Compose 设计系统
 core/workspace-contract/ 跨 feature 的 Workspace 最小能力契约
 feature/auth/           登录与认证
 feature/chat/           会话、消息时间线、发送与媒体预览
-feature/sidebar/        会话列表及其管理入口
+feature/sidebar/        会话列表数据及其管理操作
 feature/workspaces/     Workspace 管理
 feature/settings/       设置、运行状态与应用更新
 feature/apps/           Apps 管理
@@ -211,7 +202,7 @@ feature/<name>/src/main/java/com/nanobotkt/feature/<name>/
 - `docs/RELEASE.md` 是版本递增、Dev 预发布和正式 Release 的唯一操作入口；执行前先完整阅读，不根据 Actions 日志自行猜测流程。
 - 只有用户明确要求发布时，才允许运行 `scripts/release.sh`；脚本要求显式传入 `dev` 或 `release`，并校验当前分支分别为 `dev` 或 `main`；通过后才会修改版本文件、更新日志并创建本地提交。
 - 不手工制造发布版本提交，不在 GitHub Actions 中修改版本号，也不把 Debug APK 当作可发布升级包。
-- 未经用户额外明确要求，不 push、不创建或删除 tag、不创建或删除 GitHub Release，也不覆盖 `dev-latest`。
+- 普通开发推送遵循本节收尾规则。发布准备提交的推送、tag、GitHub Release 和 `dev-latest` 变更仅按用户已授权的发布流程执行。
 - 用户显式调用 `$nanobotkt-dev-release`，或明确要求“执行 Dev 收尾发布闭环”时，必须使用项目级 `.codex/skills/nanobotkt-dev-release/SKILL.md`。该请求视为对当前任务范围内代码整理、验证、业务提交、执行 `scripts/release.sh dev`、脚本自动 push、Actions 监控以及 CI 失败修复/提交/push/重触发的明确授权；不授权正式 Release、服务端修改、无关重构、历史改写或手工操作 `dev-latest`。
 - Dev 版本准备提交创建后，CI 失败时禁止再次执行 `scripts/release.sh dev`：临时故障重跑原 run 的失败 jobs；代码或 workflow 故障修复并提交后，使用 `workflow_dispatch` 在当前 `dev` HEAD 上沿用同一版本重新构建。
 
@@ -230,25 +221,25 @@ git diff --check
 ### 8.2 App、Root 与全局状态
 
 ```bash
-./gradlew :app:testDebugUnitTest :app:assembleDebug --console=plain
+sh gradlew :app:testDebugUnitTest :app:assembleDebug --console=plain
 ```
 
 ### 8.3 Chat
 
 ```bash
-./gradlew :feature:chat:compileDebugKotlin :feature:chat:testDebugUnitTest --console=plain
+sh gradlew :feature:chat:compileDebugKotlin :feature:chat:testDebugUnitTest --console=plain
 ```
 
 ### 8.4 Workspaces
 
 ```bash
-./gradlew :feature:workspaces:compileDebugKotlin :feature:workspaces:testDebugUnitTest --console=plain
+sh gradlew :feature:workspaces:compileDebugKotlin :feature:workspaces:testDebugUnitTest --console=plain
 ```
 
 ### 8.5 Settings
 
 ```bash
-./gradlew :feature:settings:compileDebugKotlin :feature:settings:testDebugUnitTest --console=plain
+sh gradlew :feature:settings:compileDebugKotlin :feature:settings:testDebugUnitTest --console=plain
 ```
 
 ### 8.6 其他模块
@@ -256,8 +247,8 @@ git diff --check
 修改其他 feature 或 core 模块时，至少运行对应模块的编译和单元测试。例如：
 
 ```bash
-./gradlew :core:network:testDebugUnitTest --console=plain
-./gradlew :feature:channels:compileDebugKotlin :feature:channels:testDebugUnitTest --console=plain
+sh gradlew :core:network:testDebugUnitTest --console=plain
+sh gradlew :feature:channels:compileDebugKotlin :feature:channels:testDebugUnitTest --console=plain
 ```
 
 ### 8.7 指定平板真机验收（完成门槛）
@@ -268,30 +259,28 @@ git diff --check
 
 端到端消息测试必须在平板客户端内发送，并在同一会话的时间线中确认测试消息和对应回复均可见。服务端 API、日志和源码只能用于定位问题，不能作为平板界面通过的证据。执行真机验证时：
 
-1. 记录入口、前置条件、操作步骤和预期结果。
-2. 安装最新 Debug APK，确认包名和目标服务地址正确。
-3. 每次只验证一个小范围，优先无外部副作用的本地功能。
-4. 检查截图、UI dump 和 logcat，确认没有泄露凭据。
-5. 检查 `FATAL EXCEPTION`、ANR、Force Finish 和进程死亡迹象。
-6. 验证真实进程恢复时，先回到 HOME，再使用 `am kill`；确认旧 PID 消失、新 PID 产生，并检查 `LaunchState: COLD`。
-7. 记录截图、日志和 UI dump 的绝对路径；是否入库必须单独判断。
+1. 确认设备型号和连接状态，记录入口、前置条件、步骤和预期结果。
+2. 在仓库根目录执行下列构建和安装命令。确认 APK 包名为 `com.nanobotkt.debug`，构建配置与客户端显示的 Gateway 地址符合 §1。
+
+   ```bash
+   adb -s HGR496PP get-state
+   adb -s HGR496PP shell getprop ro.product.model
+   sh gradlew -PNANOBOT_SERVER_URL=http://192.168.55.195:8765 :app:assembleDebug --console=plain
+   adb -s HGR496PP install -r app/build/outputs/apk/debug/app-universal-debug.apk
+   adb -s HGR496PP shell am start -W -n com.nanobotkt.debug/com.nanobotkt.MainActivity
+   ```
+
+3. 操作受影响的路径，核对 UI 和 logcat 中的结果，检查 `FATAL EXCEPTION`、ANR、Force Finish 和异常进程死亡。验收证据保存在仓库外，留存前先检查并去除凭据、真实会话内容和用户数据。
+4. 验证真实进程恢复时，先返回 HOME，再使用 `adb -s HGR496PP shell am kill com.nanobotkt.debug`。确认旧 PID 消失、新 PID 产生并看到 `LaunchState: COLD`。
+5. 汇总实际验收路径与截图、日志和脱敏 UI dump 的绝对路径。
 
 ---
 
 ## 9. Smoke Test 工作方式
 
-进行 Smoke Test 时：
+按 §8.7 在指定平板上执行。每次覆盖一个明确场景，优先验证只读导航和本地操作。遇到异常先稳定复现，再结合上游源码与日志定位。修复后重跑受影响的工程检查和同一设备路径。
 
-1. 先写清入口、前置条件、步骤和预期结果。
-2. 优先验证无外部副作用的本地功能。
-3. 每次只处理一个小范围，例如会话归档/恢复或某个 Settings section。
-4. 发现问题后先建立稳定复现，再对照官方上游实现。
-5. 修复后运行相关单元测试和编译任务。
-6. 安装 APK，按 §8.7 在指定平板客户端复测并保留必要证据。
-7. 涉及真实 Gateway 写操作、Provider、渠道或 Automation 时，执行前后记录状态；完成当前小阶段后停止并汇总。
-8. 不伪造不存在的后端响应、配对码、Provider 配置或测试结果。
-
-`docs/SMOKE_TEST.md` 用于记录已执行的专项验证。除非当前任务涉及测试记录，否则不要为了更新日期而重写历史内容。
+涉及真实 Gateway 写入、Provider、渠道或 Automation 时，执行前后记录影响，只操作当前任务授权的范围。专项结果可按需记入 [历史验证记录](docs/SMOKE_TEST.md)。其中旧设备、地址和命令仅用于追溯，当前操作以 §1 和 §8.7 为准。
 
 ---
 

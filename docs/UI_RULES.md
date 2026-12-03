@@ -6,7 +6,7 @@
 
 NanobotKT 的原生组件、导航、系统返回、触控和无障碍遵循 [Material Design 3 当前官方规范](https://m3.material.io/)。本文定义 NanobotKT 的业务状态语义、组件组合和页面规则。
 
-官方 Nanobot WebUI 用于核对 Gateway 能力、数据语义和操作结果。Android 界面按手机上的高频任务组织页面和入口。Settings 优先帮助用户查看连接状态和调整常用选项，低频高级配置由 WebUI 提供。功能取舍与上游源码入口见 [工程协作规范 §3.1](../AGENTS.md#31-给-aaron-的产品与实现指引)。
+官方 Nanobot WebUI 用于核对 Gateway 能力、数据语义和操作结果。Android 界面按手机上的高频任务组织页面和入口。Settings 优先帮助用户查看连接状态和调整常用选项，低频高级配置由 WebUI 提供。功能取舍与上游源码入口见 [工程协作规范 §3.1](../AGENTS.md#31-移动端产品与实现边界)。
 
 ## 2. 产品视觉方向
 
