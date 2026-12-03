@@ -32,7 +32,8 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
@@ -254,10 +255,14 @@ fun ConversationListDrawerContent(
         TopAppBar(
             title = { Text(stringResource(R.string.conversation_list_title)) },
             actions = {
-                // 新建是会话导航区的主要操作，文字标签和填充色同时提供明确入口。
-                Button(
+                // 标签保持入口清楚，低强调容器让输入区的发送操作拥有更鲜明的主色。
+                FilledTonalButton(
                     onClick = onNewTopic,
                     modifier = Modifier.padding(end = 12.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        contentColor = MaterialTheme.colorScheme.primary,
+                    ),
                 ) {
                     Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Text(
@@ -509,7 +514,8 @@ private fun ConversationRow(
             containerColor = if (selected) {
                 MaterialTheme.colorScheme.secondaryContainer
             } else {
-                MaterialTheme.colorScheme.surface
+                // 未选中行继承所在列表的底色，侧栏滚动时保持连续底色。
+                Color.Transparent
             },
         ),
         headlineContent = {

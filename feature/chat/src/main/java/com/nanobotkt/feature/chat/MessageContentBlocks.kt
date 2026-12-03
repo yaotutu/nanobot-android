@@ -124,7 +124,8 @@ internal fun UserTimelineMessage(
                 if (highlighted) {
                     MaterialTheme.colorScheme.primaryContainer
                 } else {
-                    MaterialTheme.colorScheme.secondaryContainer
+                    // 常态消息使用中性容器，保留有色选中态给会话导航。
+                    MaterialTheme.colorScheme.surfaceContainer
                 },
             animationSpec = tween(durationMillis = 180),
             label = "user-message-highlight",
@@ -214,7 +215,9 @@ internal fun UserTimelineMessage(
                             if (parsed.content.isNotBlank()) {
                                 Text(
                                     text = parsed.content,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    // 临时高亮仍按品牌容器配对前景色，正常消息使用中性正文色。
+                                    color = if (highlighted) MaterialTheme.colorScheme.onPrimaryContainer
+                                        else MaterialTheme.colorScheme.onSurface,
                                     style = MaterialTheme.typography.bodyLarge,
                                     maxLines =
                                         if (shouldCollapse && !expanded) COLLAPSIBLE_USER_MESSAGE_LINES
