@@ -126,6 +126,8 @@ class StartupCacheStoreTest {
         override suspend fun loadSelection(profileId: String) = selectionRows[profileId]
         override suspend fun saveSelection(entity: SessionSelectionEntity) { selectionRows[entity.profileId] = entity }
         override suspend fun loadChatThread(profileId: String, sessionKey: String) = chatRows[profileId to sessionKey]
+        override suspend fun chatThreadSavedAt(profileId: String, sessionKey: String) =
+            chatRows[profileId to sessionKey]?.savedAtEpochMillis
         override suspend fun saveChatThread(entity: ChatThreadSnapshotEntity) {
             chatRows[entity.profileId to entity.sessionKey] = entity
         }
@@ -138,15 +140,19 @@ class StartupCacheStoreTest {
             if (chatRows[key]?.savedAtEpochMillis == savedAt) chatRows.remove(key)
         }
         override suspend fun deleteChatThread(profileId: String, sessionKey: String) {
-            chatRows.remove(profileId to sessionKey)
+            // 与 Room 的普通失效逻辑一致，永久删除标记只随身份清理移除。
+            val key = profileId to sessionKey
+            if (chatRows[key]?.savedAtEpochMillis != Long.MAX_VALUE) chatRows.remove(key)
         }
         override suspend fun trimChatThreads(profileId: String, keepCount: Int) {
             val keep = chatRows.values
-                .filter { it.profileId == profileId }
+                .filter { it.profileId == profileId && it.savedAtEpochMillis != Long.MAX_VALUE }
                 .sortedByDescending(ChatThreadSnapshotEntity::lastAccessedAtEpochMillis)
                 .take(keepCount)
                 .mapTo(mutableSetOf()) { it.profileId to it.sessionKey }
-            chatRows.keys.removeAll { it.first == profileId && it !in keep }
+            chatRows.entries.removeAll { (key, row) ->
+                key.first == profileId && key !in keep && row.savedAtEpochMillis != Long.MAX_VALUE
+            }
         }
         override suspend fun deleteSidebar(profileId: String) { sidebarRows.remove(profileId) }
         override suspend fun deleteSelection(profileId: String) { selectionRows.remove(profileId) }

@@ -7,6 +7,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonClassDiscriminator
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 
 @Serializable
 data class OutboundMedia(@SerialName("data_url") val dataUrl: String, val name: String? = null)
@@ -154,6 +155,19 @@ data class WebUiThreadPayload(
 @Serializable
 @JsonClassDiscriminator("event")
 sealed interface InboundEvent {
+    /** 认证 WebUI 操作的点对点响应，Transport 按请求编号消费。 */
+    @Serializable
+    @SerialName("webui_response")
+    data class WebUiResponse(
+        @SerialName("request_id") val requestId: String,
+        val ok: Boolean,
+        val result: JsonElement? = null,
+        val error: WebUiResponseError? = null,
+    ) : InboundEvent
+
+    @Serializable
+    data class WebUiResponseError(val status: Int, val message: String)
+
     @Serializable
     @SerialName("ready")
     data class Ready(
@@ -322,6 +336,15 @@ sealed interface InboundEvent {
 @Serializable
 @JsonClassDiscriminator("type")
 sealed interface OutboundFrame {
+    /** 使用 Bootstrap 建立的 WebUI Socket，单次变更必须携带唯一请求编号。 */
+    @Serializable
+    @SerialName("webui_request")
+    data class WebUiRequest(
+        @SerialName("request_id") val requestId: String,
+        val action: String,
+        val payload: JsonObject,
+    ) : OutboundFrame
+
     @Serializable
     @SerialName("new_chat")
     data class NewChat(@SerialName("workspace_scope") val workspaceScope: WorkspaceScope? = null) :

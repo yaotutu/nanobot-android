@@ -3,6 +3,7 @@ package com.nanobotkt.core.persistence
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.nanobotkt.core.model.WebUiThreadPayload
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import org.junit.After
@@ -146,6 +147,54 @@ class ComposerDraftStoreInstrumentedTest {
         assertTrue(queue.recover(a).items.isEmpty())
         assertEquals("queue B", queue.recover(b).items.single().payload.text)
         assertNull(store.load(composerProfileKey("profile-c", "new-topic")))
+    }
+
+    @Test
+    fun deletedSessionCannotBeRestoredByLateDraftOrQueueWrites() = runBlocking {
+        val key = "webui:deleted"
+        val target = ComposerQueueScope(PROFILE, key)
+        val other = ComposerQueueScope("other-profile", key)
+        val draft = composerProfileKey(PROFILE, "session:$key:chat")
+        val unrelated = composerProfileKey(PROFILE, "new-topic")
+        val queue = ComposerQueueStore(dao, Json)
+        val body = payload("to delete").copy(sessionKey = key, chatId = "chat")
+        store.save(draft, 1, body)
+        store.save(unrelated, 1, payload("keep draft"))
+        queue.enqueue(target, "delete", body)
+        queue.enqueue(other, "keep", body)
+
+        dao.retireSession(PROFILE, key, "chat")
+        // 模拟切会话时延迟保存的旧快照及排队任务，已删除会话不能重新获得持久化数据。
+        store.save(draft, 99, body)
+        queue.enqueue(target, "late", body)
+
+        assertNull(store.load(draft))
+        assertTrue(queue.recover(target).items.isEmpty())
+        assertEquals("keep draft", store.load(unrelated)?.payload?.text)
+        assertEquals("keep", queue.recover(other).items.single().id)
+    }
+
+    @Test
+    fun retiredThreadRejectsLateCacheWritesAndOrdinaryInvalidation() = runBlocking {
+        val cacheDatabase = Room.inMemoryDatabaseBuilder(
+            ApplicationProvider.getApplicationContext(), StartupCacheDatabase::class.java,
+        ).build()
+        try {
+            val cache = RoomStartupCacheStore(cacheDatabase.startupCacheDao(), Json)
+            val thread = WebUiThreadPayload(schemaVersion = 1)
+            cache.saveChatThread(PROFILE, "chat-a", "chat-a", thread, "before")
+            cache.saveChatThread("other-profile", "chat-a", "chat-a", thread, "other")
+
+            // 用户确认删除后，普通 404 失效和已经在途的历史回写都不能恢复已撤销的键。
+            cache.retireChatThread(PROFILE, "chat-a")
+            cache.deleteChatThread(PROFILE, "chat-a")
+            cache.saveChatThread(PROFILE, "chat-a", "chat-a", thread, "late")
+
+            assertNull(cache.loadChatThread(PROFILE, "chat-a"))
+            assertEquals("other", cache.loadChatThread("other-profile", "chat-a")?.contentHash)
+        } finally {
+            cacheDatabase.close()
+        }
     }
 
     private fun payload(text: String) =

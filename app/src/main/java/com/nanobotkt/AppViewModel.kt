@@ -34,7 +34,7 @@ import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 
-internal enum class AppDestination { CHAT, CONVERSATIONS, WORKSPACES, APPS, SKILLS, AUTOMATIONS, CHANNELS, SECURITY, SETTINGS }
+internal enum class AppDestination { CHAT, SETTINGS }
 
 /**
  * Settings 中完整 Gateway 重配操作的 app 级状态。
@@ -89,38 +89,43 @@ private const val ROOT_DRAFTING_NEW_TOPIC = "root.draftingNewTopic"
 private const val ROOT_SETTINGS_SECTION = "root.settingsSection"
 private const val ROOT_RETURN_DESTINATION = "root.returnDestination"
 
-internal fun SavedStateHandle.readRootUiState(): RootUiState = RootUiState(
-    selectedKey = get(ROOT_SELECTED_KEY),
-    destination = get<String>(ROOT_DESTINATION)
-        ?.let { saved -> AppDestination.entries.firstOrNull { it.name == saved } }
-        ?: AppDestination.CHAT,
-    draftingNewTopic = get<Boolean>(ROOT_DRAFTING_NEW_TOPIC) ?: false,
-    settingsSection = get<String>(ROOT_SETTINGS_SECTION)
-        ?.takeIf(String::isNotBlank)
-        ?: SETTINGS_SECTION_OVERVIEW,
-    returnDestination = get<String>(ROOT_RETURN_DESTINATION)
-        ?.let { saved -> AppDestination.entries.firstOrNull { it.name == saved } }
-        ?.takeIf { it == AppDestination.CHAT || it == AppDestination.SETTINGS }
-        ?: AppDestination.CHAT,
-)
+internal fun SavedStateHandle.readRootUiState(): RootUiState {
+    val savedDestination = get<String>(ROOT_DESTINATION)
+    val retiredSettingsChild =
+        savedDestination in setOf("WORKSPACES", "APPS", "SKILLS", "AUTOMATIONS", "CHANNELS", "SECURITY")
+    // 升级后仍可能恢复旧任务栈。管理页面回到设置首页；旧会话列表回到保有原选择的聊天。
+    val destination = if (retiredSettingsChild || savedDestination == AppDestination.SETTINGS.name) {
+        AppDestination.SETTINGS
+    } else {
+        AppDestination.CHAT
+    }
+    val settingsSection = if (retiredSettingsChild) SETTINGS_SECTION_OVERVIEW else
+        get<String>(ROOT_SETTINGS_SECTION)?.takeIf(String::isNotBlank) ?: SETTINGS_SECTION_OVERVIEW
+    val returnDestination = if (!retiredSettingsChild && get<String>(ROOT_RETURN_DESTINATION) == AppDestination.SETTINGS.name) {
+        AppDestination.SETTINGS
+    } else {
+        AppDestination.CHAT
+    }
+
+    return RootUiState(
+        selectedKey = get(ROOT_SELECTED_KEY),
+        destination = destination,
+        draftingNewTopic = get<Boolean>(ROOT_DRAFTING_NEW_TOPIC) ?: false,
+        settingsSection = settingsSection,
+        returnDestination = returnDestination,
+    )
+}
 
 /**
  * 计算根页面返回状态，保持实现为纯函数，便于锁定进程恢复后的导航语义。
  *
  * - Settings 内部详情以 Settings 自身作为 returnDestination，第一次返回只回首页；
- * - Apps、Skills 等独立 feature 以 Settings 作为来源，返回后恢复 Settings Home；
  * - 从 Chat 直接打开的设置详情以 Chat 为来源，不额外经过 Settings Home。
  */
 internal fun RootUiState.navigateBackState(): RootUiState = when {
     destination == AppDestination.CHAT -> this
-    destination == AppDestination.SETTINGS && returnDestination == AppDestination.SETTINGS ->
-        copy(
-            settingsSection = SETTINGS_SECTION_OVERVIEW,
-            returnDestination = AppDestination.CHAT,
-        )
     returnDestination == AppDestination.SETTINGS ->
         copy(
-            destination = AppDestination.SETTINGS,
             settingsSection = SETTINGS_SECTION_OVERVIEW,
             returnDestination = AppDestination.CHAT,
         )
@@ -374,11 +379,6 @@ class AppViewModel @Inject constructor(
     fun onBackground() = transport.onBackground()
     fun setNetworkAvailable(available: Boolean) = transport.setNetworkAvailable(available)
 
-    /** 打开普通根页面；这些旧入口默认返回聊天页。 */
-    internal fun navigate(destination: AppDestination) = updateRootUiState {
-        copy(destination = destination, returnDestination = AppDestination.CHAT)
-    }
-
     /** 从聊天页直接进入 Settings Home 或某个快捷设置，返回时仍回到聊天页。 */
     internal fun openSettings(section: String = SETTINGS_SECTION_OVERVIEW) {
         updateRootUiState {
@@ -401,35 +401,6 @@ class AppViewModel @Inject constructor(
         }
     }
 
-    /**
-     * 从 Settings Home 打开独立 feature 页面。
-     *
-     * app 继续承担组合根职责，Settings feature 只发出导航事件，不直接依赖 Apps、Skills
-     * 等兄弟 feature；同时把返回来源持久化，避免进程恢复后直接跳回 Chat。
-     */
-    internal fun openSettingsChild(destination: AppDestination) = updateRootUiState {
-        // 使用显式白名单，而不是简单排除 Chat/Settings，防止兼容保留的 Conversations
-        // 被误当成设置子页面，进而形成“会话列表返回设置”的错误导航层级。
-        require(
-            destination in
-                setOf(
-                    AppDestination.WORKSPACES,
-                    AppDestination.APPS,
-                    AppDestination.SKILLS,
-                    AppDestination.AUTOMATIONS,
-                    AppDestination.CHANNELS,
-                    AppDestination.SECURITY,
-                ),
-        ) {
-            "Settings child must be a destination exposed by Settings Home."
-        }
-        copy(
-            destination = destination,
-            settingsSection = SETTINGS_SECTION_OVERVIEW,
-            returnDestination = AppDestination.SETTINGS,
-        )
-    }
-
     /** 设置详情之间的内部跳转保留最初进入来源。 */
     internal fun setSettingsSection(section: String) {
         updateRootUiState { copy(settingsSection = section) }
@@ -443,7 +414,13 @@ class AppViewModel @Inject constructor(
     }
 
     internal fun beginNewTopic() = updateRootUiState {
-        copy(selectedKey = null, draftingNewTopic = true)
+        // 新主题由聊天抽屉发起；同一次更新清理选择并进入聊天，避免中间导航态。
+        copy(
+            selectedKey = null,
+            draftingNewTopic = true,
+            destination = AppDestination.CHAT,
+            returnDestination = AppDestination.CHAT,
+        )
     }
 
     internal fun updateSessionSelection(selection: SessionSelection) = updateRootUiState {

@@ -1,6 +1,7 @@
 package com.nanobotkt.core.transport
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.serialization.json.JsonElement
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -15,6 +16,7 @@ internal class TransportRequestRegistry {
     private var pendingNewChat: CompletableDeferred<String>? = null
     private val messages = ConcurrentHashMap<String, PendingTransportMessage>()
     private val transcriptions = ConcurrentHashMap<String, CompletableDeferred<String>>()
+    private val webUiMutations = ConcurrentHashMap<String, CompletableDeferred<JsonElement>>()
     private val systemCommands = ConcurrentHashMap<String, CompletableDeferred<Unit>>()
 
     fun registerNewChat(request: CompletableDeferred<String>) {
@@ -118,6 +120,16 @@ internal class TransportRequestRegistry {
     fun removeSystemCommand(turnId: String, expected: CompletableDeferred<Unit>): Boolean =
         systemCommands.remove(turnId, expected)
 
+    /** 已发送的变更只在本连接内等待，请求永远不进入重连队列。 */
+    fun registerWebUiMutation(id: String, pending: CompletableDeferred<JsonElement>) {
+        check(webUiMutations.putIfAbsent(id, pending) == null) { "webui_mutation_pending" }
+    }
+
+    fun takeWebUiMutation(id: String): CompletableDeferred<JsonElement>? = webUiMutations.remove(id)
+
+    fun removeWebUiMutation(id: String, expected: CompletableDeferred<JsonElement>): Boolean =
+        webUiMutations.remove(id, expected)
+
     /**
      * 断线快照先原子式领取当前请求，再由 Deferred 的幂等完成语义处理同时发生的响应。
      * 返回已经实际发出的消息，调用方据此上报 delivery unknown；未发出的消息只报告连接关闭。
@@ -156,6 +168,11 @@ internal class TransportRequestRegistry {
             if (!transcriptions.remove(entry.key, entry.value)) return@forEach
             queueIds += "transcription:${entry.key}"
             entry.value.completeExceptionally(IllegalStateException("connection_closed"))
+        }
+        webUiMutations.entries.forEach { entry ->
+            if (webUiMutations.remove(entry.key, entry.value)) {
+                entry.value.completeExceptionally(IllegalStateException("webui_mutation_delivery_unknown"))
+            }
         }
         return PendingDisconnectResult(queueIds, deliveryUnknown)
     }

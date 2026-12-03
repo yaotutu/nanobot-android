@@ -18,7 +18,7 @@ class RootUiStateTest {
         val restored = SavedStateHandle(
             mapOf(
                 "root.selectedKey" to "websocket:restored",
-                "root.destination" to AppDestination.APPS.name,
+                "root.destination" to AppDestination.SETTINGS.name,
                 "root.draftingNewTopic" to true,
                 "root.settingsSection" to "Image",
                 "root.returnDestination" to AppDestination.SETTINGS.name,
@@ -26,7 +26,7 @@ class RootUiStateTest {
         ).readRootUiState()
 
         assertEquals("websocket:restored", restored.selectedKey)
-        assertEquals(AppDestination.APPS, restored.destination)
+        assertEquals(AppDestination.SETTINGS, restored.destination)
         assertEquals(true, restored.draftingNewTopic)
         assertEquals("Image", restored.settingsSection)
         assertEquals(AppDestination.SETTINGS, restored.returnDestination)
@@ -51,20 +51,34 @@ class RootUiStateTest {
     }
 
     @Test
-    fun independentSettingsChildReturnsToSettingsHome() {
-        val apps = RootUiState(
-            destination = AppDestination.APPS,
-            returnDestination = AppDestination.SETTINGS,
-        )
+    fun retiredManagementDestinationsRestoreSettingsHome() {
+        // 旧任务栈可能仍保存独立管理页面及上一个设置详情，恢复时统一回设置首页。
+        listOf("WORKSPACES", "APPS", "SKILLS", "AUTOMATIONS", "CHANNELS", "SECURITY").forEach { route ->
+            val restored = SavedStateHandle(
+                mapOf(
+                    "root.destination" to route,
+                    "root.settingsSection" to SETTINGS_SECTION_SYSTEM,
+                    "root.returnDestination" to AppDestination.SETTINGS.name,
+                ),
+            ).readRootUiState()
 
-        assertEquals(
-            RootUiState(
-                destination = AppDestination.SETTINGS,
-                settingsSection = SETTINGS_SECTION_OVERVIEW,
-                returnDestination = AppDestination.CHAT,
+            assertEquals(RootUiState(destination = AppDestination.SETTINGS), restored)
+            assertEquals(RootUiState(), restored.navigateBackState())
+        }
+    }
+
+    @Test
+    fun retiredConversationDestinationReturnsToChatWithSelectionAndDraft() {
+        // 旧独立列表由 Chat 内的会话抽屉接替，保留会话选择和新主题保护。
+        val restored = SavedStateHandle(
+            mapOf(
+                "root.destination" to "CONVERSATIONS",
+                "root.selectedKey" to "websocket:restored",
+                "root.draftingNewTopic" to true,
             ),
-            apps.navigateBackState(),
-        )
+        ).readRootUiState()
+
+        assertEquals(RootUiState(selectedKey = "websocket:restored", draftingNewTopic = true), restored)
     }
 
     @Test
@@ -99,7 +113,7 @@ class RootUiStateTest {
     @Test
     fun legacyNonPageReturnTargetFallsBackToChat() {
         val restored = SavedStateHandle(
-            mapOf("root.returnDestination" to AppDestination.APPS.name),
+            mapOf("root.returnDestination" to "APPS"),
         ).readRootUiState()
 
         // 旧版本或损坏状态可能保存任意 destination；新导航只允许 Chat/Settings
@@ -116,7 +130,4 @@ class RootUiStateTest {
 
         assertEquals(chat, chat.navigateBackState())
     }
-
-
-
 }

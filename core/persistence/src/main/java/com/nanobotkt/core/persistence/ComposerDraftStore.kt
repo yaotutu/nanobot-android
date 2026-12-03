@@ -76,7 +76,8 @@ data class ComposerDraftEntity(
 
 @Dao
 abstract class ComposerDraftDao {
-    @Query("SELECT * FROM composer_drafts WHERE scopeKey = :scopeKey LIMIT 1")
+    // 删除哨兵保留键但不包含正文，避免晚到的草稿保存或队列更新复活已删除会话。
+    @Query("SELECT * FROM composer_drafts WHERE scopeKey = :scopeKey AND revision < 9223372036854775807 LIMIT 1")
     abstract suspend fun load(scopeKey: String): ComposerDraftEntity?
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
@@ -107,9 +108,26 @@ abstract class ComposerDraftDao {
     open suspend fun handOffDraft(entity: ComposerDraftEntity, draftKey: String, revision: Long) {
         check(delete(draftKey, revision) == 1) { "draft_changed" }
         save(entity)
+        // 删除已占据目标队列键时，回滚整个移交，不消费草稿。
+        check(load(entity.scopeKey)?.revision == entity.revision) { "queue_changed" }
     }
 
-    @Query("DELETE FROM composer_drafts WHERE scopeKey = :scopeKey")
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    protected abstract suspend fun replaceDeletedScopes(entities: List<ComposerDraftEntity>)
+
+    /** 在一次事务中抹掉会话正文并占据对应键，保留其他身份及新主题的草稿。 */
+    @Transaction
+    open suspend fun retireSession(profileId: String, sessionKey: String, chatId: String?) {
+        val scopes = listOfNotNull(
+            "queue:$sessionKey",
+            chatId?.let { "session:$sessionKey:$it" },
+        )
+        replaceDeletedScopes(scopes.map {
+            ComposerDraftEntity(composerProfileKey(profileId, it), Long.MAX_VALUE, "")
+        })
+    }
+
+    @Query("DELETE FROM composer_drafts WHERE scopeKey = :scopeKey AND revision < 9223372036854775807")
     abstract suspend fun delete(scopeKey: String): Int
 
     @Query("DELETE FROM composer_drafts WHERE scopeKey = :scopeKey AND revision = :expectedRevision")

@@ -9,6 +9,7 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.Transaction
 import com.nanobotkt.core.model.ChatSummary
 import com.nanobotkt.core.model.SidebarStatePayload
 import com.nanobotkt.core.model.WebUiThreadPayload
@@ -64,6 +65,8 @@ interface StartupCacheStore {
     )
     /** 远端明确确认会话不存在时删除单条快照，避免下次冷启动复活已经失效的历史。 */
     suspend fun deleteChatThread(profileId: String, sessionKey: String)
+    /** 显式删除后禁止旧历史写回；普通快照失效仍允许后续重新缓存。 */
+    suspend fun retireChatThread(profileId: String, sessionKey: String) = deleteChatThread(profileId, sessionKey)
     suspend fun deleteProfile(profileId: String)
 }
 
@@ -116,6 +119,15 @@ internal interface StartupCacheDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun saveChatThread(entity: ChatThreadSnapshotEntity)
 
+    @Query("SELECT savedAtEpochMillis FROM chat_thread_snapshots WHERE profileId = :profileId AND sessionKey = :sessionKey")
+    suspend fun chatThreadSavedAt(profileId: String, sessionKey: String): Long?
+
+    /** 检查和写入同一事务，只读取标记时间，无需把旧消息正文加载到内存。 */
+    @Transaction
+    suspend fun saveChatThreadUnlessRetired(entity: ChatThreadSnapshotEntity) {
+        if (chatThreadSavedAt(entity.profileId, entity.sessionKey) != Long.MAX_VALUE) saveChatThread(entity)
+    }
+
     @Query(
         "UPDATE chat_thread_snapshots SET lastAccessedAtEpochMillis = :accessedAt " +
             "WHERE profileId = :profileId AND sessionKey = :sessionKey"
@@ -128,12 +140,14 @@ internal interface StartupCacheDao {
     )
     suspend fun deleteChatThreadIfUnchanged(profileId: String, sessionKey: String, savedAt: Long)
 
-    @Query("DELETE FROM chat_thread_snapshots WHERE profileId = :profileId AND sessionKey = :sessionKey")
+    @Query("DELETE FROM chat_thread_snapshots WHERE profileId = :profileId AND sessionKey = :sessionKey " +
+        "AND savedAtEpochMillis < 9223372036854775807")
     suspend fun deleteChatThread(profileId: String, sessionKey: String)
 
     @Query(
-        "DELETE FROM chat_thread_snapshots WHERE profileId = :profileId AND sessionKey NOT IN " +
-            "(SELECT sessionKey FROM chat_thread_snapshots WHERE profileId = :profileId " +
+        // 已删除的记录不含正文，不占用历史快照配额，也不能被 LRU 淘汰。
+        "DELETE FROM chat_thread_snapshots WHERE profileId = :profileId AND savedAtEpochMillis < 9223372036854775807 AND sessionKey NOT IN " +
+            "(SELECT sessionKey FROM chat_thread_snapshots WHERE profileId = :profileId AND savedAtEpochMillis < 9223372036854775807 " +
             "ORDER BY lastAccessedAtEpochMillis DESC LIMIT :keepCount)"
     )
     suspend fun trimChatThreads(profileId: String, keepCount: Int)
@@ -206,6 +220,7 @@ internal class RoomStartupCacheStore(
 
     override suspend fun loadChatThread(profileId: String, sessionKey: String): StoredChatThreadSnapshot? {
         val entity = dao.loadChatThread(profileId, sessionKey) ?: return null
+        if (entity.savedAtEpochMillis == Long.MAX_VALUE) return null
         val decoded = runCatching {
             StoredChatThreadSnapshot(
                 sessionKey = entity.sessionKey,
@@ -233,7 +248,7 @@ internal class RoomStartupCacheStore(
         // Room 中的大字符串最终仍会占用内存；超过上限只放弃缓存，不把远端成功降级成聊天错误。
         if (payloadJson.toByteArray(Charsets.UTF_8).size > MAX_CHAT_SNAPSHOT_BYTES) return
         val now = nextCacheTimestamp()
-        dao.saveChatThread(
+        dao.saveChatThreadUnlessRetired(
             ChatThreadSnapshotEntity(profileId, sessionKey, chatId, payloadJson, contentHash, now, now)
         )
         dao.trimChatThreads(profileId, MAX_CHAT_SNAPSHOT_COUNT)
@@ -241,6 +256,13 @@ internal class RoomStartupCacheStore(
 
     override suspend fun deleteChatThread(profileId: String, sessionKey: String) {
         dao.deleteChatThread(profileId, sessionKey)
+    }
+
+    override suspend fun retireChatThread(profileId: String, sessionKey: String) {
+        // 仅保留身份和会话键作为删除标记，正文与指纹随旧记录一起移除。
+        dao.saveChatThread(
+            ChatThreadSnapshotEntity(profileId, sessionKey, "", "", "", Long.MAX_VALUE, Long.MAX_VALUE)
+        )
     }
 
     override suspend fun deleteProfile(profileId: String) {

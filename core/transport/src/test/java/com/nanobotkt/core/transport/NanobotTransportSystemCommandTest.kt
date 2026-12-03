@@ -1,6 +1,7 @@
 package com.nanobotkt.core.transport
 
 import com.nanobotkt.core.model.InboundEvent
+import com.nanobotkt.core.network.GatewayException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
@@ -59,6 +60,45 @@ class NanobotTransportSystemCommandTest {
         client.dispatcher.executorService.shutdownNow()
         client.connectionPool.evictAll()
         server.shutdown()
+    }
+
+    @Test
+    fun `webui mutation requires open socket and matches the server request id`() = runBlocking {
+        val payload = json.parseToJsonElement("""{"session_key":"test:fixture"}""").jsonObject
+        // 尚未连接时应立即失败，不能在稍后认证恢复时悄悄重放删除。
+        val offline = runCatching { transport.requestWebUiMutation("session.delete", payload) }
+        assertEquals("webui_mutation_not_connected", offline.exceptionOrNull()?.message)
+        connectWebSocket()
+        assertNull(withTimeoutOrNull(150) { receivedFrames.receive() })
+
+        val request = async { transport.requestWebUiMutation("session.delete", payload) }
+        val frame = json.parseToJsonElement(withTimeout(2_000) { receivedFrames.receive() }).jsonObject
+        val id = frame.getValue("request_id").jsonPrimitive.content
+        assertEquals("webui_request", frame.getValue("type").jsonPrimitive.content)
+        assertEquals("session.delete", frame.getValue("action").jsonPrimitive.content)
+        assertEquals(payload, frame.getValue("payload"))
+        serverSocket.get()!!.send("""{"event":"webui_response","request_id":"other","ok":true,"result":false}""")
+        serverSocket.get()!!.send("""{"event":"webui_response","request_id":"$id","ok":true,"result":{"deleted":true}}""")
+        assertTrue(withTimeout(2_000) { request.await() }.jsonObject.getValue("deleted").jsonPrimitive.boolean)
+    }
+
+    @Test
+    fun `webui rejection preserves status and disconnected writes report unknown delivery`() = runBlocking {
+        connectWebSocket()
+        val payload = json.parseToJsonElement("{}").jsonObject
+        val rejection = async { runCatching { transport.requestWebUiMutation("session.delete", payload) } }
+        val rejectedFrame = json.parseToJsonElement(withTimeout(2_000) { receivedFrames.receive() }).jsonObject
+        val id = rejectedFrame.getValue("request_id").jsonPrimitive.content
+        serverSocket.get()!!.send("""{"event":"webui_response","request_id":"$id","ok":false,"error":{"status":403,"message":"access_denied"}}""")
+        val error = withTimeout(2_000) { rejection.await() }.exceptionOrNull() as GatewayException.Http
+        assertEquals(403, error.status)
+
+        // 远端可能在断线之前已执行请求，连接关闭只能标记未知，交由上层刷新真实状态。
+        val interrupted = async { runCatching { transport.requestWebUiMutation("session.delete", payload) } }
+        withTimeout(2_000) { receivedFrames.receive() }
+        transport.close()
+        assertEquals("webui_mutation_delivery_unknown",
+            withTimeout(2_000) { interrupted.await() }.exceptionOrNull()?.message)
     }
 
     @Test

@@ -200,12 +200,9 @@ internal class ChatStreamFold(
         val id = activeMessageByKey[key] ?: return
         val index = messages.indexOfFirst { it.id == id }
         if (index < 0) return
-        messages[index] = messages[index].copy(
-            content = event.text ?: messages[index].content,
-            isStreaming = event.resuming == true,
-            completedAt = if (event.resuming == true) null else now(),
-        )
-        if (event.resuming != true || event.mergeNext == false) activeMessageByKey.remove(key)
+        val keepOpen = shouldKeepAnswerStream(event.resuming, event.mergeNext)
+        messages[index] = messages[index].finishAnswerStream(event.text, keepOpen, now())
+        if (!keepOpen) activeMessageByKey.remove(key)
     }
 
     private fun endTurn(event: InboundEvent.TurnEnd) {
@@ -218,11 +215,7 @@ internal class ChatStreamFold(
         val completedAt = now()
         messages.replaceAll { message ->
             if (turnId == null || message.turnId == turnId) {
-                message.copy(
-                    latencyMs = event.latencyMs ?: message.latencyMs,
-                    completedAt = completedAt,
-                    turnPhase = "complete",
-                )
+                message.completeProjectedTurn(event.latencyMs, completedAt)
             } else {
                 message
             }
@@ -318,18 +311,6 @@ internal class ChatStreamFold(
         return merged
     }
 
-    private fun mergeFileEdits(
-        existing: List<UiFileEdit>,
-        incoming: List<UiFileEdit>,
-    ): List<UiFileEdit> {
-        val merged = existing.toMutableList()
-        incoming.forEach { edit ->
-            val index = merged.indexOfFirst { it.callId == edit.callId }
-            if (index >= 0) merged[index] = edit else merged += edit
-        }
-        return merged
-    }
-
     private fun streamKey(turnId: String?, streamId: String?): String = when {
         turnId != null && streamId != null -> "turn:$turnId:stream:$streamId"
         turnId != null -> "turn:$turnId"
@@ -338,3 +319,46 @@ internal class ChatStreamFold(
     }
 
 }
+
+/** 网关仅在两个续写标志均为真时保留当前回答片段；历史和实时入口使用同一条件。 */
+internal fun shouldKeepAnswerStream(resuming: Boolean?, mergeNext: Boolean?): Boolean =
+    resuming == true && mergeNext == true
+
+/** 结束帧的缺省正文保留增量，显式空正文同样属于服务端的完整替换。 */
+internal fun UiMessage.finishAnswerStream(
+    text: String?,
+    keepOpen: Boolean,
+    endedAt: Long?,
+): UiMessage = copy(
+    content = text ?: content,
+    isStreaming = keepOpen,
+    completedAt = endedAt.takeUnless { keepOpen },
+)
+
+/** 回合级完成状态只应用于助手投影，用户行不继承回复耗时。 */
+internal fun UiMessage.completeProjectedTurn(latency: Long?, endedAt: Long?): UiMessage = copy(
+    isStreaming = false,
+    reasoningStreaming = false,
+    latencyMs = latency ?: latencyMs,
+    completedAt = endedAt ?: completedAt,
+    turnPhase = "complete",
+)
+
+/** 同一次工具调用可改多个路径；已知路径可替换该调用尚未解析路径的占位记录。 */
+internal fun mergeFileEdits(existing: List<UiFileEdit>, incoming: List<UiFileEdit>): List<UiFileEdit> =
+    existing.toMutableList().apply {
+        incoming.forEach { edit ->
+            val sameFile = indexOfFirst { current ->
+                current.callId == edit.callId && current.tool == edit.tool && current.path == edit.path
+            }
+            val index = if (sameFile >= 0 || edit.path.isBlank()) {
+                sameFile
+            } else {
+                indexOfFirst { current ->
+                    current.callId == edit.callId && current.tool == edit.tool &&
+                        current.path.isBlank() && current.pending == true
+                }
+            }
+            if (index >= 0) set(index, edit) else add(edit)
+        }
+    }

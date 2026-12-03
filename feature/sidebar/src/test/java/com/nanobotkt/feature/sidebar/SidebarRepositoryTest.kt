@@ -20,6 +20,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -175,16 +178,11 @@ class SidebarRepositoryTest {
     @Test
     fun mutationFailureClearsPendingKeyAndExposesError() = runBlocking {
         val key = "webui:folder /中文"
-        server.dispatcher = object : Dispatcher() {
-            override fun dispatch(request: RecordedRequest): MockResponse = when {
-                request.path?.substringBefore('?') == "/api/webui/sidebar-state/update" -> MockResponse()
-                    .setResponseCode(500)
-                    .setBody("forced sidebar update failure")
-                else -> MockResponse().setResponseCode(404)
-            }
-        }
-
-        val repository = newRepository()
+        val requests = mutableListOf<Pair<String, JsonObject>>()
+        val repository = newRepository(mutationRequest = { action, payload ->
+            requests += action to payload
+            error("forced sidebar update failure")
+        })
         repository.togglePinned(key)
 
         // 请求失败时，乐观操作不能把 pending 标记遗留在状态中；同时要把
@@ -193,16 +191,15 @@ class SidebarRepositoryTest {
         assertEquals("forced sidebar update failure", repository.state.value.error)
         assertEquals(SidebarStatePayload(), repository.state.value.sidebar)
 
-        val request = server.takeRequest(2, TimeUnit.SECONDS)
-        assertEquals("/api/webui/sidebar-state/update", request?.path?.substringBefore('?'))
-        val encodedQuery = request?.requestUrl?.encodedQuery.orEmpty()
-        val proposedState = json.decodeFromString(
+        val (action, payload) = requests.single()
+        assertEquals("sidebar.update", action)
+        val proposedState = json.decodeFromJsonElement(
             SidebarStatePayload.serializer(),
-            request?.requestUrl?.queryParameter("state").orEmpty(),
+            requireNotNull(payload["state"]),
         )
+        // 中文和斜杠作为对象载荷保留，不经过 HTTP 查询字符串。
         assertEquals(listOf(key), proposedState.pinnedKeys)
-        // state 是通过 query 发送的 JSON；斜杠不能被当作 query/path 分隔符。
-        assertTrue(encodedQuery.contains("%2F"))
+        assertEquals(0, server.requestCount)
     }
 
     @Test
@@ -210,18 +207,12 @@ class SidebarRepositoryTest {
         val key = "webui:late-mutation"
         val requestStarted = CountDownLatch(1)
         val releaseResponse = CountDownLatch(1)
-        server.dispatcher = object : Dispatcher() {
-            override fun dispatch(request: RecordedRequest): MockResponse {
-                if (request.path?.substringBefore('?') == "/api/webui/sidebar-state/update") {
-                    requestStarted.countDown()
-                    assertTrue(releaseResponse.await(2, TimeUnit.SECONDS))
-                    return jsonResponse("{\"schema_version\":1}")
-                }
-                return MockResponse().setResponseCode(404)
-            }
-        }
-
-        val repository = newRepository()
+        val repository = newRepository(mutationRequest = { action, _ ->
+            assertEquals("sidebar.update", action)
+            requestStarted.countDown()
+            assertTrue(releaseResponse.await(2, TimeUnit.SECONDS))
+            json.parseToJsonElement("""{"schema_version":1}""")
+        })
         val mutation = async(Dispatchers.IO) { repository.togglePinned(key) }
         assertTrue(requestStarted.await(2, TimeUnit.SECONDS))
 
@@ -232,8 +223,7 @@ class SidebarRepositoryTest {
         withTimeout(2_000) { mutation.await() }
 
         assertEquals(SidebarUiState(), repository.state.value)
-        assertEquals("/api/webui/sidebar-state/update", server.takeRequest(2, TimeUnit.SECONDS)?.path?.substringBefore('?'))
-        assertEquals(null, server.takeRequest(200, TimeUnit.MILLISECONDS))
+        assertEquals(0, server.requestCount)
     }
 
     @Test
@@ -241,18 +231,13 @@ class SidebarRepositoryTest {
         val key = "webui:late-delete"
         val requestStarted = CountDownLatch(1)
         val releaseResponse = CountDownLatch(1)
-        server.dispatcher = object : Dispatcher() {
-            override fun dispatch(request: RecordedRequest): MockResponse {
-                if (request.path?.substringBefore('?')?.endsWith("/delete") == true) {
-                    requestStarted.countDown()
-                    assertTrue(releaseResponse.await(2, TimeUnit.SECONDS))
-                    return MockResponse().setResponseCode(500).setBody("late delete failure")
-                }
-                return MockResponse().setResponseCode(404)
-            }
-        }
-
-        val repository = newRepository()
+        val repository = newRepository(mutationRequest = { action, payload ->
+            assertEquals("session.delete", action)
+            assertEquals(JsonPrimitive(key), payload["key"])
+            requestStarted.countDown()
+            assertTrue(releaseResponse.await(2, TimeUnit.SECONDS))
+            error("late delete failure")
+        })
         val deletion = async(Dispatchers.IO) { repository.deleteSession(key) }
         assertTrue(requestStarted.await(2, TimeUnit.SECONDS))
 
@@ -263,44 +248,81 @@ class SidebarRepositoryTest {
         // 旧 delete 的异常和 finally 都必须被 generation guard 丢弃，不能污染
         // reset 后的新会话状态，也不能误删新会话后来设置的 pending 标记。
         assertEquals(SidebarUiState(), repository.state.value)
-        assertTrue(server.takeRequest(2, TimeUnit.SECONDS)?.path?.substringBefore('?')?.endsWith("/delete") == true)
-        assertEquals(null, server.takeRequest(200, TimeUnit.MILLISECONDS))
+        assertEquals(0, server.requestCount)
     }
 
     @Test
-    fun deleteSessionEncodesPathAndDeleteAutomationsQuery() = runBlocking {
-        val key = "webui:folder /中文?"
-        val requests = Collections.synchronizedList(mutableListOf<RecordedRequest>())
-        val emptySidebar = SidebarStatePayload()
+    fun confirmedDeleteRemainsAppliedWhenSidebarMetadataUpdateFails() = runBlocking {
+        val key = "webui:removed"
+        val deleted = AtomicBoolean(false)
+        val refreshed = AtomicInteger(0)
+        val cache = FakeStartupCacheStore()
         server.dispatcher = object : Dispatcher() {
-            override fun dispatch(request: RecordedRequest): MockResponse {
-                requests += request
-                return when (request.path?.substringBefore('?')) {
-                    "/api/sessions/webui%3Afolder%20%2F%E4%B8%AD%E6%96%87%3F/delete" ->
-                        jsonResponse("""{"deleted":true}""")
-                    "/api/webui/sidebar-state/update" -> jsonResponse(
-                        json.encodeToString(SidebarStatePayload.serializer(), emptySidebar),
-                    )
-                    "/api/sessions" -> jsonResponse("""{"sessions":[]}""")
-                    "/api/webui/sidebar-state" -> jsonResponse(
-                        json.encodeToString(SidebarStatePayload.serializer(), emptySidebar),
-                    )
-                    else -> MockResponse().setResponseCode(404)
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path?.substringBefore('?')) {
+                "/api/sessions" -> {
+                    refreshed.incrementAndGet()
+                    if (deleted.get()) jsonResponse("""{"sessions":[{"key":"webui:keep"}]}""")
+                    else jsonResponse("""{"sessions":[{"key":"webui:removed"},{"key":"webui:keep"}]}""")
                 }
+                "/api/webui/sidebar-state" -> jsonResponse("""{"pinned_keys":["webui:removed"]}""")
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        val repository = newRepository(
+            startupCacheStore = cache,
+            profileProvider = FixedProfileProvider("profile-a"),
+            mutationRequest = { action, payload ->
+                when (action) {
+                    "session.delete" -> {
+                        assertEquals(JsonPrimitive(key), payload["key"])
+                        deleted.set(true)
+                        json.parseToJsonElement("""{"deleted":true}""")
+                    }
+                    "sidebar.update" -> error("forced metadata update failure")
+                    else -> error("unexpected action $action")
+                }
+            },
+        )
+        repository.refresh()
+        assertTrue(key in repository.state.value.sidebar.pinnedKeys)
+
+        // Gateway 已永久删除会话；元数据失败仍应刷新列表并且只清理所属身份的本地记录。
+        assertTrue(repository.deleteSession(key))
+        assertEquals(2, refreshed.get())
+        assertEquals(listOf("webui:keep"), repository.state.value.sessions.map { it.key })
+        assertFalse(key in repository.state.value.sidebar.pinnedKeys)
+        assertTrue(repository.state.value.pendingKeys.isEmpty())
+        assertEquals(listOf("profile-a" to key), cache.deletedThreads)
+        assertEquals(listOf("webui:keep"), cache.sidebarByProfile.getValue("profile-a").sessions.map { it.key })
+    }
+
+    @Test
+    fun deleteSessionUsesWebSocketActionAndOptionalAutomationFlag() = runBlocking {
+        val key = "webui:folder /中文?"
+        val requests = mutableListOf<Pair<String, JsonObject>>()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                "/api/sessions" -> jsonResponse("""{"sessions":[]}""")
+                "/api/webui/sidebar-state" -> jsonResponse("""{"schema_version":1}""")
+                else -> MockResponse().setResponseCode(404)
             }
         }
 
-        val repository = newRepository()
+        val repository = newRepository(mutationRequest = { action, payload ->
+            requests += action to payload
+            when (action) {
+                "session.delete" -> json.parseToJsonElement("""{"deleted":true}""")
+                "sidebar.update" -> requireNotNull(payload["state"])
+                else -> error("unexpected action $action")
+            }
+        })
         assertTrue(repository.deleteSession(key, deleteAutomations = true))
 
-        val deleteRequest = requests.first {
-            it.path?.substringBefore('?')?.endsWith("/delete") == true
-        }
-        assertEquals(
-            "/api/sessions/webui%3Afolder%20%2F%E4%B8%AD%E6%96%87%3F/delete",
-            deleteRequest.path?.substringBefore('?'),
-        )
-        assertEquals("true", deleteRequest.requestUrl?.queryParameter("delete_automations"))
+        // 删除和元数据更新分别使用服务端声明的动作，布尔值保持 JSON 类型。
+        assertEquals(listOf("session.delete", "sidebar.update"), requests.map { it.first })
+        assertEquals(JsonPrimitive(key), requests[0].second["key"])
+        assertEquals(JsonPrimitive(true), requests[0].second["delete_automations"])
+        assertTrue(requests[1].second["state"] is JsonObject)
         assertTrue(repository.state.value.pendingKeys.isEmpty())
     }
 
@@ -309,23 +331,15 @@ class SidebarRepositoryTest {
         val key = "webui:folder /中文"
         val requestStarted = CountDownLatch(1)
         val releaseResponse = CountDownLatch(1)
-        val updateRequests = Collections.synchronizedList(mutableListOf<RecordedRequest>())
-        server.dispatcher = object : Dispatcher() {
-            override fun dispatch(request: RecordedRequest): MockResponse = when {
-                request.path?.substringBefore('?') == "/api/webui/sidebar-state/update" -> {
-                    updateRequests += request
-                    requestStarted.countDown()
-                    releaseResponse.await(2, TimeUnit.SECONDS)
-                    // 服务端会返回写入后的规范状态；直接回显 proposal 可以验证 Repository
-                    // 不再追加两次 GET，也不会用旧列表覆盖已经生效的置顶/归档结果。
-                    val proposal = request.requestUrl?.queryParameter("state").orEmpty()
-                    jsonResponse(proposal)
-                }
-                else -> MockResponse().setResponseCode(404)
-            }
-        }
-
-        val repository = newRepository()
+        val updateRequests = Collections.synchronizedList(mutableListOf<JsonObject>())
+        val repository = newRepository(mutationRequest = { action, payload ->
+            assertEquals("sidebar.update", action)
+            updateRequests += payload
+            requestStarted.countDown()
+            releaseResponse.await(2, TimeUnit.SECONDS)
+            // 回显服务端的规范状态，确保无需额外的 GET 即可提交置顶或归档结果。
+            requireNotNull(payload["state"])
+        })
         val pinJob = async(Dispatchers.IO) { repository.togglePinned(key) }
         assertTrue(requestStarted.await(2, TimeUnit.SECONDS))
 
@@ -341,20 +355,20 @@ class SidebarRepositoryTest {
         assertFalse(repository.state.value.pendingKeys.contains(key))
 
         assertEquals(2, updateRequests.size)
-        val pinnedProposal = json.decodeFromString(
+        val pinnedProposal = json.decodeFromJsonElement(
             SidebarStatePayload.serializer(),
-            updateRequests[0].requestUrl?.queryParameter("state").orEmpty(),
+            requireNotNull(updateRequests[0]["state"]),
         )
-        val archivedProposal = json.decodeFromString(
+        val archivedProposal = json.decodeFromJsonElement(
             SidebarStatePayload.serializer(),
-            updateRequests[1].requestUrl?.queryParameter("state").orEmpty(),
+            requireNotNull(updateRequests[1]["state"]),
         )
         assertEquals(listOf(key), pinnedProposal.pinnedKeys)
         assertTrue(pinnedProposal.archivedKeys.isEmpty())
         assertEquals(listOf(key), archivedProposal.archivedKeys)
         assertTrue(archivedProposal.pinnedKeys.isEmpty())
         // 两次 mutation 各自只发一次 update；旧实现额外触发的 sessions/sidebar GET 已被移除。
-        assertEquals(2, server.requestCount)
+        assertEquals(0, server.requestCount)
     }
 
     @Test
@@ -484,6 +498,9 @@ class SidebarRepositoryTest {
         activityEvents: Flow<InboundEvent> = kotlinx.coroutines.flow.emptyFlow(),
         startupCacheStore: StartupCacheStore? = null,
         profileProvider: GatewayProfileProvider? = null,
+        mutationRequest: suspend (String, JsonObject) -> JsonElement = { action, _ ->
+            error("unexpected action $action")
+        },
     ): DefaultSidebarRepository = DefaultSidebarRepository(
         GatewayApiClient(
             OkHttpClient(),
@@ -499,6 +516,8 @@ class SidebarRepositoryTest {
         activityEvents,
         startupCacheStore,
         profileProvider,
+        json,
+        mutationRequest,
     )
 
     private class FixedProfileProvider(private val profileId: String) : GatewayProfileProvider {
@@ -507,6 +526,7 @@ class SidebarRepositoryTest {
 
     private class FakeStartupCacheStore : StartupCacheStore {
         val sidebarByProfile = mutableMapOf<String, SidebarStartupSnapshot>()
+        val deletedThreads = mutableListOf<Pair<String, String>>()
         var sidebarSaveCount = 0
             private set
 
@@ -528,7 +548,9 @@ class SidebarRepositoryTest {
             payload: WebUiThreadPayload,
             contentHash: String,
         ) = Unit
-        override suspend fun deleteChatThread(profileId: String, sessionKey: String) = Unit
+        override suspend fun deleteChatThread(profileId: String, sessionKey: String) {
+            deletedThreads += profileId to sessionKey
+        }
         override suspend fun deleteProfile(profileId: String) {
             sidebarByProfile.remove(profileId)
         }

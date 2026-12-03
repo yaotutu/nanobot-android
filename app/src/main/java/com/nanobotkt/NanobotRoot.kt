@@ -55,27 +55,20 @@ import com.nanobotkt.core.model.SidebarSortMode
 import com.nanobotkt.core.persistence.DensityPreference
 import com.nanobotkt.core.persistence.ThemePreference
 import com.nanobotkt.core.transport.TransportStatus
-import com.nanobotkt.feature.apps.AppsScreen
 import com.nanobotkt.feature.auth.AuthScreen
 import com.nanobotkt.feature.auth.AuthState
 import com.nanobotkt.feature.auth.GatewayConfigurationError
 import com.nanobotkt.feature.auth.GatewayConnectionState
 import com.nanobotkt.feature.auth.gatewayConfigurationErrorMessage
-import com.nanobotkt.feature.automations.AutomationsScreen
-import com.nanobotkt.feature.channels.ChannelsScreen
 import com.nanobotkt.feature.chat.ChatScreen
 import com.nanobotkt.feature.chat.ChatViewModel
 import com.nanobotkt.feature.chat.ConversationListItem
-import com.nanobotkt.feature.chat.ConversationListScreen
 import com.nanobotkt.feature.chat.ConversationListDrawerContent
-import com.nanobotkt.feature.security.SecurityScreen
 import com.nanobotkt.feature.settings.SETTINGS_SECTION_MODELS
 import com.nanobotkt.feature.settings.SETTINGS_SECTION_OVERVIEW
 import com.nanobotkt.feature.settings.SettingsScreen
 import com.nanobotkt.feature.sidebar.SidebarUiState
 import com.nanobotkt.feature.sidebar.SidebarViewModel
-import com.nanobotkt.feature.skills.SkillsScreen
-import com.nanobotkt.feature.workspaces.ui.WorkspacesScreen
 import java.util.Locale
 import kotlinx.coroutines.launch
 
@@ -212,6 +205,23 @@ private fun ReadyRoot(
         onDispose { chatViewModel.clearQueueScope() }
     }
 
+    DisposableEffect(lifecycleOwner, chatViewModel, destination) {
+        // 设置页与后台暂停新的自动出队；已经提交的发送仍由队列等待回执。
+        fun updateChatVisibility() {
+            chatViewModel.setChatVisible(
+                destination == AppDestination.CHAT &&
+                    lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED),
+            )
+        }
+        val observer = LifecycleEventObserver { _, _ -> updateChatVisibility() }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        updateChatVisibility()
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            chatViewModel.setChatVisible(false)
+        }
+    }
+
     DisposableEffect(lifecycleOwner, chatViewModel) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) {
@@ -279,8 +289,6 @@ private fun ReadyRoot(
         // 已经满足需求时还要先打断用户一次。Composer 会在首条消息发送前捕获最终选择。
         appViewModel.beginNewTopic()
         chatViewModel.startNewTopic()
-        // 兼容旧的 Conversations destination：无论从哪个会话入口发起，都直接回到聊天页。
-        appViewModel.navigate(AppDestination.CHAT)
     }
     LaunchedEffect(selected?.chatId) {
         // Sidebar 自己维护全局活动状态；Root 只把当前选择作为最小边界传入，选中即读。
@@ -429,27 +437,6 @@ private fun ReadyRoot(
                         }
                     },
                 )
-            // 该目的地仅用于兼容旧 SavedState；新的会话列表入口已经是 Chat 内 Bottom Sheet。
-            AppDestination.CONVERSATIONS -> ConversationListScreen(
-                items = conversationItems,
-                selectedKey = selectedKey,
-                onBack = appViewModel::navigateBack,
-                onSelect = { item ->
-                    appViewModel.selectSession(item.key)
-                    appViewModel.navigate(AppDestination.CHAT)
-                },
-                onNewTopic = requestNewConversation,
-                onTogglePinned = sidebarViewModel::togglePinned,
-                onRename = { item, title -> sidebarViewModel.rename(item.key, title) },
-                onArchive = sidebarViewModel::toggleArchived,
-                onDelete = { item -> sidebarViewModel.delete(item.key) },
-            )
-            AppDestination.WORKSPACES -> WorkspacesScreen(onBack = appViewModel::navigateBack)
-            AppDestination.APPS -> AppsScreen(onBack = appViewModel::navigateBack)
-            AppDestination.SKILLS -> SkillsScreen(onBack = appViewModel::navigateBack)
-            AppDestination.AUTOMATIONS -> AutomationsScreen(onBack = appViewModel::navigateBack)
-            AppDestination.CHANNELS -> ChannelsScreen(onBack = appViewModel::navigateBack)
-            AppDestination.SECURITY -> SecurityScreen(onBack = appViewModel::navigateBack)
             AppDestination.SETTINGS -> SettingsScreen(
                 onBack = appViewModel::navigateBack,
                 onLogout = appViewModel::logout,

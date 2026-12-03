@@ -49,8 +49,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nanobotkt.core.designsystem.NanobotEmptyState
 import com.nanobotkt.core.designsystem.NanobotErrorState
@@ -96,24 +94,6 @@ fun ChatScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val composer by viewModel.composer.collectAsStateWithLifecycle()
     val queue by viewModel.queue.collectAsStateWithLifecycle()
-    // 新会话首次发送后 Repository 会先发布会话标识，队列入口无需等待 Sidebar 刷新。
-    LaunchedEffect(state.sessionKey) { viewModel.loadQueueForSession(state.sessionKey) }
-    val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsStateWithLifecycle()
-    val queueHead = queue.queue.items.firstOrNull()
-    val queueConnection by viewModel.queueConnectionGeneration.collectAsStateWithLifecycle(initialValue = null)
-    // 连线恢复、发送回执或当前轮次结束都可能解除出队条件；未知记录只核对，不会重发。
-    LaunchedEffect(
-        lifecycleState, queueConnection, state.sessionKey, state.activeTurnId, state.loading,
-        state.sendingTurnIds, composer.sending, queue.sessionKey, queueHead?.id, queueHead?.delivery,
-    ) {
-        val sessionKey = state.sessionKey
-        if (lifecycleState.isAtLeast(Lifecycle.State.RESUMED) && queueConnection != null &&
-            !state.loading && state.sendingTurnIds.isEmpty() && !composer.sending &&
-            sessionKey != null && queue.sessionKey == sessionKey && queueHead != null
-        ) {
-            viewModel.reconcileQueueHead(sessionKey, queueHead.id)
-        }
-    }
     val spacing = NanobotThemeDefaults.spacing
     val context = LocalContext.current
     val forkTitle = stringResource(R.string.fork_title, title)

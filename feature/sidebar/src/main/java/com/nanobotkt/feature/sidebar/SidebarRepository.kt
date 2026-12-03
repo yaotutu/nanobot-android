@@ -9,6 +9,7 @@ import com.nanobotkt.core.model.SessionRow
 import com.nanobotkt.core.model.SessionsPayload
 import com.nanobotkt.core.model.SidebarStatePayload
 import com.nanobotkt.core.network.GatewayApiClient
+import com.nanobotkt.core.persistence.ComposerDraftDao
 import com.nanobotkt.core.persistence.SidebarStartupSnapshot
 import com.nanobotkt.core.persistence.StartupCacheStore
 import com.nanobotkt.core.transport.NanobotTransport
@@ -27,7 +28,11 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import java.net.URLEncoder
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -74,6 +79,9 @@ class DefaultSidebarRepository private constructor(
     private val api: GatewayApiClient,
     private val startupCacheStore: StartupCacheStore?,
     private val profileProvider: GatewayProfileProvider?,
+    private val composerDraftDao: ComposerDraftDao?,
+    private val json: Json,
+    private val mutationRequest: suspend (String, JsonObject) -> JsonElement,
     activityEvents: Flow<InboundEvent>,
     @Suppress("UNUSED_PARAMETER") collectorMarker: Unit,
 ) : SidebarRepository {
@@ -83,7 +91,9 @@ class DefaultSidebarRepository private constructor(
         transport: NanobotTransport,
         startupCacheStore: StartupCacheStore,
         profileProvider: GatewayProfileProvider,
-    ) : this(api, startupCacheStore, profileProvider, transport.events, Unit)
+        composerDraftDao: ComposerDraftDao,
+        json: Json,
+    ) : this(api, startupCacheStore, profileProvider, composerDraftDao, json, transport::requestWebUiMutation, transport.events, Unit)
 
     /** 测试可注入可控 Flow；缓存依赖为空时保持原有纯 HTTP 契约测试无需构造 Room。 */
     internal constructor(
@@ -91,7 +101,9 @@ class DefaultSidebarRepository private constructor(
         activityEvents: Flow<InboundEvent> = emptyFlow(),
         startupCacheStore: StartupCacheStore? = null,
         profileProvider: GatewayProfileProvider? = null,
-    ) : this(api, startupCacheStore, profileProvider, activityEvents, Unit)
+        json: Json,
+        mutationRequest: suspend (String, JsonObject) -> JsonElement,
+    ) : this(api, startupCacheStore, profileProvider, null, json, mutationRequest, activityEvents, Unit)
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutationMutex = Mutex()
@@ -227,13 +239,9 @@ class DefaultSidebarRepository private constructor(
                     source = SidebarSnapshotSource.REMOTE,
                 )
             }
-            if (
-                committed &&
-                profileId != null &&
-                requestGeneration == refreshGeneration.get()
-            ) {
+            if (committed && profileId != null) {
                 snapshotToPersist?.let { snapshot ->
-                    persistVisibleSnapshot(expectedSessionGeneration, profileId, snapshot)
+                    persistVisibleSnapshot(expectedSessionGeneration, profileId, snapshot, requestGeneration)
                 }
             }
         } catch (error: CancellationException) {
@@ -302,44 +310,91 @@ class DefaultSidebarRepository private constructor(
 
     override suspend fun deleteSession(key: String, deleteAutomations: Boolean): Boolean = mutationMutex.withLock {
         val expectedSessionGeneration = sessionGeneration.get()
-        if (!isCurrentSession(expectedSessionGeneration)) return@withLock false
-
+        val (profileId, chatId) = synchronized(stateLock) {
+            val owner = profileProvider?.currentProfileId() ?: activeProfileId
+            owner to mutableState.value.sessions.firstOrNull { it.key == key }?.chatId
+        }
         setPending(key, true, expectedSessionGeneration)
         try {
             if (!isCurrentSession(expectedSessionGeneration)) return@withLock false
-            val result = api.request(
-                path = "/api/sessions/${key.pathEncoded()}/delete",
-                deserializer = SessionDeleteResult.serializer(),
-                query = if (deleteAutomations) mapOf("delete_automations" to "true") else emptyMap(),
-            )
-            // reset 可能发生在 delete 请求等待期间；此时不能继续用旧账号的 sidebar
-            // 状态发起 update，也不能触发 refresh 污染 reset 后的新状态。
-            if (result.deleted && isCurrentSession(expectedSessionGeneration)) {
-                val cleaned = mutableState.value.sidebar.withoutSession(key)
-                if (!isCurrentSession(expectedSessionGeneration)) return@withLock result.deleted
-                api.request(
-                    path = "/api/webui/sidebar-state/update",
-                    deserializer = SidebarStatePayload.serializer(),
-                    query = mapOf("state" to api.encode(cleaned, SidebarStatePayload.serializer())),
-                )
-                if (isCurrentSession(expectedSessionGeneration)) {
-                    refreshForSession(expectedSessionGeneration)
-                }
-            }
-            result.deleted
-        } catch (error: CancellationException) {
-            // CancellationException 仍然必须透传，交给调用方决定如何结束协程。
-            throw error
-        } catch (error: Exception) {
-            if (isCurrentSession(expectedSessionGeneration)) {
+            val result = try {
+                // Gateway 将写入限定为已认证 WebSocket action，路径字符保持在 JSON 字符串中。
+                val response = mutationRequest("session.delete", buildJsonObject {
+                    put("key", key)
+                    if (deleteAutomations) put("delete_automations", true)
+                })
+                json.decodeFromJsonElement(SessionDeleteResult.serializer(), response)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
                 updateStateIfCurrent(expectedSessionGeneration) { current ->
                     current.copy(error = error.message ?: "session_delete_failed")
                 }
+                return@withLock false
             }
-            false
+            if (!result.deleted) return@withLock false
+
+            // 删除已经在 Gateway 提交。先使旧列表请求失效并移除会话，即使后续整理失败也不回滚。
+            var cleaned: Pair<SidebarStatePayload, SidebarStartupSnapshot>? = null
+            updateStateIfCurrent(expectedSessionGeneration) { current ->
+                refreshGeneration.incrementAndGet()
+                // 已登记、还在等待写入锁的旧缓存也随删除失效。
+                visibleSnapshotGeneration += 1L
+                if (chatId != null) pendingActivityOverrides.remove(chatId)
+                val sessions = current.sessions.filterNot { it.key == key }
+                val sidebar = current.sidebar.withoutSession(key)
+                cleaned = sidebar to normalizeSidebarSnapshot(sessions, sidebar)
+                current.copy(
+                    sessions = sessions,
+                    sidebar = sidebar,
+                    loading = false,
+                    refreshing = false,
+                    runningChatIds = if (chatId == null) current.runningChatIds else current.runningChatIds - chatId,
+                    unreadChatIds = if (chatId == null) current.unreadChatIds else current.unreadChatIds - chatId,
+                )
+            }
+            val (metadata, snapshot) = cleaned ?: return@withLock true
+
+            // 清理捕获的身份和会话；Room 只保留空哨兵，以阻止 UI 切回其他会话时的迟到草稿保存。
+            if (profileId != null) {
+                afterConfirmedDelete { composerDraftDao?.retireSession(profileId, key, chatId) }
+                afterConfirmedDelete { startupCacheStore?.retireChatThread(profileId, key) }
+                persistVisibleSnapshot(expectedSessionGeneration, profileId, snapshot)
+            }
+
+            if (isCurrentSession(expectedSessionGeneration)) {
+                afterConfirmedDelete {
+                    val canonical = updateSidebarState(metadata)
+                    updateStateIfCurrent(expectedSessionGeneration) { current ->
+                        current.copy(sidebar = canonical.withoutSession(key))
+                    }
+                }
+                // 不依赖元数据更新是否成功；让服务器的会话列表与本地删除结果重新收敛。
+                refreshForSession(expectedSessionGeneration)
+            }
+            true
         } finally {
-            // 旧请求的 finally 不能清除 reset 后新会话的 pending 标记。
+            // reset 后不能清除新会话的 pending 标记。
             setPending(key, false, expectedSessionGeneration)
+        }
+    }
+
+    /** Sidebar 的读快照仍走 HTTP，所有写入共用 Gateway 定义的对象载荷。 */
+    private suspend fun updateSidebarState(state: SidebarStatePayload): SidebarStatePayload {
+        val response = mutationRequest("sidebar.update", buildJsonObject {
+            put("state", json.encodeToJsonElement(SidebarStatePayload.serializer(), state))
+        })
+        return json.decodeFromJsonElement(SidebarStatePayload.serializer(), response)
+    }
+
+    /** 后续整理各自尝试；已提交的远端删除不会被附带操作的失败改写。 */
+    private suspend fun afterConfirmedDelete(operation: suspend () -> Unit) {
+        try {
+            operation()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            // 下次刷新仍会取得真实会话列表，避免显示“删除失败”诱导用户重试不可逆操作。
         }
     }
 
@@ -382,11 +437,7 @@ class DefaultSidebarRepository private constructor(
                 )
             }
             try {
-                val canonical = api.request(
-                    path = "/api/webui/sidebar-state/update",
-                    deserializer = SidebarStatePayload.serializer(),
-                    query = mapOf("state" to api.encode(proposed, SidebarStatePayload.serializer())),
-                )
+                val canonical = updateSidebarState(proposed)
                 var canonicalSnapshot: SidebarStartupSnapshot? = null
                 val committed = updateStateIfCurrent(expectedSessionGeneration) { current ->
                     canonicalSnapshot = normalizeSidebarSnapshot(current.sessions, canonical)
@@ -444,9 +495,13 @@ class DefaultSidebarRepository private constructor(
         expectedSessionGeneration: Long,
         profileId: String,
         snapshot: SidebarStartupSnapshot,
+        expectedRefreshGeneration: Long? = null,
     ) {
         val snapshotGeneration = synchronized(stateLock) {
-            if (sessionGeneration.get() != expectedSessionGeneration) return
+            // 删除可在刷新结果发布后、缓存登记前发生；必须在同一锁内淘汰旧的刷新请求。
+            if (sessionGeneration.get() != expectedSessionGeneration ||
+                (expectedRefreshGeneration != null && expectedRefreshGeneration != refreshGeneration.get())
+            ) return
             val changed = activeProfileId != profileId || visibleSnapshot != snapshot
             if (!changed) return
             activeProfileId = profileId
@@ -624,5 +679,3 @@ private fun normalizeSidebarSnapshot(
         updatedAt = null,
     ),
 )
-
-private fun String.pathEncoded(): String = URLEncoder.encode(this, Charsets.UTF_8.name()).replace("+", "%20")

@@ -6,6 +6,7 @@ import com.nanobotkt.core.model.OutboundMedia
 import com.nanobotkt.core.model.UiCliAppAttachment
 import com.nanobotkt.core.model.UiMcpPresetAttachment
 import com.nanobotkt.core.model.WorkspaceScope
+import com.nanobotkt.core.network.GatewayException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -23,6 +24,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -348,6 +352,35 @@ class NanobotTransport @Inject constructor(
             }
         }
         return MessageSendResult(resolvedTurnId, accepted)
+    }
+
+    /**
+     * 在已认证的 WebUI Socket 上发起一次变更。断线、超时或取消后不重发，避免重复执行删除等操作。
+     * 关联登记和发送同属连接锁，认证重置或重连不能插入两者之间。
+     */
+    suspend fun requestWebUiMutation(
+        action: String,
+        payload: JsonObject,
+        timeoutMs: Long = 20_000,
+    ): JsonElement {
+        val id = UUID.randomUUID().toString()
+        val encoded = json.encodeToString(OutboundFrame.serializer(), OutboundFrame.WebUiRequest(id, action, payload))
+        val pending = CompletableDeferred<JsonElement>()
+        synchronized(this) {
+            val active = checkNotNull(socket?.takeIf { sessionActive && state.value.status == TransportStatus.OPEN }) {
+                "webui_mutation_not_connected"
+            }
+            val maxBytes = credentials.maxFrameBytes()
+            require(maxBytes == null || encoded.toByteArray(Charsets.UTF_8).size <= maxBytes) { "message_too_big" }
+            requests.registerWebUiMutation(id, pending)
+            if (!active.send(encoded)) {
+                requests.removeWebUiMutation(id, pending)
+                error("webui_mutation_not_connected")
+            }
+        }
+        return awaitWithTimeout(pending, timeoutMs, "webui_mutation_delivery_unknown") {
+            requests.removeWebUiMutation(id, pending)
+        }
     }
 
     suspend fun sendSystemCommand(chatId: String, command: String, timeoutMs: Long = 5_000) {
@@ -685,7 +718,25 @@ class NanobotTransport @Inject constructor(
         }
         override fun onMessage(webSocket: WebSocket, text: String) {
             if (socket !== webSocket) return
-            runCatching { json.decodeFromString(InboundEvent.serializer(), text) }.getOrNull()?.let(::route)
+            val event = runCatching { json.decodeFromString(InboundEvent.serializer(), text) }.getOrNull() ?: return
+            if (event is InboundEvent.WebUiResponse) {
+                synchronized(this@NanobotTransport) {
+                    // 解析与重连可能交错，只允许当前连接的响应完成其关联请求。
+                    if (socket !== webSocket) return
+                    val pending = requests.takeWebUiMutation(event.requestId) ?: return
+                    if (event.ok) {
+                        pending.complete(event.result ?: JsonNull)
+                    } else {
+                        val failure = event.error
+                        pending.completeExceptionally(GatewayException.Http(
+                            failure?.status ?: 500,
+                            failure?.message ?: "webui_mutation_rejected",
+                        ))
+                    }
+                }
+            } else {
+                route(event)
+            }
         }
         override fun onMessage(webSocket: WebSocket, bytes: ByteString) = onMessage(webSocket, bytes.utf8())
         override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { webSocket.close(code, reason) }
