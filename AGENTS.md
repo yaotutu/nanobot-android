@@ -50,7 +50,7 @@ NanobotKT 优先打通手机上的日常工作流，包括连接 Gateway、发�
 
 - 先查 Android 当前入口、实现和测试，确认手机上的操作与反馈。新增入口时同时说明移动端使用场景和 Gateway 已支持的操作。
 - 协议和业务语义有疑问时，只读查阅同级 Nanobot 服务端。WebUI 入口在 `webui/src/App.tsx`、`webui/src/lib/api.ts` 和 `webui/src/components/settings/`。历史事件与输出协议可从 `nanobot/webui/transcript.py` 和 `nanobot/webui/outbound_wire.py` 开始追踪。以对应版本的上游源码和实际行为为依据。
-- 修改 Android UI 或交互前读 [UI 规则](docs/UI_RULES.md) 和 [Material 3 技能](.codex/skills/material-3/SKILL.md)。遇到导航等专项问题时查 [Android 移动设计技能](.codex/skills/mobile-android-design/SKILL.md)。页面布局、触控、输入和返回采用 Android 原生 Compose 与 [Material Design 3](https://m3.material.io/)。
+- 修改 Android UI 或交互前读 [UI 规则](docs/UI_RULES.md) 和 [Material 3 技能](.codex/skills/material-3/SKILL.md)。遇到导航等专项问题时查 [Android 移动设计技能](.codex/skills/mobile-android-design/SKILL.md)。页面布局、触控、输入和返回采用 Android 原生 Compose，视觉与交互按 [Material 3 Expressive](https://m3.material.io/) 验收。
 
 ### 3.2 真实能力优先
 
@@ -129,7 +129,7 @@ feature/<name>/src/main/java/com/nanobotkt/feature/<name>/
 
 ## 5. Kotlin、Compose 与状态管理
 
-### 5.1 Material 3 与自适应 UI
+### 5.1 Material 3 Expressive 与自适应 UI
 
 - `docs/UI_RULES.md` 是本项目 UI 组件选择、页面组合和视觉语义的详细规范；修改 Compose UI 前应先阅读与当前页面类型相关的章节。
 - Material 3 已提供完整能力时，优先直接使用标准组件，例如 `Scaffold`、`TopAppBar`、`ListItem`、`Button`、`IconButton`、`OutlinedTextField`、`SearchBar`、`ModalBottomSheet`、`DropdownMenu` 和标准进度组件；不要用手写 `Row`、固定高度或私有绘制重复实现标准组件。

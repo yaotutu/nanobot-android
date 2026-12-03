@@ -1,10 +1,10 @@
 # NanobotKT UI Rules
 
-> 状态：v0.1（2026-08-18）
+> 状态：v0.2（2026-12-03）
 
 ## 1. 规范边界
 
-NanobotKT 的原生组件、导航、系统返回、触控和无障碍遵循 [Material Design 3 当前官方规范](https://m3.material.io/)。本文定义 NanobotKT 的业务状态语义、组件组合和页面规则。
+NanobotKT 以 **Material 3 Expressive（M3 Expressive）** 为 Android 界面设计和验收基准，通过 Jetpack Compose Material 3 实现。官方参考见 [Google Material](https://m3.material.io/) 和 [Compose Material Design 3 指南](https://developer.android.com/develop/ui/compose/designsystems/material3)。本文定义 NanobotKT 的业务状态语义、组件组合和页面规则。
 
 官方 Nanobot WebUI 用于核对 Gateway 能力、数据语义和操作结果。Android 界面按手机上的高频任务组织页面和入口。Settings 优先帮助用户查看连接状态和调整常用选项，低频高级配置由 WebUI 提供。功能取舍与上游源码入口见 [工程协作规范 §3.1](../AGENTS.md#31-移动端产品与实现边界)。
 
@@ -18,13 +18,21 @@ NanobotKT 采用 **Quiet Technical（安静的技术型 AI 助手）** 方向：
 - Apps、Skills、Automations、Channels、Security、Workspaces 使用统一的能力列表与配置语言，避免工程后台感。
 - 层级优先通过排版、留白、对齐和 tonal surface 建立，不通过重复 Card、阴影或装饰建立。
 
+### M3 Expressive 验收
+
+- **排版和间距**。用标题、正文和元数据的字阶、字重、行高与留白建立优先级。聊天按问答轮次组织阅读节奏，宽窗控制行长，大字体允许换行，并保持主要操作可见。
+- **色彩和形状**。通过 Material 色彩角色区分页面、侧栏、选中态、输入与主要操作。用形状对比表达操作分组和状态，保持相同语义的形状一致。浅色、深色及可选动态色下均检查对比度。
+- **组件和反馈**。按任务选择标准 Material 3 组件及其可用的 Expressive 变体，也检查项目实际解析的依赖版本和 API 稳定性。验证按下、聚焦、选中、处理中、失败与恢复反馈；动效用于说明状态或空间变化，并尊重系统动画设置。
+- **自适应和无障碍**。同一任务在窄窗和宽窗保持操作路径清楚，覆盖键盘弹出、滚动、系统返回、窗口切换和草稿保留。检查 48dp 触控目标、TalkBack 标签和选中态、焦点顺序与大字体内容可达性。
+- **按页面验收**。评审页面的主要任务及其加载、空态、成功与失败路径，记录实际截图、操作步骤和未验证项。使用 Material 3 组件只是实现基础，验收还需核对整页层级和交互。
+
 ## 3. Theme 选择
 
 - 默认使用 NanobotKT 固定品牌 Color Scheme，保证不同设备上的产品辨识度和视觉验证稳定性。
 - Dynamic Color 保留为显式可选能力，不作为默认值。
 - 品牌强调采用克制的深靛蓝；页面 Canvas 和普通 Surface 使用低彩度冷中性色。
 - 品牌色用于主要操作、当前选中和运行态，不承担成功、警告、错误等全部业务语义。
-- Shape 采用 Material 3 中等圆角倾向；`extraLarge` 只用于 Bottom Sheet、Dialog 或大型独立容器。
+- Shape 使用 Material 3 形状角色，结合组件分组与状态建立对比；大圆角主要用于 Bottom Sheet、Dialog、大型独立容器或标准组件既定形状。
 - 正文使用系统无衬线字体；中文正文降低不必要的字距，长回答通过行高和段落间距组织。
 
 ## 4. 业务状态映射
