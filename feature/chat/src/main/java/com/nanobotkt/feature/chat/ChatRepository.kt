@@ -40,6 +40,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -72,6 +74,9 @@ interface ChatRepository {
     suspend fun changeModelPreset(name: String)
     fun refresh()
     fun loadOlder()
+    /** 前台连接世代变化时允许队列重新核对，断开时不依赖缓存自动发送。 */
+    val queueConnectionGeneration: Flow<Long?> get() = flowOf(null)
+    suspend fun inspectQueue(guard: ChatSessionGuard, id: String): QueueInspection = QueueInspection.Unavailable
     suspend fun send(
         text: String,
         media: List<OutboundMedia> = emptyList(),
@@ -95,6 +100,8 @@ interface ChatRepository {
     fun clearError()
 }
 
+enum class QueueInspection { Unavailable, Idle, Active, Accepted }
+
 data class ChatSendOptions(
     val sideChannel: Boolean = false,
     val continueActiveTurn: Boolean = false,
@@ -111,6 +118,8 @@ data class ChatSendOptions(
      * 发送开始时捕获的会话身份。切换会话后，旧 prompt 必须失败而不是发到新会话。
      */
     val sessionGuard: ChatSessionGuard? = null,
+    // 队列身份同时用于传输和冷启动后从规范历史核对，不用来重放请求。
+    val persistedTurnId: String? = null,
 )
 
 sealed interface ChatSendOutcome {
@@ -698,6 +707,13 @@ class DefaultChatRepository @Inject constructor(
         return synchronized(timelineWriterLock) {
             val current = mutableState.value
             val chatId = current.chatId ?: return@synchronized null
+            // 使用与时间线相同的锁复核目标及前台连接，防止认领落盘后切会话或进入后台。
+            if (options.persistedTurnId != null) {
+                val connection = transport.state.value
+                check(options.sessionGuard == ChatSessionGuard(current.sessionKey, chatId)) { "session_changed" }
+                check(connection.appForeground && connection.status == TransportStatus.OPEN) { "queue_not_connected" }
+                check((current.activeTurnId != null) == options.continueActiveTurn) { "queue_turn_changed" }
+            }
             val limits = limitsProvider.currentIngressLimits()
             limits?.message?.maxTextBytes?.let {
                 require(value.toByteArray(Charsets.UTF_8).size <= it) { "message_text_too_large" }
@@ -726,6 +742,7 @@ class DefaultChatRepository @Inject constructor(
                 quotedContext = normalizedQuote.takeIf(String::isNotEmpty),
                 workspaceScope = (options.workspaceScope ?: current.workspaceScope)?.normalized(),
                 startsNewRun = !options.sideChannel && !options.continueActiveTurn,
+                persistedTurnId = options.persistedTurnId,
             )
             val local = UiMessage(
             id = "local:${result.turnId}",
@@ -1012,8 +1029,39 @@ class DefaultChatRepository @Inject constructor(
         }
     }
 
-    private suspend fun refreshCanonical(): CanonicalRefreshResult = canonicalRefreshMutex.withLock {
+    override val queueConnectionGeneration: Flow<Long?> =
+        transport.state.map { connection ->
+            connection.canonicalRefreshGeneration.takeIf {
+                connection.appForeground && connection.status == TransportStatus.OPEN
+            }
+        }.distinctUntilChanged()
+
+    /** 只信任本轮成功读取的远端历史，禁止缓存或断线后的本地 idle 触发出队。 */
+    override suspend fun inspectQueue(guard: ChatSessionGuard, id: String): QueueInspection {
+        val connection = transport.state.value
+        if (connection.status != TransportStatus.OPEN || !connection.appForeground) return QueueInspection.Unavailable
+        val result = refreshCanonical(expectedChatId = guard.chatId)
+        return synchronized(timelineWriterLock) {
+            val current = mutableState.value
+            val latest = transport.state.value
+            if (current.sessionKey != guard.sessionKey || current.chatId != guard.chatId ||
+                latest.status != TransportStatus.OPEN || !latest.appForeground ||
+                latest.canonicalRefreshGeneration != connection.canonicalRefreshGeneration ||
+                (result != CanonicalRefreshResult.AppliedSettled && result != CanonicalRefreshResult.AppliedActive)
+            ) QueueInspection.Unavailable
+            else if (id in canonicalCompletedTurnIds || canonical.any { it.role == "user" && it.turnId == id }) QueueInspection.Accepted
+            else if (result == CanonicalRefreshResult.AppliedActive || current.activeTurnId != null) QueueInspection.Active
+            else if (visibleSettledSnapshot != null && current.sendingTurnIds.isEmpty()) QueueInspection.Idle
+            else QueueInspection.Unavailable
+        }
+    }
+
+    private suspend fun refreshCanonical(expectedChatId: String? = null): CanonicalRefreshResult = canonicalRefreshMutex.withLock {
         val sessionState = mutableState.value
+        // 通知可能在刷新锁上排队；切换会话后不能用旧通知触发新会话请求。
+        if (expectedChatId != null && sessionState.chatId != expectedChatId) {
+            return@withLock CanonicalRefreshResult.Ignored
+        }
         val session = sessionState.sessionKey ?: return@withLock CanonicalRefreshResult.Ignored
         val chatId = sessionState.chatId
         // profileId 与 HTTP 请求同时捕获。请求返回时还要再次核对当前 profile，防止账号切换后
@@ -1332,6 +1380,11 @@ class DefaultChatRepository @Inject constructor(
             }
 
             is InboundEvent.SessionUpdated -> {
+                // Gateway 在持久化回复后广播 thread 更新；即使没有收到流式帧或 turn_end，
+                // 当前会话也应收敛到规范历史。metadata 通知不触发聊天内容请求。
+                if (event.scope == "thread") {
+                    scope.launch { refreshCanonical(expectedChatId = eventChat) }
+                }
                 event.workspaceScope?.let { canonicalScope ->
                     // SessionUpdated 与会话切换可能在不同线程交错，只允许修改最新状态的 workspace 字段。
                     mutableState.update { current ->

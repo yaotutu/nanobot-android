@@ -259,4 +259,17 @@
     <string name="chat_error_timeline_body">The current response could not continue. You can send a new message.</string>
     <string name="chat_error_generic_title">Action couldn’t be completed</string>
     <string name="chat_error_generic_body">Try again. If the problem continues, check the connection.</string>
+    <string name="chat_queue_add">Add to queue</string>
+    <string name="chat_queue_count">Queue (%1$d)</string>
+    <string name="chat_queue_title">Message queue</string>
+    <string name="chat_queue_attachment">Attachment or quote</string>
+    <string name="chat_queue_unknown">Delivery unknown. Check the conversation before sending again.</string>
+    <string name="chat_queue_sending">Sending…</string>
+    <string name="chat_queue_send">Send now</string>
+    <string name="chat_queue_edit">Edit text</string>
+    <string name="chat_queue_move_up">Move up</string>
+    <string name="chat_queue_remove">Remove from queue</string>
+    <string name="chat_queue_remove_explanation">This only removes the local queue entry. It does not recall a message the Gateway already received.</string>
+    <string name="chat_queue_error">Could not update the message queue.</string>
+    <string name="chat_queue_guide">Guide current reply</string>
 </resources>

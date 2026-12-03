@@ -207,6 +207,11 @@ private fun ReadyRoot(
     val openDrawer: () -> Unit = { drawerScope.launch { drawerState.open() } }
     val closeDrawer: () -> Unit = { drawerScope.launch { drawerState.close() } }
 
+    DisposableEffect(authState.sessionEpoch, chatViewModel) {
+        // ChatViewModel 由 Activity 持有；离开当前认证范围时清除队列快照和在途操作。
+        onDispose { chatViewModel.clearQueueScope() }
+    }
+
     DisposableEffect(lifecycleOwner, chatViewModel) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) {
@@ -445,12 +450,6 @@ private fun ReadyRoot(
             AppDestination.SECURITY -> SecurityScreen(onBack = appViewModel::navigateBack)
             AppDestination.SETTINGS -> SettingsScreen(
                 onBack = appViewModel::navigateBack,
-                onOpenApps = { appViewModel.openSettingsChild(AppDestination.APPS) },
-                onOpenSkills = { appViewModel.openSettingsChild(AppDestination.SKILLS) },
-                onOpenAutomations = { appViewModel.openSettingsChild(AppDestination.AUTOMATIONS) },
-                onOpenChannels = { appViewModel.openSettingsChild(AppDestination.CHANNELS) },
-                onOpenWorkspaces = { appViewModel.openSettingsChild(AppDestination.WORKSPACES) },
-                onOpenSecurityAndPairing = { appViewModel.openSettingsChild(AppDestination.SECURITY) },
                 onLogout = appViewModel::logout,
                 onReconnect = appViewModel::reconnect,
                 onReconfigureGateway = appViewModel::reconfigureGateway,

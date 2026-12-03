@@ -313,9 +313,10 @@ class NanobotTransport @Inject constructor(
         workspaceScope: WorkspaceScope? = null,
         startsNewRun: Boolean = true,
         acceptanceTimeoutMs: Long = 20_000,
+        persistedTurnId: String? = null,
     ): MessageSendResult {
-        // 服务端协议仍要求每条消息携带 turnId；客户端不持久化该标识，也不基于它自动重发。
-        val resolvedTurnId = UUID.randomUUID().toString()
+        // 队列使用已落盘的 ID 核对历史，不用于重发；普通发送仍现场生成 ID。
+        val resolvedTurnId = persistedTurnId ?: UUID.randomUUID().toString()
         val frame = OutboundFrame.Message(chatId, content, media.takeIf(List<*>::isNotEmpty), cliApps.takeIf(List<*>::isNotEmpty), mcpPresets.takeIf(List<*>::isNotEmpty), quotedContext, workspaceScope, resolvedTurnId, webui = true)
         val encodedBytes = json.encodeToString(OutboundFrame.serializer(), frame).toByteArray().size
         val maxBytes = credentials.maxFrameBytes()

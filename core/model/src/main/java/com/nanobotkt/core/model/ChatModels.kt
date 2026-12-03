@@ -140,6 +140,9 @@ data class WebUiThreadPayload(
     val sessionKey: String? = null,
     val savedAt: String? = null,
     val messages: List<UiMessage> = emptyList(),
+    // 新版 Gateway 返回规范事件，而不是已投影的 UI 消息；保留原始字段以兼容新增事件。
+    val projection: String? = null,
+    val events: List<kotlinx.serialization.json.JsonObject> = emptyList(),
     @SerialName("fork_boundary_message_count") val forkBoundaryMessageCount: Int? = null,
     @SerialName("completed_turn_ids") val completedTurnIds: List<String>? = null,
     @SerialName("has_pending_tool_calls") val hasPendingToolCalls: Boolean? = null,

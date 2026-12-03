@@ -4,9 +4,9 @@
 
 ## 1. 规范边界
 
-NanobotKT Android 客户端默认遵循 Material Design 3。Material 3 已定义的基础组件行为、交互状态、无障碍要求、触控目标、Elevation、导航和平台返回规则不在本文重复说明。
+NanobotKT 的原生组件、导航、系统返回、触控和无障碍遵循 [Material Design 3 当前官方规范](https://m3.material.io/)。本文定义 NanobotKT 的业务状态语义、组件组合和页面规则。
 
-本文只定义 NanobotKT 在 Material 3 之上的产品级选择、业务语义扩展、组件组合和明确例外。本文未覆盖的内容以 Material 3 官方规范为准；官方 Nanobot WebUI 主要作为能力边界、信息语义和真实交互的参考，不直接复制其桌面布局。
+官方 Nanobot WebUI 用于核对 Gateway 能力、数据语义和操作结果。Android 界面按手机上的高频任务组织页面和入口。Settings 优先帮助用户查看连接状态和调整常用选项，低频高级配置由 WebUI 提供。功能取舍与上游源码入口见 [工程协作规范 §3.1](../AGENTS.md#31-给-aaron-的产品与实现指引)。
 
 ## 2. 产品视觉方向
 
@@ -131,7 +131,7 @@ Chat Composer、User Message、Assistant Message、Agent Activity、Conversation
 
 ## 10. 新页面检查清单
 
-1. 真实 Gateway/API 是否支持页面展示的能力？
+1. 页面服务于哪项手机高频任务？真实 Gateway/API 是否支持该任务？
 2. 页面是否可以使用现有 Material 3 组件直接完成？
 3. 页面属于 Chat、Settings、Conversation、Capability List 或 Configuration Detail 中哪一种模式？
 4. 是否复用了已有状态语义与产品组合？

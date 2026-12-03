@@ -42,6 +42,8 @@ internal class ComposerStateCoordinator(
     private var draftSaveJob: Job? = null
     private var currentScope: ComposerDraftScope? = null
     private var applyingInternalState = false
+    // 切会话可能捕获正被转移的旧快照；仅在同一把锁内记录和消费已提交 revision。
+    private var handedOffDraft: Pair<ComposerDraftScope, Long>? = null
 
     val state: StateFlow<ComposerUiState> = mutableState.asStateFlow()
 
@@ -110,7 +112,11 @@ internal class ComposerStateCoordinator(
                 ) {
                     // 从已有会话进入新主题时仍需保留旧会话自己的草稿；但连续点击“新建对话”时，
                     // previousScope 与 target 都是 new-topic，此时绝不能先把待丢弃正文重新写回 Room。
-                    runCatching { persistSnapshotUnlocked(previousScope, previousSnapshot) }
+                    if (handedOffDraft != (previousScope to previousSnapshot.revision)) {
+                        runCatching { persistSnapshotUnlocked(previousScope, previousSnapshot) }
+                    } else {
+                        handedOffDraft = null
+                    }
                 }
                 if (!restoreTargetDraft) {
                     // 明确新建对话必须删除目标 scope 的持久化草稿。只清内存会导致应用进程重建后
@@ -192,6 +198,29 @@ internal class ComposerStateCoordinator(
         }
     }
 
+    /** 序列化草稿刷新、切会话和队列移交，不让迟到的 STOP 保存复活已转移正文。 */
+    suspend fun <T> handOffDraft(
+        expectedEpoch: Long,
+        snapshot: ComposerUiState,
+        commit: suspend (ComposerDraftScope) -> T,
+    ): T {
+        val target = requireNotNull(currentScope)
+        draftSaveJob?.cancel()
+        return draftPersistenceMutex.withLock {
+            check(epoch == expectedEpoch && currentScope == target && value.revision == snapshot.revision)
+            persistSnapshotUnlocked(target, snapshot)
+            val result = commit(target)
+            if (epoch == expectedEpoch) {
+                // 队列事务已删除该 revision；只更新可见草稿，不再单独写磁盘。
+                setInternal(value.copy(revision = snapshot.revision + 1, text = "", cursorPosition = 0,
+                    attachments = emptyList(), quotedContext = null, sending = false, error = null))
+            } else {
+                handedOffDraft = target to snapshot.revision
+            }
+            result
+        }
+    }
+
     /**
      * acceptance 后按点击时 revision 清理草稿。
      *
@@ -254,6 +283,7 @@ internal class ComposerStateCoordinator(
         target: ComposerDraftScope,
         snapshot: ComposerUiState,
     ) {
+        if (handedOffDraft == (target to snapshot.revision)) return
         if (snapshot.hasDraftContent()) {
             draftStore.save(target.key, snapshot.revision, snapshot.toDraftPayload(target))
         } else {
@@ -295,7 +325,7 @@ private fun ComposerUiState.hasDifferentDraftPayload(other: ComposerUiState): Bo
 private fun ComposerUiState.hasDraftContent(): Boolean =
     text.isNotBlank() || attachments.isNotEmpty() || !quotedContext.isNullOrBlank()
 
-private fun ComposerUiState.toDraftPayload(scope: ComposerDraftScope): ComposerDraftPayload =
+internal fun ComposerUiState.toDraftPayload(scope: ComposerDraftScope): ComposerDraftPayload =
     ComposerDraftPayload(
         text = text,
         cursorPosition = cursorPosition,

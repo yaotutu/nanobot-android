@@ -1152,6 +1152,8 @@ class DefaultChatRepositoryTest {
         val socketRef = AtomicReference<WebSocket>()
         val socketOpened = CountDownLatch(1)
         val socketClosed = CountDownLatch(1)
+        // 用独立快照模拟服务端先持久化回复，再只广播 thread 更新。
+        val threadUpdate = AtomicReference<String?>(null)
         val webSocketListener = object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: okhttp3.Response) {
                 socketRef.set(webSocket)
@@ -1177,7 +1179,7 @@ class DefaultChatRepositoryTest {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
                 request.path?.substringBefore('?') == "/ws" -> MockResponse().withWebSocketUpgrade(webSocketListener)
                 request.path?.substringBefore('?')?.endsWith("/webui-thread") == true ->
-                    jsonResponse(threadPayload("webui:current", messageId = "initial", before = null, hasMoreBefore = false))
+                    jsonResponse(threadUpdate.get() ?: threadPayload("webui:current", messageId = "initial", before = null, hasMoreBefore = false))
                 else -> MockResponse().setResponseCode(404)
             }
         }
@@ -1207,6 +1209,12 @@ class DefaultChatRepositoryTest {
         assertNull(afterOtherChatEvents.activeTurnId)
         assertNull(afterOtherChatEvents.error)
         assertNull(afterOtherChatEvents.workspaceScope)
+
+        // 不发 delta 或 turn_end：仅凭当前会话的 thread 通知就应该显示已落盘的回复。
+        threadUpdate.set("""{"schemaVersion":1,"messages":[{"id":"saved","role":"assistant","content":"persisted reply","createdAt":1}]}""")
+        socket.send("""{"event":"session_updated","chat_id":"current-chat","scope":"thread"}""")
+        awaitState { it.messages.any { message -> message.content == "persisted reply" } }
+        threadUpdate.set(null)
 
         // 真实发送先建立 optimistic turn，再由当前 chat 的 delta 和 turn_end 收敛。
         repository.send("hello")

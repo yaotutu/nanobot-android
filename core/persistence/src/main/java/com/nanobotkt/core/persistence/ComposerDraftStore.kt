@@ -98,6 +98,13 @@ abstract class ComposerDraftDao {
         updateIfNotNewer(entity.scopeKey, entity.revision, entity.payloadJson)
     }
 
+    /** 同一事务移交草稿；杀进程不能留下草稿和队列两份可发送副本。 */
+    @Transaction
+    open suspend fun handOffDraft(entity: ComposerDraftEntity, draftKey: String, revision: Long) {
+        check(delete(draftKey, revision) == 1) { "draft_changed" }
+        save(entity)
+    }
+
     @Query("DELETE FROM composer_drafts WHERE scopeKey = :scopeKey")
     abstract suspend fun delete(scopeKey: String): Int
 

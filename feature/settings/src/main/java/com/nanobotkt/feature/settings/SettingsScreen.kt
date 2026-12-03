@@ -73,12 +73,6 @@ internal fun SettingsUiState.restartPendingFor(vararg sections: String): Boolean
 @Composable
 fun SettingsScreen(
     onBack: () -> Unit,
-    onOpenApps: () -> Unit,
-    onOpenSkills: () -> Unit,
-    onOpenAutomations: () -> Unit,
-    onOpenChannels: () -> Unit,
-    onOpenWorkspaces: () -> Unit,
-    onOpenSecurityAndPairing: () -> Unit,
     onLogout: () -> Unit = {},
     onReconnect: () -> Unit = {},
     onReconfigureGateway: (serverUrl: String, bootstrapSecret: String) -> Unit = { _, _ -> },
@@ -156,20 +150,12 @@ fun SettingsScreen(
                 when (section) {
                 SETTINGS_SECTION_OVERVIEW ->
                     SettingsHomePage(
-                        state = state,
-                        showBrandLogos = appearance.showBrandLogos,
                         connectionStatus = connectionStatus,
                         gatewayEndpoint = gatewayEndpoint,
                         onReconnect = onReconnect,
                         onManageGateway = { onOpenSection(SETTINGS_SECTION_SYSTEM) },
-                        onOpenSection = onOpenSection,
-                        onOpenApps = onOpenApps,
-                        onOpenSkills = onOpenSkills,
-                        onOpenAutomations = onOpenAutomations,
-                        onOpenChannels = onOpenChannels,
-                        onOpenWorkspaces = onOpenWorkspaces,
-                        onOpenSecurityAndPairing = onOpenSecurityAndPairing,
-                        onCheckVersion = viewModel::checkVersion,
+                        // 首页只开放外观这一客户端偏好；保留独立的 Gateway 管理入口。
+                        onOpenAppearance = { onOpenSection(SETTINGS_SECTION_APPEARANCE) },
                         appUpdateState = appUpdateState,
                         onOpenAppUpdate = viewModel::openAppUpdate,
                         onLogout = onLogout,

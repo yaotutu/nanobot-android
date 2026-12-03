@@ -8,11 +8,21 @@ import com.nanobotkt.core.model.SlashCommand
 import com.nanobotkt.core.model.UiCliAppAttachment
 import com.nanobotkt.core.model.UiMcpPresetAttachment
 import com.nanobotkt.core.model.WorkspaceScope
+import com.nanobotkt.core.persistence.ComposerDraftRecord
 import com.nanobotkt.core.persistence.ComposerDraftStore
 import com.nanobotkt.core.persistence.ComposerRecentsStore
+import com.nanobotkt.core.persistence.ComposerQueueStore
+import com.nanobotkt.core.persistence.ComposerQueue
+import com.nanobotkt.core.persistence.ComposerQueueDelivery
+import java.util.UUID
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
@@ -25,6 +35,7 @@ constructor(
     private val voiceRecorder: VoiceRecorder,
     private val composerRecentsStore: ComposerRecentsStore,
     private val composerDraftStore: ComposerDraftStore,
+    private val queueStore: ComposerQueueStore? = null,
 ) : ViewModel() {
     val state: StateFlow<ChatUiState> = repository.state
 
@@ -286,12 +297,167 @@ constructor(
         }
     }
 
+    private val mutableQueue = MutableStateFlow(ChatQueueState())
+    internal val queue = mutableQueue.asStateFlow()
+    internal val queueConnectionGeneration = repository.queueConnectionGeneration
+    private val queueJobs = mutableMapOf<String, Job>()
+
+    /** 离开认证范围时先清空可见快照；换回同一会话也必须从数据库重新加载。 */
+    fun clearQueueScope() {
+        mutableQueue.value = ChatQueueState()
+        stoppedQueueSession = null
+        queueJobs.values.toList().forEach { it.cancel() }
+    }
+
+    /** 只恢复当前会话；迟到结果不能使另一个会话显示旧队列。 */
+    internal fun loadQueue(sessionKey: String?) {
+        if (mutableQueue.value.sessionKey == sessionKey) return
+        mutableQueue.value = ChatQueueState(sessionKey)
+        if (sessionKey != null) {
+            // 返回原会话时先等待该会话活跃的发送或落盘结束，避免把活跃发送当成崩溃遗留。
+            val previous = queueJobs[sessionKey]
+            changeQueue {
+                previous?.join()
+                it.recover(sessionKey)
+            }
+        }
+    }
+
+    private fun changeQueue(operation: suspend (ComposerQueueStore) -> ComposerQueue) {
+        val store = queueStore ?: return
+        val before = mutableQueue.value
+        val key = before.sessionKey ?: return
+        if (before.busy) return
+        val pending = before.copy(busy = true, failed = false)
+        mutableQueue.value = pending
+        val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
+            try {
+                val result = operation(store)
+                if (mutableQueue.value === pending) mutableQueue.value = before.copy(queue = result, failed = false)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                if (mutableQueue.value === pending) mutableQueue.value = before.copy(failed = true)
+            } finally {
+                // 快速切回时，等待中的恢复任务已经接管该会话的登记。
+                if (queueJobs[key] === coroutineContext[Job]) queueJobs.remove(key)
+            }
+        }
+        queueJobs[key] = job
+        job.start()
+    }
+
+    internal fun enqueueDraft() {
+        val chat = state.value
+        val key = chat.sessionKey ?: return
+        val chatId = chat.chatId ?: return
+        val draft = composerCoordinator.value
+        if (queueStore == null || mutableQueue.value.busy || mutableQueue.value.sessionKey != key || draft.sending || draft.hydrating || draft.encodingCount > 0 ||
+            (draft.text.isBlank() && draft.attachments.isEmpty() && draft.quotedContext.isNullOrBlank())
+        ) return
+        val epoch = composerCoordinator.epoch
+        val scope = existingComposerScope(key, chatId)
+        val payload = draft.toDraftPayload(scope)
+        composerCoordinator.value = draft.copy(sending = true)
+        changeQueue { store ->
+            try {
+                // 先锁定草稿快照，再在同一 Room 事务中转移所有权；断电也不会留下两份可发正文。
+                composerCoordinator.handOffDraft(epoch, draft) { target ->
+                    check(target == scope)
+                    store.enqueue(key, UUID.randomUUID().toString(), payload,
+                        ComposerDraftRecord(scope.key, draft.revision, payload), autoSend = chat.activeTurnId != null)
+                }
+            } finally {
+                if (composerCoordinator.epoch == epoch && composerCoordinator.value.sending) {
+                    composerCoordinator.value = composerCoordinator.value.copy(sending = false)
+                }
+            }
+        }
+    }
+
+    internal fun editQueued(id: String, text: String) {
+        val key = mutableQueue.value.sessionKey ?: return
+        changeQueue { it.edit(key, id, text) }
+    }
+
+    internal fun removeQueued(id: String) {
+        val key = mutableQueue.value.sessionKey ?: return
+        changeQueue { it.remove(key, id) }
+    }
+
+    internal fun moveQueuedUp(id: String) {
+        val key = mutableQueue.value.sessionKey ?: return
+        changeQueue { it.moveUp(key, id) }
+    }
+
+    /** 每次自动出队先查 Gateway；未知状态只核对，绝不重新发送。 */
+    internal suspend fun reconcileQueueHead(sessionKey: String, id: String) {
+        // 状态变化可能与入队或认领交错；等待当前操作结束，避免丢掉这次触发。
+        val ready = queue.first { it.sessionKey != sessionKey || !it.busy }
+        if (ready.sessionKey == sessionKey) dispatchQueueHead(id, automatic = true)
+    }
+
+    internal fun sendQueuedHead(id: String, guide: Boolean = false) = dispatchQueueHead(id, guide = guide)
+
+    private fun dispatchQueueHead(id: String, automatic: Boolean = false, guide: Boolean = false) {
+        val chat = state.value
+        val key = chat.sessionKey ?: return
+        val chatId = chat.chatId ?: return
+        val guard = ChatSessionGuard(key, chatId)
+        val queueState = mutableQueue.value
+        val head = queueState.queue.items.firstOrNull()?.takeIf { it.id == id } ?: return
+        if (queueState.sessionKey != key || chat.loading || chat.sendingTurnIds.isNotEmpty() ||
+            composerCoordinator.value.sending || (automatic && head.delivery == ComposerQueueDelivery.WAITING &&
+                (!head.autoSend || stoppedQueueSession == key || chat.activeTurnId != null))
+        ) return
+        changeQueue { store ->
+            val inspected = repository.inspectQueue(guard, id)
+            if (mutableQueue.value.sessionKey != key || state.value.sessionKey != key) return@changeQueue queueState.queue
+            if (head.delivery == ComposerQueueDelivery.UNKNOWN) {
+                return@changeQueue if (inspected == QueueInspection.Accepted) store.acknowledge(key, id) else queueState.queue
+            }
+            if (inspected != (if (guide) QueueInspection.Active else QueueInspection.Idle) ||
+                (automatic && stoppedQueueSession == key)
+            ) return@changeQueue queueState.queue
+            val item = store.claimHead(key, id)?.items?.firstOrNull() ?: return@changeQueue queueState.queue
+            val latest = state.value
+            if (latest.sessionKey != key || latest.chatId != chatId ||
+                (guide && (chat.activeTurnId == null || latest.activeTurnId != chat.activeTurnId)) ||
+                (!guide && latest.activeTurnId != null) || latest.stoppingTurnId != null ||
+                (automatic && stoppedQueueSession == key)
+            ) return@changeQueue store.releaseUnsent(key, id)
+            val payload = item.payload
+            try {
+                when (repository.send(
+                    text = payload.text,
+                    media = payload.attachments.map { it.outbound },
+                    quotedContext = payload.quotedContext,
+                    options = ChatSendOptions(
+                        continueActiveTurn = guide, retainFailureInTimeline = false,
+                        sessionGuard = guard, persistedTurnId = id,
+                    ),
+                )) {
+                    ChatSendOutcome.Accepted -> store.acknowledge(key, id)
+                    is ChatSendOutcome.FailedRetained -> store.markUnknown(key, id)
+                }
+            } catch (error: CancellationException) {
+                // 磁盘仍为发送中，冷启动将其变为待核对而不会重复发出。
+                throw error
+            } catch (_: Exception) {
+                store.markUnknown(key, id)
+            }
+        }
+    }
+
+    private var stoppedQueueSession: String? = null
+
     fun send() {
         val current = composerCoordinator.value
         // 产品取舍：服务端仍有 active turn 时，主按钮和业务入口都只允许 Stop。
         // 这里的业务 guard 不能只依赖 UI，否则 IME Send、无障碍动作或迟到点击仍可能绕过按钮。
         if (
             state.value.activeTurnId != null ||
+                mutableQueue.value.busy ||
                 current.sending ||
                 // hydration 完成前磁盘可能持有更大的 revision。此时允许编辑但禁止发送，避免
                 // 较小 revision 的同步保存被 Room 拒绝后仍调用网络，导致 acceptance 后旧草稿复活。
@@ -308,6 +474,8 @@ constructor(
                 cliApps = state.value.cliApps,
                 mcpPresets = state.value.mcpPresets,
             )
+        // 用户主动开启下一轮回复后，恢复该会话的自动出队。
+        stoppedQueueSession = null
         val requestEpoch = composerCoordinator.epoch
         val snapshotRevision = current.revision
         val text = current.text
@@ -456,7 +624,33 @@ constructor(
 
     fun stop() {
         // Stop 只停止当前服务端 turn，绝不修改用户正在编辑的下一份 Draft。
-        repository.stop()
+        val key = state.value.sessionKey
+        stoppedQueueSession = key
+        val store = queueStore
+        if (key == null || store == null) {
+            repository.stop()
+            return
+        }
+        val chatId = state.value.chatId
+        val turnId = state.value.activeTurnId
+        viewModelScope.launch {
+            try {
+                // 先落盘暂停意图，再发 Stop。即使回执前进程被杀，恢复后也不会自动出队。
+                val paused = store.pauseAutomatic(key)
+                val ui = mutableQueue.value
+                if (ui.sessionKey == key && !ui.busy) mutableQueue.value = ui.copy(queue = paused)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                val ui = mutableQueue.value
+                // 保留进行中操作的状态实例，避免其完成时无法释放 busy。
+                if (ui.sessionKey == key && !ui.busy) mutableQueue.value = ui.copy(failed = true)
+            }
+            // 本地队列读取失败时仍应停止原回合，切换会话或回合后则放弃迟到的停止动作。
+            if (state.value.sessionKey == key && state.value.chatId == chatId && state.value.activeTurnId == turnId) {
+                repository.stop()
+            }
+        }
     }
 
     fun clearError() = repository.clearError()
@@ -478,3 +672,11 @@ constructor(
     }
 
 }
+
+/** 队列 UI 快照与所属会话绑定，避免切换页面时误操作上一条会话。 */
+internal data class ChatQueueState(
+    val sessionKey: String? = null,
+    val queue: ComposerQueue = ComposerQueue(),
+    val busy: Boolean = false,
+    val failed: Boolean = false,
+)

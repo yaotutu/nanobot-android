@@ -229,6 +229,27 @@ internal fun SystemPage(
             )
         }
     }
+
+    // Gateway 版本检查从首页移到管理页；这与检查 Android 应用更新是两条独立路径。
+    GroupSpacer()
+    SettingsGroup(stringResource(R.string.settings_about)) {
+        val checkedVersion = state.versionCheck?.updateAvailable
+        val version =
+            checkedVersion?.currentVersion
+                ?: payload?.version?.get("current")
+                ?: payload?.version?.values?.firstOrNull()
+                ?: "nanobot"
+        val updateText = checkedVersion?.latestVersion?.let {
+                stringResource(R.string.settings_update_available_version, it)
+            }
+        VersionCheckRow(
+            version = version,
+            updateText = updateText,
+            checked = state.versionCheck != null,
+            checking = "version" in state.pending,
+            onCheckVersion = viewModel::checkVersion,
+        )
+    }
 }
 
 @Composable

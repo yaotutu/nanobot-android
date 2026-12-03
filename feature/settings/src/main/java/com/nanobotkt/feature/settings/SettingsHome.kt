@@ -11,23 +11,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
-import androidx.compose.material.icons.outlined.Api
-import androidx.compose.material.icons.outlined.Apps
-import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.Language
-import androidx.compose.material.icons.outlined.MicNone
 import androidx.compose.material.icons.outlined.Palette
-import androidx.compose.material.icons.outlined.Public
-import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.SettingsSuggest
-import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.SystemUpdate
-import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
@@ -37,49 +24,33 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import com.nanobotkt.core.designsystem.NanobotNavigationRow
 import com.nanobotkt.core.designsystem.NanobotStatusLabel
 import com.nanobotkt.core.designsystem.NanobotStatusTone
 import com.nanobotkt.core.designsystem.NanobotSummarySurface
 
 /**
- * Settings Home 只承担状态摘要和分组导航，不直接复制各详情页的复杂表单。
- *
- * 这种边界让用户先建立“偏好、能力、集成、系统”的稳定心智模型，也避免首页随着
- * Provider 或 Gateway 表单增长而再次变成不可扫描的长表单。
+ * 首页只接收手机端常用操作，避免把服务端管理页重新接入首页；
+ * Gateway 诊断与版本检查仍由管理页负责，客户端更新仍走原有独立流程。
  */
 @Composable
 internal fun SettingsHomePage(
-    state: SettingsUiState,
-    showBrandLogos: Boolean,
     connectionStatus: String,
     gatewayEndpoint: String,
     onReconnect: () -> Unit,
     onManageGateway: () -> Unit,
-    onOpenSection: (String) -> Unit,
-    onOpenApps: () -> Unit,
-    onOpenSkills: () -> Unit,
-    onOpenAutomations: () -> Unit,
-    onOpenChannels: () -> Unit,
-    onOpenWorkspaces: () -> Unit,
-    onOpenSecurityAndPairing: () -> Unit,
-    onCheckVersion: () -> Unit,
+    onOpenAppearance: () -> Unit,
     appUpdateState: AppUpdateUiState,
     onOpenAppUpdate: () -> Unit,
     onLogout: () -> Unit,
 ) {
     GatewaySummaryCard(
-        state = state,
-        showBrandLogos = showBrandLogos,
         connectionStatus = connectionStatus,
         gatewayEndpoint = gatewayEndpoint,
         onReconnect = onReconnect,
         onManage = onManageGateway,
-        onOpenModels = { onOpenSection(SETTINGS_SECTION_MODELS) },
     )
 
     GroupSpacer()
@@ -88,110 +59,7 @@ internal fun SettingsHomePage(
             icon = Icons.Outlined.Palette,
             title = stringResource(R.string.settings_appearance),
             subtitle = stringResource(R.string.settings_appearance_summary),
-            onClick = { onOpenSection(SETTINGS_SECTION_APPEARANCE) },
-        )
-    }
-
-    GroupSpacer()
-    SettingsGroup(stringResource(R.string.settings_group_ai_capabilities)) {
-        SettingsRow(
-            icon = Icons.Outlined.Tune,
-            title = stringResource(R.string.settings_models_providers),
-            subtitle = stringResource(R.string.settings_models_summary),
-            onClick = { onOpenSection(SETTINGS_SECTION_MODELS) },
-        )
-        CardDivider()
-        SettingsRow(
-            icon = Icons.Outlined.Apps,
-            title = stringResource(R.string.settings_apps),
-            subtitle = stringResource(R.string.settings_apps_summary),
-            onClick = onOpenApps,
-        )
-        CardDivider()
-        SettingsRow(
-            icon = Icons.Outlined.AutoAwesome,
-            title = stringResource(R.string.settings_skills),
-            subtitle = stringResource(R.string.settings_skills_summary),
-            onClick = onOpenSkills,
-        )
-        CardDivider()
-        SettingsRow(
-            icon = Icons.Outlined.Image,
-            title = stringResource(R.string.settings_image_generation),
-            subtitle = stringResource(R.string.settings_image_generation_summary),
-            onClick = { onOpenSection(SETTINGS_SECTION_IMAGE) },
-        )
-        CardDivider()
-        SettingsRow(
-            icon = Icons.Outlined.MicNone,
-            title = stringResource(R.string.settings_voice),
-            subtitle = stringResource(R.string.settings_voice_summary),
-            onClick = { onOpenSection(SETTINGS_SECTION_VOICE) },
-        )
-        CardDivider()
-        SettingsRow(
-            icon = Icons.Outlined.Public,
-            title = stringResource(R.string.settings_web_search),
-            subtitle = stringResource(R.string.settings_web_search_summary),
-            onClick = { onOpenSection(SETTINGS_SECTION_WEB) },
-        )
-    }
-
-    GroupSpacer()
-    SettingsGroup(stringResource(R.string.settings_group_integrations_automation)) {
-        SettingsRow(
-            icon = Icons.Outlined.Sync,
-            title = stringResource(R.string.settings_channels),
-            subtitle = stringResource(R.string.settings_channels_summary),
-            onClick = onOpenChannels,
-        )
-        CardDivider()
-        SettingsRow(
-            icon = Icons.Outlined.Schedule,
-            title = stringResource(R.string.settings_automations),
-            subtitle = stringResource(R.string.settings_automations_summary),
-            onClick = onOpenAutomations,
-        )
-        CardDivider()
-        SettingsRow(
-            icon = Icons.Outlined.FolderOpen,
-            title = stringResource(R.string.settings_workspaces),
-            subtitle = stringResource(R.string.settings_workspaces_summary),
-            onClick = onOpenWorkspaces,
-        )
-    }
-
-    GroupSpacer()
-    SettingsGroup(stringResource(R.string.settings_group_system_security)) {
-        SettingsRow(
-            icon = Icons.Outlined.Api,
-            title = stringResource(R.string.settings_gateway_system),
-            subtitle = stringResource(R.string.settings_gateway_system_summary),
-            onClick = { onOpenSection(SETTINGS_SECTION_SYSTEM) },
-        )
-        CardDivider()
-        SettingsRow(
-            icon = Icons.Outlined.SettingsSuggest,
-            title = stringResource(R.string.settings_app_safety),
-            subtitle = stringResource(R.string.settings_app_safety_summary),
-            onClick = { onOpenSection(SETTINGS_SECTION_SECURITY) },
-        )
-        CardDivider()
-        SettingsRow(
-            icon = Icons.Outlined.Security,
-            title = stringResource(R.string.settings_security_pairing),
-            subtitle = stringResource(R.string.settings_security_pairing_summary),
-            onClick = onOpenSecurityAndPairing,
-        )
-        CardDivider()
-        SettingsRow(
-            icon = Icons.Outlined.Info,
-            title = stringResource(R.string.settings_about),
-            subtitle = stringResource(R.string.settings_about_summary),
-            value = state.payload?.version?.let { versions ->
-                versions["current"] ?: versions.values.firstOrNull()
-            },
-            onClick = onCheckVersion,
+            onClick = onOpenAppearance,
         )
         CardDivider()
         // App 更新是客户端自身能力，必须与既有 Gateway 版本检查分开，避免新增入口时
@@ -267,24 +135,14 @@ internal fun gatewayEndpointLabel(
     emptyLabel: String,
 ): String = gatewayEndpoint.trim().trimEnd('/').ifBlank { emptyLabel }
 
-/** Settings 首页顶部只展示用户做判断所需的连接与模型摘要。 */
+/** Settings 首页顶部只展示用户做判断所需的连接摘要。 */
 @Composable
 private fun GatewaySummaryCard(
-    state: SettingsUiState,
-    showBrandLogos: Boolean,
     connectionStatus: String,
     gatewayEndpoint: String,
     onReconnect: () -> Unit,
     onManage: () -> Unit,
-    onOpenModels: () -> Unit,
 ) {
-    val payload = state.payload
-    val agent = payload?.agent
-    val provider = agent?.resolvedProvider?.takeIf(String::isNotBlank)
-        ?: agent?.provider?.takeIf(String::isNotBlank)
-    val providerConfigured = payload?.providers?.firstOrNull { it.name == provider }?.configured == true
-    val model = agent?.model?.takeIf(String::isNotBlank)?.takeIf { providerConfigured }
-        ?: stringResource(R.string.settings_not_configured)
     val gateway = gatewayEndpointLabel(
         gatewayEndpoint = gatewayEndpoint,
         emptyLabel = stringResource(R.string.settings_gateway_endpoint_unavailable),
@@ -345,30 +203,5 @@ private fun GatewaySummaryCard(
                 Text(stringResource(R.string.settings_manage))
             }
         }
-
-        // 当前模型属于 Gateway 摘要的一部分，但不再嵌套 Card；整行点击仍保留原有模型入口语义。
-        NanobotNavigationRow(
-            headline = model,
-            supportingText = stringResource(R.string.settings_current_model),
-            modifier = Modifier.clip(MaterialTheme.shapes.medium),
-            onClick = onOpenModels,
-            leadingContent = {
-                Icon(
-                    imageVector = Icons.Outlined.SmartToy,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            },
-            trailingContent = {
-                if (!provider.isNullOrBlank()) {
-                    ProviderMark(
-                        provider = provider,
-                        showBrandLogos = showBrandLogos,
-                        size = ProviderMarkSize.PICKER,
-                        fallbackIcon = Icons.Outlined.Language,
-                    )
-                }
-            },
-        )
     }
 }

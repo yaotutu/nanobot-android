@@ -156,7 +156,7 @@ internal fun ConversationComposer(
  * Chat 输入区的唯一视觉骨架。
  *
  * 这里把“附件/引用等临时上下文”和“可编辑输入框”分成两个层级：上层只承载当前草稿上下文，
- * 下层负责输入与主操作。当前产品不提供消息队列，Composer 始终只维护一份可恢复 Draft。
+ * 下层负责输入与主操作。队列入口由 ChatScreen 独立呈现，Composer 只维护一份可恢复 Draft。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -380,8 +380,7 @@ internal fun ComposerLayout(
                         ComposerTextField(
                             state = state,
                             modifier = Modifier.weight(1f),
-                            // Active turn 期间仍允许准备下一条 Draft，但它不会被排队或自动发送，
-                            // 因此沿用普通输入提示，避免向用户暗示存在已删除的 Queue 能力。
+                            // Active turn 期间可以准备下一条 Draft；只有显式点击独立队列入口才会入队。
                             placeholder = placeholder,
                             textColor = MaterialTheme.colorScheme.onSurface,
                             mutedColor = mutedColor,

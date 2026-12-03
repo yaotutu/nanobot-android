@@ -5,7 +5,7 @@
 **把 Nanobot 带到 Android 手机上。**
 
 使用 Kotlin 与 Jetpack Compose 构建的 [Nanobot](https://github.com/nanobot-ai/nanobot) Android 原生客户端。<br>
-连接真实 Nanobot Gateway，在移动端提供实时对话、Agent 执行过程、会话管理和能力配置。
+连接真实 Nanobot Gateway，优先提供手机上常用的实时对话、Agent 运行状态和会话管理。
 
 [![Android 7.0+](https://img.shields.io/badge/Android-7.0%2B-3DDC84?logo=android&logoColor=white)](#运行要求)
 [![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?logo=kotlin&logoColor=white)](#技术架构)
@@ -61,7 +61,7 @@ NanobotKT 只是 Android 客户端，不包含 Nanobot 服务端。使用前需�
 项目维护环境的默认 Gateway 入口为：
 
 ```text
-http://192.168.55.148:8765/
+http://192.168.55.195:8765/
 ```
 
 这是局域网地址，并非公开服务。为其他部署环境构建客户端时，需要显式配置设备可访问的 Gateway 地址；不要把 `localhost`、`127.0.0.1`、`10.0.2.2` 或临时 `adb reverse` 映射当作真实设备的正式入口。
@@ -201,7 +201,9 @@ NanobotKT 是面向 Nanobot Gateway 的独立 Android 客户端。Nanobot 的服
 <details>
 <summary><strong>为什么不用 WebUI 或 PWA，而是重新开发 Android App？</strong></summary>
 
-官方 Nanobot WebUI 是本项目的产品、交互和数据语义基线，桌面端体验也已经十分完整。NanobotKT 选择原生 Android，并不是要分叉 Nanobot 或重复实现服务端能力，而是为了解决手机端长期存在的几个实际问题：
+NanobotKT 优先做好手机上的日常任务：连接 Gateway、发起或继续对话、查看实时回复、查找和切换会话。设置聚焦常用选项，低频的高级配置可以继续在官方 WebUI 中完成。
+
+官方 WebUI 是理解 Nanobot 能力、数据和操作结果的参考。Android 端使用 Jetpack Compose 和 Material Design 3 组织页面与交互，重点解决手机上的实际问题：
 
 - 桌面信息架构直接压缩到竖屏后，侧栏、会话列表和设置面板很难同时兼顾信息密度、触控尺寸与浏览效率；
 - 聊天页面对输入法、滚动位置、流式消息跟随和前后台切换十分敏感，WebView/PWA 难以稳定达到原生体验；

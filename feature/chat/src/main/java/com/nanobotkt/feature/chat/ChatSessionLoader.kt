@@ -25,11 +25,12 @@ internal class ChatSessionLoader(
             if (before != null) put("before", before)
         }
         return try {
+            // 在 HTTP 边界统一新旧快照，避免空 messages 被误认为服务端没有历史。
             api.request(
                 path = "/api/sessions/${sessionKey.pathEncoded()}/webui-thread",
                 deserializer = WebUiThreadPayload.serializer(),
                 query = query,
-            )
+            ).projectMessages()
         } catch (error: GatewayException.Http) {
             // WebUI 用 404 表示该会话尚无可读取的规范线程；其他 HTTP 错误必须继续上抛。
             if (error.status == 404) null else throw error

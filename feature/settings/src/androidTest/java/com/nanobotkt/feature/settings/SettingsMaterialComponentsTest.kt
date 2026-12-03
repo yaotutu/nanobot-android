@@ -1,5 +1,6 @@
 package com.nanobotkt.feature.settings
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.runtime.getValue
@@ -19,6 +20,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import com.nanobotkt.core.designsystem.NanobotTheme
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
@@ -35,6 +37,33 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class SettingsMaterialComponentsTest {
     @get:Rule val composeRule = createComposeRule()
+
+    @Test
+    fun settingsHomeKeepsMobileActionsAndDoesNotExposeServerAdministration() {
+        val resources = InstrumentationRegistry.getInstrumentation().targetContext.resources
+        val actions = mutableListOf<String>()
+        // 首页测试只记录回调，不触发重连、更新下载或退出等真实操作。
+        composeRule.setMaterialContent {
+            // 模拟正式页面列表的竖向排布，防止测试宿主将多个分组叠在同一点击区域。
+            Column {
+                SettingsHomePage(
+                    connectionStatus = "Connected",
+                    gatewayEndpoint = "",
+                    onReconnect = {},
+                    onManageGateway = { actions.add("gateway") },
+                    onOpenAppearance = { actions.add("appearance") },
+                    appUpdateState = AppUpdateUiState(AppUpdateBuildInfo("1.0.0", 1, AppReleaseChannel.DEV)),
+                    onOpenAppUpdate = { actions.add("update") },
+                    onLogout = { actions.add("logout") },
+                )
+            }
+        }
+        listOf(R.string.settings_manage, R.string.settings_appearance, R.string.settings_check_app_update, R.string.settings_log_out)
+            .forEach { composeRule.onNodeWithText(resources.getString(it)).performClick() }
+        composeRule.runOnIdle { assertEquals(listOf("gateway", "appearance", "update", "logout"), actions) }
+        listOf(R.string.settings_apps, R.string.settings_models_providers, R.string.settings_channels, R.string.settings_workspaces)
+            .forEach { composeRule.onNodeWithText(resources.getString(it)).assertDoesNotExist() }
+    }
 
     @Test
     fun toggleSettingUsesSwitchSemanticsAndPropagatesState() {
@@ -73,7 +102,7 @@ class SettingsMaterialComponentsTest {
         }
 
         composeRule.onNodeWithText("Appearance").assertIsDisplayed()
-        composeRule.onNodeWithContentDescription("Back")
+        composeRule.onNodeWithContentDescription(localizedLabel(R.string.settings_back))
             .assertIsDisplayed()
             .assertHasClickAction()
             .performClick()
@@ -109,14 +138,18 @@ class SettingsMaterialComponentsTest {
             NumberStepper(value = value, range = 1..2, onValueChange = { value = it })
         }
 
-        composeRule.onNodeWithContentDescription("Decrease").assertIsNotEnabled()
-        composeRule.onNodeWithContentDescription("Increase")
+        composeRule.onNodeWithContentDescription(localizedLabel(R.string.settings_decrease)).assertIsNotEnabled()
+        composeRule.onNodeWithContentDescription(localizedLabel(R.string.settings_increase))
             .assertIsEnabled()
             .performClick()
         composeRule.runOnIdle { assertEquals(2, value) }
-        composeRule.onNodeWithContentDescription("Increase").assertIsNotEnabled()
-        composeRule.onNodeWithContentDescription("Decrease").assertIsEnabled()
+        composeRule.onNodeWithContentDescription(localizedLabel(R.string.settings_increase)).assertIsNotEnabled()
+        composeRule.onNodeWithContentDescription(localizedLabel(R.string.settings_decrease)).assertIsEnabled()
     }
+
+    /** 用指定平板当前语言获取无障碍标签，避免英文硬编码导致中文系统误报。 */
+    private fun localizedLabel(id: Int): String =
+        InstrumentationRegistry.getInstrumentation().targetContext.getString(id)
 
     /** 统一关闭动态色，保证测试只验证组件语义，不受模拟器壁纸主题影响。 */
     private fun androidx.compose.ui.test.junit4.ComposeContentTestRule.setMaterialContent(

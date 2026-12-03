@@ -213,4 +213,17 @@
     <string name="chat_error_timeline_body">当前回复无法继续，你可以发送一条新消息。</string>
     <string name="chat_error_generic_title">操作未能完成</string>
     <string name="chat_error_generic_body">请重试；如果问题持续存在，请检查连接。</string>
+    <string name="chat_queue_add">加入队列</string>
+    <string name="chat_queue_count">队列（%1$d）</string>
+    <string name="chat_queue_title">消息队列</string>
+    <string name="chat_queue_attachment">附件或引用</string>
+    <string name="chat_queue_unknown">发送结果未知。再次发送前请核对会话。</string>
+    <string name="chat_queue_sending">发送中…</string>
+    <string name="chat_queue_send">立即发送</string>
+    <string name="chat_queue_edit">编辑正文</string>
+    <string name="chat_queue_move_up">上移</string>
+    <string name="chat_queue_remove">从队列移除</string>
+    <string name="chat_queue_remove_explanation">这只会移除本地队列记录，不会撤回 Gateway 已收到的消息。</string>
+    <string name="chat_queue_error">无法更新消息队列。</string>
+    <string name="chat_queue_guide">引导当前回复</string>
 </resources>
