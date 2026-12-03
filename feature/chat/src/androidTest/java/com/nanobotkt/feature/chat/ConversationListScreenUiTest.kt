@@ -57,9 +57,7 @@ class ConversationListScreenUiTest {
         // Drawer 自己必须提供新建入口，不能只验证回调存在；这个断言锁定按钮的可见性和可点击语义。
         composeRule.onNodeWithText(context.getString(R.string.conversation_list_title))
             .assertIsDisplayed()
-        composeRule.onNodeWithContentDescription(
-            context.getString(R.string.conversation_new_topic),
-        )
+        composeRule.onNodeWithText(context.getString(R.string.conversation_new_topic))
             .assertIsDisplayed()
             .assertHasClickAction()
             .performClick()

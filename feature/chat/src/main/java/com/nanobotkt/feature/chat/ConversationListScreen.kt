@@ -32,6 +32,8 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -58,6 +60,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -251,13 +254,20 @@ fun ConversationListDrawerContent(
         TopAppBar(
             title = { Text(stringResource(R.string.conversation_list_title)) },
             actions = {
-                IconButton(onClick = onNewTopic) {
-                    Icon(
-                        Icons.Rounded.Add,
-                        contentDescription = stringResource(R.string.conversation_new_topic),
+                // 新建是会话导航区的主要操作，文字标签和填充色同时提供明确入口。
+                Button(
+                    onClick = onNewTopic,
+                    modifier = Modifier.padding(end = 12.dp),
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Text(
+                        text = stringResource(R.string.conversation_new_topic),
+                        modifier = Modifier.padding(start = 4.dp),
                     )
                 }
             },
+            // 标题和列表使用同一容器色，横屏侧栏与竖屏抽屉保持一致。
+            colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
             // ModalDrawerSheet 已经负责系统栏 inset；清除 TopAppBar 的重复 inset，避免标题栏
             // 在不同设备上出现额外的顶部空白，同时保留 Material 3 的标准排版和触控目标。
             windowInsets = WindowInsets(0, 0, 0, 0),
@@ -275,6 +285,8 @@ fun ConversationListDrawerContent(
             onDelete = onDelete,
             showHeader = false,
             queryState = queryState,
+            // 导航容器从标题贯穿到列表底部，独立会话页仍沿用自己的页面背景。
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f),
@@ -300,6 +312,7 @@ private fun ConversationListContent(
     archivedCount: Int = 0,
     onShowArchived: () -> Unit = {},
     queryState: TextFieldState = rememberTextFieldState(),
+    containerColor: Color = MaterialTheme.colorScheme.background,
 ) {
     val query = queryState.text.toString()
     // 输入仅属于当前 UI 实例；关闭 Sheet 后不会写入业务状态，也不会改变会话选择。
@@ -318,7 +331,7 @@ private fun ConversationListContent(
     val recent = filtered.filterNot(ConversationListItem::pinned)
 
     Column(
-        modifier = modifier.background(MaterialTheme.colorScheme.background),
+        modifier = modifier.background(containerColor),
     ) {
         if (showHeader) {
             // 使用标准 TopAppBar 处理系统栏 inset、标题层级和操作按钮触控目标，避免手写

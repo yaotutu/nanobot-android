@@ -67,7 +67,8 @@ import kotlinx.coroutines.launch
 private val DRAWER_OPEN_DRAG_THRESHOLD = 48.dp
 
 // 消息、辅助操作和输入栏共用阅读宽度；窄屏用可用宽度，避免压缩长文本和附件。
-private val CHAT_COLUMN_MAX_WIDTH = 560.dp
+// 消息和输入区共享阅读宽度，限制宽窗中短问答之间的横向视线距离。
+private val CHAT_COLUMN_MAX_WIDTH = 496.dp
 
 /** Chat 页面组合入口与顶部状态区域。复杂消息和输入组件按职责放在同包文件中。 */
 @OptIn(ExperimentalMaterial3Api::class)

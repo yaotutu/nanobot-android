@@ -137,9 +137,11 @@ private fun GatewaySummaryCard(
     val statusPresentation = when {
         connectionStatus.equals("Connected", ignoreCase = true) ->
             stringResource(R.string.settings_connection_connected) to NanobotStatusTone.Success
-        connectionStatus.equals("Connecting", ignoreCase = true) ->
+        connectionStatus.equals("Connecting", ignoreCase = true) ||
+            connectionStatus.equals("Reconnecting", ignoreCase = true) ->
             stringResource(R.string.settings_connection_connecting) to NanobotStatusTone.Warning
-        connectionStatus.equals("Disconnected", ignoreCase = true) ->
+        connectionStatus.equals("Disconnected", ignoreCase = true) ||
+            connectionStatus.equals("Connection error", ignoreCase = true) ->
             stringResource(R.string.settings_connection_disconnected) to NanobotStatusTone.Error
         else ->
             stringResource(R.string.settings_connection_unknown) to NanobotStatusTone.Neutral
@@ -173,8 +175,13 @@ private fun GatewaySummaryCard(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
         ) {
-            TextButton(onClick = onReconnect) {
-                Text(stringResource(R.string.settings_reconnect))
+            // 已连接时仍可在管理页主动重连；首页只在连接异常时提供直接恢复入口。
+            if (statusPresentation.second == NanobotStatusTone.Error ||
+                statusPresentation.second == NanobotStatusTone.Neutral
+            ) {
+                TextButton(onClick = onReconnect) {
+                    Text(stringResource(R.string.settings_reconnect))
+                }
             }
             FilledTonalButton(onClick = onManage) {
                 Text(stringResource(R.string.settings_manage))

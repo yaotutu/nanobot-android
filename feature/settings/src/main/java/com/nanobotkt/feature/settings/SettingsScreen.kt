@@ -5,6 +5,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -133,14 +134,21 @@ fun SettingsScreen(
         modifier = Modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.surface,
         topBar = {
-            SettingsHeader(title = localizedSettingsSectionTitle(section), onBack = onBack)
+            // 标题栏和内容使用同一个居中列宽，返回入口在宽窗仍紧邻页面内容。
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                SettingsHeader(
+                    title = localizedSettingsSectionTitle(section),
+                    onBack = onBack,
+                    modifier = Modifier.widthIn(max = SETTINGS_COLUMN_MAX_WIDTH),
+                )
+            }
         },
     ) { scaffoldPadding ->
         // 窄窗沿用原有页边距；宽窗先限制阅读列，再填满可用宽度，避免行尾操作被推到屏幕边缘。
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             LazyColumn(
                 state = listState,
-                modifier = Modifier.widthIn(max = 560.dp).fillMaxSize(),
+                modifier = Modifier.widthIn(max = SETTINGS_COLUMN_MAX_WIDTH).fillMaxSize(),
                 // Scaffold 统一处理状态栏和 TopAppBar inset；列表只负责内容边距，避免每个页面
                 // 自己复制 system bar 规则并产生双重 padding。
                 contentPadding =
@@ -218,11 +226,14 @@ fun SettingsScreen(
     }
 }
 
+private val SETTINGS_COLUMN_MAX_WIDTH = 560.dp
+
 /** 使用 Material 3 TopAppBar 统一承载标题、返回语义和系统栏 inset。 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun SettingsHeader(title: String, onBack: () -> Unit) {
+internal fun SettingsHeader(title: String, onBack: () -> Unit, modifier: Modifier = Modifier) {
     TopAppBar(
+        modifier = modifier,
         title = { Text(text = title) },
         navigationIcon = {
             IconButton(onClick = onBack) {

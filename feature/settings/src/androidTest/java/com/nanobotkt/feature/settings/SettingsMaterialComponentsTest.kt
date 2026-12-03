@@ -42,14 +42,15 @@ class SettingsMaterialComponentsTest {
     fun settingsHomeKeepsMobileActionsAndDoesNotExposeServerAdministration() {
         val resources = InstrumentationRegistry.getInstrumentation().targetContext.resources
         val actions = mutableListOf<String>()
+        var connectionStatus by mutableStateOf("Connected")
         // 首页测试只记录回调，不触发重连、更新下载或退出等真实操作。
         composeRule.setMaterialContent {
             // 模拟正式页面列表的竖向排布，防止测试宿主将多个分组叠在同一点击区域。
             Column {
                 SettingsHomePage(
-                    connectionStatus = "Connected",
+                    connectionStatus = connectionStatus,
                     gatewayEndpoint = "",
-                    onReconnect = {},
+                    onReconnect = { actions.add("reconnect") },
                     onManageGateway = { actions.add("gateway") },
                     onOpenAppearance = { actions.add("appearance") },
                     appUpdateState = AppUpdateUiState(AppUpdateBuildInfo("1.0.0", 1, AppReleaseChannel.DEV)),
@@ -63,6 +64,15 @@ class SettingsMaterialComponentsTest {
         composeRule.runOnIdle { assertEquals(listOf("gateway", "appearance", "update", "logout"), actions) }
         listOf(R.string.settings_apps, R.string.settings_models_providers, R.string.settings_channels, R.string.settings_workspaces)
             .forEach { composeRule.onNodeWithText(resources.getString(it)).assertDoesNotExist() }
+
+        // 正常和自动重连中无需额外操作；只有连接失败后才在首页露出恢复入口。
+        val reconnect = composeRule.onNodeWithText(resources.getString(R.string.settings_reconnect))
+        reconnect.assertDoesNotExist()
+        composeRule.runOnIdle { connectionStatus = "Reconnecting" }
+        reconnect.assertDoesNotExist()
+        composeRule.runOnIdle { connectionStatus = "Connection error" }
+        reconnect.assertIsDisplayed().performClick()
+        composeRule.runOnIdle { assertEquals("reconnect", actions.last()) }
     }
 
     @Test

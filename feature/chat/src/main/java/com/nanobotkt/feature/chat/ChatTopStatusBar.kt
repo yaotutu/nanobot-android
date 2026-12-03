@@ -7,11 +7,14 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -22,12 +25,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -52,22 +56,39 @@ internal fun ChatTopStatusBar(
     CenterAlignedTopAppBar(
         title = {
             Box {
-                Text(
-                    text = title.ifBlank { stringResource(R.string.conversation_list_title) },
-                    modifier = Modifier
-                        .clickable(onClick = onOpenSessionInfo)
-                        .semantics { role = Role.Button },
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                // 整个标题与箭头共享触控区；截断长标题时仍保留箭头和详情操作语义。
+                Row(
+                    modifier = Modifier.heightIn(min = 48.dp)
+                        .clip(MaterialTheme.shapes.medium)
+                        .clickable(
+                            role = Role.Button,
+                            onClickLabel = stringResource(R.string.session_info_title),
+                            onClick = onOpenSessionInfo,
+                        )
+                        .padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = title.ifBlank { stringResource(R.string.conversation_list_title) },
+                        modifier = Modifier.weight(1f, fill = false),
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Icon(
+                        imageVector = Icons.Rounded.ExpandMore,
+                        contentDescription = null,
+                        modifier = Modifier.padding(start = 4.dp).size(20.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 ConnectionStatusBadge(
                     status = transportStatus,
                     modifier = Modifier
                         // offset 只改变绘制位置，不参与标题测量，因此 Badge 不会挤压标题或
                         // 为 TopAppBar 新增操作宽度；轻微向右上偏移，保持“附着于标题”的视觉关系。
-                        .align(androidx.compose.ui.Alignment.TopEnd)
+                        .align(Alignment.TopEnd)
                         .offset(x = 5.dp, y = 1.dp),
                 )
             }

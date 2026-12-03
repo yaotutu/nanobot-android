@@ -405,7 +405,7 @@ private fun ReadyRoot(
             if (canUseDrawer) {
                 ModalDrawerSheet(
                     modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth(0.9f),
-                    drawerContainerColor = MaterialTheme.colorScheme.surface,
+                    drawerContainerColor = MaterialTheme.colorScheme.surfaceContainer,
                     drawerContentColor = MaterialTheme.colorScheme.onSurface,
                     content = { conversationPane() },
                 )
@@ -423,7 +423,8 @@ private fun ReadyRoot(
                                         WindowInsetsSides.Top + WindowInsetsSides.Bottom + WindowInsetsSides.Start,
                                     ),
                                 ),
-                            color = MaterialTheme.colorScheme.surface,
+                            // 用 Material 容器色区分导航和正文，两种会话容器保持同一层级。
+                            color = MaterialTheme.colorScheme.surfaceContainer,
                             content = conversationPane,
                         )
                         VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
