@@ -65,6 +65,38 @@ class ConversationListScreenUiTest {
     }
 
     @Test
+    fun recentRowsKeepTheSameHeightWithDifferentMetadata() {
+        val items = listOf(
+            ConversationListItem("with-workspace", "With workspace", "Recent reply", false, workspaceName = "Research"),
+            ConversationListItem("preview-only", "Preview only", "Another reply", false),
+            ConversationListItem("empty-preview", "Empty preview", "", false),
+        )
+        composeRule.setContent {
+            NanobotTheme(darkTheme = false, dynamicColor = false) {
+                ConversationListDrawerContent(
+                    items = items,
+                    selectedKey = "with-workspace",
+                    onSelect = {},
+                    onNewTopic = {},
+                    onTogglePinned = {},
+                    onRename = { _, _ -> },
+                    onArchive = {},
+                    onDelete = {},
+                )
+            }
+        }
+
+        // 量取整行的点击边界，避免只比较文字高度而漏掉多行模板附加的留白。
+        val heights = items.map { item ->
+            composeRule.onNodeWithText(item.title)
+                .assertIsDisplayed()
+                .assertHasClickAction()
+                .fetchSemanticsNode().boundsInRoot.height
+        }
+        assertEquals(1, heights.distinct().size)
+    }
+
+    @Test
     fun listItemKeepsConversationSelectionAndTrailingMenuActionsSeparate() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val selectedKey = AtomicReference<String?>(null)

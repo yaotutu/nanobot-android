@@ -22,7 +22,6 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
-import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.MoreHoriz
@@ -41,7 +40,6 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
@@ -499,11 +497,7 @@ private fun ConversationRow(
         action()
     }
 
-    /**
-     * 会话是典型的“标题 + 摘要 + leading icon + trailing action”列表语义，直接使用 Material 3
-     * ListItem。选中态使用 secondaryContainer，让状态层、文字对比和动态配色由主题统一管理；
-     * 尾部更多按钮仍单独消费点击，避免打开管理菜单时误触会话切换。
-     */
+    // 列表以标题为扫描起点；选中容器和行间距提供层次，尾部菜单仍拥有独立触控区域。
     ListItem(
         modifier = Modifier
             .fillMaxWidth()
@@ -528,57 +522,48 @@ private fun ConversationRow(
                 overflow = TextOverflow.Ellipsis,
             )
         },
-        supportingContent =
-            if (item.workspaceName == null && item.preview.isBlank()) {
-                null
-            } else {
-                {
-                    // 工作区放在预览旁边，单会话保持两行；长名称不能把消息摘要挤出首屏。
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        if (item.preview.isNotBlank()) {
-                            Text(
-                                text = item.preview,
-                                modifier = Modifier.weight(1f, fill = false),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        item.workspaceName?.let { workspaceName ->
-                            WorkspaceNameLabel(
-                                workspaceName = workspaceName,
-                                modifier = if (item.preview.isBlank()) Modifier else Modifier.widthIn(max = 96.dp),
-                            )
-                        }
-                    }
+        supportingContent = {
+            // 始终保留一行摘要槽。两段文字共用字阶与基线，避免被 ListItem 判作三行；
+            // 空摘要仍按同一字阶保留空间，大字体时由文字测量自然撑开整行。
+            val workspaceName = item.workspaceName.orEmpty()
+            val showWorkspaceBesidePreview = item.preview.isNotBlank() && workspaceName.isNotBlank()
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val metadataStyle = MaterialTheme.typography.bodySmall
+                val metadataColor = MaterialTheme.colorScheme.onSurfaceVariant
+                Text(
+                    text = item.preview.ifBlank { workspaceName },
+                    modifier = Modifier.weight(1f).alignByBaseline(),
+                    style = metadataStyle,
+                    color = metadataColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (showWorkspaceBesidePreview) {
+                    Text(
+                        text = workspaceName,
+                        modifier = Modifier.widthIn(max = 96.dp).alignByBaseline(),
+                        style = metadataStyle,
+                        color = metadataColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
-            },
-        leadingContent = {
-            Icon(
-                imageVector =
-                    if (item.pinned) {
-                        Icons.Rounded.PushPin
-                    } else {
-                        Icons.Rounded.ChatBubbleOutline
-                    },
-                contentDescription = null,
-                tint =
-                    if (item.pinned) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-            )
+            }
         },
         trailingContent = {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
+                // 仅显示有信息量的置顶标记；普通会话不重复占用左侧标题空间。
+                if (item.pinned) {
+                    Icon(
+                        Icons.Rounded.PushPin,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 when {
                     item.pending || item.running -> CircularProgressIndicator(
                         modifier = Modifier.size(18.dp),
@@ -612,37 +597,6 @@ private fun ConversationRow(
             }
         },
     )
-    HorizontalDivider(
-        modifier = Modifier.padding(start = 64.dp, end = 16.dp),
-        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
-    )
-}
-
-/**
- * 会话列表中的工作区只作为轻量元数据展示：图标加短名称即可帮助用户区分会话，
- * 完整路径仍留在会话模型和设置页面中，不参与每一行的常规布局。
- */
-@Composable
-private fun WorkspaceNameLabel(workspaceName: String, modifier: Modifier = Modifier) {
-    Row(
-        modifier = modifier,
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Icon(
-            imageVector = Icons.Rounded.Folder,
-            contentDescription = null,
-            modifier = Modifier.size(14.dp),
-            tint = MaterialTheme.colorScheme.primary,
-        )
-        Text(
-            text = workspaceName,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.primary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
 }
 
 @Composable
