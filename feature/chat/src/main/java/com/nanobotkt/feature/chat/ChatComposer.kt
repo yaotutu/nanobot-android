@@ -85,7 +85,7 @@ internal fun HeroComposer(
     workspaceScope: WorkspaceScope? = null,
     workspaceCatalog: WorkspacesPayload? = null,
     workspaceEditable: Boolean = false,
-    browseWorkspace: (suspend (String) -> WorkspaceDirectories)? = null,
+    browseWorkspace: (suspend (String, String) -> WorkspaceDirectories)? = null,
     resolveWorkspace: (suspend (String) -> WorkspaceDirectory)? = null,
     onWorkspaceSelected: (WorkspaceScope) -> Unit = {},
 ) {
@@ -188,7 +188,7 @@ internal fun ComposerLayout(
     workspaceScope: WorkspaceScope? = null,
     workspaceCatalog: WorkspacesPayload? = null,
     workspaceEditable: Boolean = false,
-    browseWorkspace: (suspend (String) -> WorkspaceDirectories)? = null,
+    browseWorkspace: (suspend (String, String) -> WorkspaceDirectories)? = null,
     resolveWorkspace: (suspend (String) -> WorkspaceDirectory)? = null,
     onWorkspaceSelected: (WorkspaceScope) -> Unit = {},
 ) {
@@ -472,7 +472,7 @@ internal fun Composer(
     workspaceScope: WorkspaceScope? = null,
     workspaceCatalog: WorkspacesPayload? = null,
     workspaceEditable: Boolean = false,
-    browseWorkspace: (suspend (String) -> WorkspaceDirectories)? = null,
+    browseWorkspace: (suspend (String, String) -> WorkspaceDirectories)? = null,
     resolveWorkspace: (suspend (String) -> WorkspaceDirectory)? = null,
     onWorkspaceSelected: (WorkspaceScope) -> Unit = {},
 ) {

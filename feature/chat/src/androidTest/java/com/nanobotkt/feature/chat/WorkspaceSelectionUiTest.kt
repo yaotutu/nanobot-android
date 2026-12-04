@@ -14,6 +14,8 @@ import com.nanobotkt.core.designsystem.NanobotTheme
 import com.nanobotkt.core.model.DefaultAccessMode
 import com.nanobotkt.core.model.WorkspaceAccessMode
 import com.nanobotkt.core.model.WorkspaceControls
+import com.nanobotkt.core.model.WorkspaceDirectories
+import com.nanobotkt.core.model.WorkspaceDirectory
 import com.nanobotkt.core.model.WorkspaceScope
 import com.nanobotkt.core.model.WorkspacesPayload
 import org.junit.Assert.assertEquals
@@ -46,6 +48,36 @@ class WorkspaceSelectionUiTest {
         path.performTextReplacement("/srv/new")
         apply.performClick()
         composeRule.runOnIdle { assertEquals("/srv/new", selected?.projectPath) }
+    }
+
+    @Test
+    fun directoryListOpensImmediatelyAndNavigationDoesNotConfirm() {
+        var selected: WorkspaceScope? = null
+        val child = WorkspaceDirectory("/srv/default/child", "Child directory")
+        val sub = WorkspaceDirectory("/srv/default/child/sub", "Subdirectory")
+        val browsingCatalog = catalog.copy(controls = WorkspaceControls(true, false, canBrowseDirectories = true))
+        composeRule.setContent {
+            NanobotTheme {
+                NewTopicWorkspaceSelector(
+                    defaultScope,
+                    browsingCatalog,
+                    enabled = true,
+                    onSelect = { selected = it },
+                    browseWorkspace = { path, _ ->
+                        // 用本地固定目录模拟两页；点击目录只载入其内容，确认前不得回调。
+                        if (path == child.path) WorkspaceDirectories(child.path, defaultScope.projectPath, listOf(sub))
+                        else WorkspaceDirectories(defaultScope.projectPath, "/srv", listOf(child))
+                    },
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag(NEW_TOPIC_WORKSPACE_SELECTOR_TEST_TAG).performClick()
+        composeRule.onNodeWithText(child.name).assertIsDisplayed().performClick()
+        composeRule.onNodeWithText(sub.name).assertIsDisplayed()
+        composeRule.runOnIdle { assertEquals(null, selected) }
+        composeRule.onNodeWithText(context.getString(R.string.workspace_use_path)).performClick()
+        composeRule.runOnIdle { assertEquals(child.path, selected?.projectPath) }
     }
 
     @Test

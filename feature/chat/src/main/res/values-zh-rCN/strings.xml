@@ -265,4 +265,7 @@
     <string name="workspace_directories_truncated">此处只显示部分目录。可输入路径选择其他目录。</string>
     <string name="workspace_favorites">收藏目录</string>
     <string name="workspace_recent">最近目录</string>
+    <string name="workspace_open_directory">打开路径</string>
+    <string name="workspace_locations">快捷位置</string>
+    <string name="workspace_filter_directories">筛选目录</string>
 </resources>

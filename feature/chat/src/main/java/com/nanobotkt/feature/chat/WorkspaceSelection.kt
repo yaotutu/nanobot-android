@@ -3,16 +3,18 @@ package com.nanobotkt.feature.chat
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
@@ -35,6 +37,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.nanobotkt.core.model.WorkspaceAccessMode
 import com.nanobotkt.core.model.WorkspaceDirectories
@@ -49,6 +52,7 @@ import com.nanobotkt.core.model.withAccessMode
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 
 /** 基于 Gateway 的能力组装新会话候选，目录是否存在以及最终授权由创建请求确认。 */
 internal fun newTopicWorkspaceScope(
@@ -78,7 +82,7 @@ internal fun NewTopicWorkspaceSelector(
     enabled: Boolean,
     onSelect: (WorkspaceScope) -> Unit,
     modifier: Modifier = Modifier,
-    browseWorkspace: (suspend (String) -> WorkspaceDirectories)? = null,
+    browseWorkspace: (suspend (String, String) -> WorkspaceDirectories)? = null,
     resolveWorkspace: (suspend (String) -> WorkspaceDirectory)? = null,
 ) {
     val selectable = enabled && catalog?.controls?.canChangeProject == true
@@ -127,33 +131,42 @@ private fun NewTopicWorkspaceDialog(
     currentScope: WorkspaceScope,
     catalog: WorkspacesPayload,
     enabled: Boolean,
-    browseWorkspace: (suspend (String) -> WorkspaceDirectories)?,
+    browseWorkspace: (suspend (String, String) -> WorkspaceDirectories)?,
     resolveWorkspace: (suspend (String) -> WorkspaceDirectory)?,
     onSelect: (WorkspaceScope) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val defaultScope = catalog.defaultScope
-    val showingDefault = sameWorkspacePath(currentScope.projectPath, defaultScope.projectPath)
-    // 输入只在本次弹窗内编辑；返回或取消不会改动会话草稿的工作区。
-    var path by rememberSaveable(currentScope.projectPath) {
-        mutableStateOf(if (showingDefault) "" else currentScope.projectPath)
-    }
-    val customScope = remember(path, currentScope, catalog) { newTopicWorkspaceScope(path, currentScope, catalog) }
+    val canBrowse = catalog.controls.canBrowseDirectories && browseWorkspace != null
+    // 路径栏和目录列表在同一个选择器里。浏览和编辑只改弹窗状态，明确确认才更新草稿。
+    var path by rememberSaveable(currentScope.projectPath) { mutableStateOf(currentScope.projectPath) }
+    var browsePath by rememberSaveable(currentScope.projectPath) { mutableStateOf(currentScope.projectPath) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var showLocations by rememberSaveable { mutableStateOf(false) }
+    var reload by remember { mutableStateOf(0) }
     val coroutineScope = rememberCoroutineScope()
     var resolving by remember { mutableStateOf(false) }
     var resolveFailed by remember { mutableStateOf(false) }
-    var browsePath by rememberSaveable { mutableStateOf<String?>(null) }
-    var directories by remember { mutableStateOf<WorkspaceDirectories?>(null) }
-    var browseFailed by remember { mutableStateOf(false) }
-    val browsing = browsePath != null && catalog.controls.canBrowseDirectories && browseWorkspace != null
-    LaunchedEffect(browsePath, browsing) {
-        val target = browsePath ?: return@LaunchedEffect
-        if (!browsing) return@LaunchedEffect
-        // 换目录时取消上一页请求，防止慢响应把已经导航到的新目录覆盖回去。
-        directories = null
-        browseFailed = false
+    var directories by remember(reload, browsePath, query) { mutableStateOf<WorkspaceDirectories?>(null) }
+    var browseFailed by remember(reload, browsePath, query) { mutableStateOf(false) }
+    val available = enabled && !resolving
+    val validPath = isAbsoluteWorkspacePath(path)
+
+    fun navigate(target: String) {
+        path = target
+        browsePath = target
+        query = ""
+        resolveFailed = false
+        showLocations = false
+        reload += 1
+    }
+
+    LaunchedEffect(browseWorkspace, canBrowse, browsePath, query, reload) {
+        if (!canBrowse) return@LaunchedEffect
+        // 路径切换和筛选会取消旧请求，由 Gateway 按查询返回匹配目录，包含截断列表之外的项目。
         try {
-            directories = browseWorkspace(target)
+            if (query.isNotBlank()) delay(180)
+            directories = browseWorkspace(browsePath, query.trim())
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {
@@ -162,14 +175,14 @@ private fun NewTopicWorkspaceDialog(
     }
 
     fun apply(candidate: WorkspaceScope) {
-        if (!enabled || resolving) return
+        if (!available) return
         if (!catalog.controls.canResolveProject || resolveWorkspace == null ||
             sameWorkspacePath(candidate.projectPath, defaultScope.projectPath)
         ) {
             onSelect(candidate)
             return
         }
-        // 服务端解析成功才替换草稿选择。失败时停在当前弹窗，保留路径供修改。
+        // 解析可能更新服务端最近目录，只由明确的确认触发；关掉选择器后取消本地等待。
         resolving = true
         resolveFailed = false
         coroutineScope.launch {
@@ -186,112 +199,140 @@ private fun NewTopicWorkspaceDialog(
         }
     }
 
-    val available = enabled && !resolving
+    val page = directories
+    val selectionPath = if (path == browsePath) page?.path ?: path else path
+    val candidate = newTopicWorkspaceScope(selectionPath, currentScope, catalog)
+    val favorites = catalog.favoriteProjects.distinctBy(WorkspaceDirectory::path)
+    val recent = catalog.recentProjects.filter { directory -> favorites.none { it.path == directory.path } }
+        .distinctBy(WorkspaceDirectory::path)
+
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(if (browsing) R.string.workspace_browse else R.string.change_workspace)) },
+        title = { Text(stringResource(R.string.change_workspace)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (resolving) LinearProgressIndicator(Modifier.fillMaxWidth())
-                if (resolveFailed) {
-                    Text(stringResource(R.string.workspace_resolve_failed), color = MaterialTheme.colorScheme.error)
+            LazyColumn(Modifier.heightIn(max = 440.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                item {
+                    OutlinedTextField(
+                        value = path,
+                        onValueChange = {
+                            path = it
+                            resolveFailed = false
+                        },
+                        enabled = available,
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text(stringResource(R.string.workspace_manual_path)) },
+                        isError = path.isNotBlank() && !validPath,
+                        supportingText = {
+                            val hint = if (path.isNotBlank() && !validPath) R.string.workspace_absolute_path_required
+                                else R.string.workspace_server_path_hint
+                            Text(stringResource(hint))
+                        },
+                        keyboardOptions = KeyboardOptions(imeAction = if (canBrowse) ImeAction.Go else ImeAction.Done),
+                        keyboardActions = KeyboardActions(onGo = {
+                            if (canBrowse && available && validPath) navigate(path.trim())
+                        }),
+                    )
                 }
-                if (browsing) {
-                    val page = directories
-                    when {
-                        browseFailed -> Text(stringResource(R.string.workspace_browse_failed))
-                        page == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
-                        else -> {
-                            Text(page.path, style = MaterialTheme.typography.bodySmall)
-                            page.parent?.let { parent ->
-                                TextButton(enabled = available, onClick = { browsePath = parent }) {
-                                    Text(stringResource(R.string.workspace_parent_directory))
+                item {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (canBrowse) {
+                            TextButton(enabled = available && page?.parent != null, onClick = {
+                                page?.parent?.let(::navigate)
+                            }) { Text(stringResource(R.string.workspace_parent_directory)) }
+                            TextButton(enabled = available && validPath, onClick = { navigate(path.trim()) }) {
+                                Text(stringResource(R.string.workspace_open_directory))
+                            }
+                            if (favorites.isNotEmpty() || recent.isNotEmpty()) {
+                                TextButton(enabled = available, onClick = { showLocations = !showLocations }) {
+                                    Text(stringResource(if (showLocations) R.string.workspace_browse else R.string.workspace_locations))
                                 }
                             }
-                            if (page.entries.isEmpty()) Text(stringResource(R.string.workspace_no_directories))
-                            LazyColumn(Modifier.heightIn(max = 240.dp)) {
-                                items(page.entries, key = WorkspaceDirectory::path) { directory ->
-                                    ListItem(
-                                        headlineContent = { Text(directory.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-                                        modifier = Modifier.clickable(enabled = available, role = Role.Button) {
-                                            browsePath = directory.path
-                                        },
-                                    )
-                                }
+                            TextButton(enabled = available, onClick = { navigate(defaultScope.projectPath) }) {
+                                Text(stringResource(R.string.workspace_default_project))
                             }
-                            if (page.truncated) Text(stringResource(R.string.workspace_directories_truncated))
+                        } else {
+                            TextButton(enabled = available, onClick = { onSelect(defaultScope) }) {
+                                Text(stringResource(R.string.workspace_use_default))
+                            }
                         }
                     }
-                } else {
-                    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        // 默认目录使用 Gateway 返回的完整范围，不改写全局设置。
-                        ListItem(
-                            modifier = Modifier.clickable(enabled = available, role = Role.Button) { onSelect(defaultScope) },
-                            headlineContent = { Text(stringResource(R.string.workspace_use_default)) },
-                            supportingContent = { Text(defaultScope.projectPath, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-                        )
-                        if (catalog.controls.canBrowseDirectories && browseWorkspace != null) {
-                            TextButton(enabled = available, onClick = { browsePath = currentScope.projectPath }) {
-                                Text(stringResource(R.string.workspace_browse))
-                            }
-                        }
+                }
+
+                if (resolveFailed) item {
+                    Text(stringResource(R.string.workspace_resolve_failed), color = MaterialTheme.colorScheme.error)
+                }
+                if (resolving) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+
+                if (canBrowse && !showLocations) {
+                    item {
                         OutlinedTextField(
-                            value = path,
-                            onValueChange = {
-                                path = it
-                                resolveFailed = false
-                            },
+                            value = query,
+                            onValueChange = { query = it },
                             enabled = available,
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = true,
-                            label = { Text(stringResource(R.string.workspace_manual_path)) },
-                            placeholder = { Text(stringResource(R.string.workspace_path_example)) },
-                            isError = path.isNotBlank() && customScope == null,
-                            supportingText = {
-                                val hint = if (path.isNotBlank() && customScope == null) R.string.workspace_absolute_path_required
-                                    else R.string.workspace_server_path_hint
-                                Text(stringResource(hint))
-                            },
+                            label = { Text(stringResource(R.string.workspace_filter_directories)) },
                         )
-
-                        val favorites = catalog.favoriteProjects.distinctBy(WorkspaceDirectory::path)
-                        val recent = catalog.recentProjects.filter { directory -> favorites.none { it.path == directory.path } }
-                            .distinctBy(WorkspaceDirectory::path)
-                        // 收藏与最近目录均来自 Gateway；同一路径已经在收藏展示时不重复列出。
-                        listOf(R.string.workspace_favorites to favorites, R.string.workspace_recent to recent)
-                            .forEach { (heading, projects) ->
-                                if (projects.isNotEmpty()) {
-                                    Text(stringResource(heading), style = MaterialTheme.typography.titleSmall)
-                                    projects.forEach { project ->
-                                        ListItem(
-                                            headlineContent = { Text(project.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                            supportingContent = {
-                                                Text(project.path, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                            },
-                                            modifier = Modifier.clickable(enabled = available, role = Role.Button) {
-                                                path = project.path
-                                                newTopicWorkspaceScope(project.path, currentScope, catalog)?.let(::apply)
-                                            },
-                                        )
-                                    }
+                    }
+                    when {
+                        browseFailed -> item {
+                            Text(stringResource(R.string.workspace_browse_failed))
+                            TextButton(enabled = available, onClick = { reload += 1 }) {
+                                Text(stringResource(R.string.workspace_open_directory))
+                            }
+                        }
+                        page == null -> item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+                        else -> {
+                            if (page.entries.isEmpty()) item { Text(stringResource(R.string.workspace_no_directories)) }
+                            items(page.entries, key = WorkspaceDirectory::path) { directory ->
+                                WorkspaceDirectoryRow(directory, available) { navigate(directory.path) }
+                            }
+                            if (page.truncated) item { Text(stringResource(R.string.workspace_directories_truncated)) }
+                        }
+                    }
+                } else {
+                    // 快捷位置与子目录使用同一种导航规则。点击后只预览，不提前确认工作区。
+                    listOf(R.string.workspace_favorites to favorites, R.string.workspace_recent to recent)
+                        .forEach { (heading, projects) ->
+                            if (projects.isNotEmpty()) {
+                                item { Text(stringResource(heading), style = MaterialTheme.typography.titleSmall) }
+                                items(projects, key = WorkspaceDirectory::path) { project ->
+                                    WorkspaceDirectoryRow(project, available, showPath = true) { navigate(project.path) }
                                 }
                             }
-                    }
+                        }
                 }
             }
         },
         confirmButton = {
-            val candidate = if (browsing) directories?.path?.let { newTopicWorkspaceScope(it, currentScope, catalog) }
-                else customScope
-            Button(enabled = available && candidate != null, onClick = { candidate?.let(::apply) }) {
+            val waitingForDirectory = canBrowse && path == browsePath && page == null && !browseFailed
+            Button(enabled = available && candidate != null && !waitingForDirectory, onClick = {
+                candidate?.let(::apply)
+            }) {
                 Text(stringResource(R.string.workspace_use_path))
             }
         },
-        dismissButton = {
-            TextButton(onClick = { if (browsing) browsePath = null else onDismiss() }) {
-                Text(stringResource(R.string.cancel))
-            }
-        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+    )
+}
+
+/** 目录行表示导航，图标提示还有下一级；确认动作始终在选择器底部。 */
+@Composable
+private fun WorkspaceDirectoryRow(
+    directory: WorkspaceDirectory,
+    enabled: Boolean,
+    showPath: Boolean = false,
+    onOpen: () -> Unit,
+) {
+    ListItem(
+        modifier = Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onOpen),
+        headlineContent = { Text(directory.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        supportingContent = if (showPath) {
+            { Text(directory.path, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        } else null,
+        leadingContent = { Icon(Icons.Rounded.Folder, contentDescription = null) },
+        trailingContent = { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null) },
     )
 }
 

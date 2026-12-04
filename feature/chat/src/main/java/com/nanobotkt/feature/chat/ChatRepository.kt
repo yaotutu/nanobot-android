@@ -77,7 +77,7 @@ interface ChatRepository {
     fun openSession(sessionKey: String, chatId: String, workspaceScope: WorkspaceScope? = null, modelPreset: String? = null)
     suspend fun newChat(workspaceScope: WorkspaceScope? = null): String
     // 默认实现供不涉及工作区浏览的 Repository 测试替身使用。
-    suspend fun browseWorkspaceDirectories(path: String): WorkspaceDirectories = error("workspace_browser_unavailable")
+    suspend fun browseWorkspaceDirectories(path: String, query: String): WorkspaceDirectories = error("workspace_browser_unavailable")
     suspend fun resolveWorkspaceDirectory(path: String): WorkspaceDirectory = error("workspace_resolver_unavailable")
     fun setWorkspaceScope(workspaceScope: WorkspaceScope)
     suspend fun changeModelPreset(name: String)
@@ -509,9 +509,9 @@ class DefaultChatRepository @Inject constructor(
         return key
     }
 
-    override suspend fun browseWorkspaceDirectories(path: String): WorkspaceDirectories =
+    override suspend fun browseWorkspaceDirectories(path: String, query: String): WorkspaceDirectories =
         // 目录由 Gateway 枚举，客户端不解释服务器文件系统。
-        api.get("/api/workspaces/directories", query = mapOf("path" to path))
+        api.get("/api/workspaces/directories", query = mapOf("path" to path, "q" to query.takeIf(String::isNotBlank)))
 
     override suspend fun resolveWorkspaceDirectory(path: String): WorkspaceDirectory {
         // 解析操作可能记入服务端最近工作区，沿用有请求 ID 且断线不重放的 WebUI 命令。

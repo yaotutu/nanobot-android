@@ -143,7 +143,7 @@ constructor(
     }
 
     /** 浏览和解析沿用 Gateway 请求；在选择器取消时由调用协程取消。 */
-    internal suspend fun browseWorkspaceDirectories(path: String) = repository.browseWorkspaceDirectories(path)
+    internal suspend fun browseWorkspaceDirectories(path: String, query: String) = repository.browseWorkspaceDirectories(path, query)
 
     internal suspend fun resolveWorkspaceDirectory(path: String) = repository.resolveWorkspaceDirectory(path)
 

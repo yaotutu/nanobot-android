@@ -282,4 +282,7 @@
     <string name="workspace_directories_truncated">Only some directories are shown. Enter a path to find another directory.</string>
     <string name="workspace_favorites">Favorites</string>
     <string name="workspace_recent">Recent directories</string>
+    <string name="workspace_open_directory">Open path</string>
+    <string name="workspace_locations">Locations</string>
+    <string name="workspace_filter_directories">Filter directories</string>
 </resources>
