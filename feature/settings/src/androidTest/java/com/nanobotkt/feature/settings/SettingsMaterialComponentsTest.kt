@@ -59,7 +59,8 @@ class SettingsMaterialComponentsTest {
                 )
             }
         }
-        listOf(R.string.settings_manage, R.string.settings_appearance, R.string.settings_check_app_update, R.string.settings_log_out)
+        // 整行承载管理动作，地址和状态由同一行展示，重连接口仍独立。
+        listOf(R.string.settings_gateway_connection, R.string.settings_appearance, R.string.settings_check_app_update, R.string.settings_log_out)
             .forEach { composeRule.onNodeWithText(resources.getString(it)).performClick() }
         composeRule.runOnIdle { assertEquals(listOf("gateway", "appearance", "update", "logout"), actions) }
         listOf(R.string.settings_apps, R.string.settings_models_providers, R.string.settings_channels, R.string.settings_workspaces)
