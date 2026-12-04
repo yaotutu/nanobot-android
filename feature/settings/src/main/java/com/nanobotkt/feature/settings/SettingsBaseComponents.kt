@@ -85,6 +85,7 @@ internal fun SettingsRow(
 ) {
     NanobotNavigationRow(
         headline = title,
+        headlineMaxLines = 2,
         // 已选中的导航项需要同时有视觉和读屏反馈。
         modifier = if (selected) Modifier.semantics { this.selected = true } else Modifier,
         supportingText = subtitle,

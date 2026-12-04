@@ -1,5 +1,6 @@
 package com.nanobotkt.feature.settings
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
@@ -21,15 +22,16 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.Surface
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -82,7 +84,7 @@ internal fun SettingsUiState.restartPendingFor(vararg sections: String): Boolean
  */
 @Composable
 fun SettingsScreen(
-    onBack: () -> Unit,
+    onBack: (skipSettingsOverview: Boolean) -> Unit,
     onLogout: () -> Unit = {},
     onReconnect: () -> Unit = {},
     onReconfigureGateway: (serverUrl: String, bootstrapSecret: String) -> Unit = { _, _ -> },
@@ -107,7 +109,11 @@ fun SettingsScreen(
     // 按可用宽度选择布局，保证左边能扫描入口，右边仍能排下完整表单。
     // 宽窗进入设置即展示连接详情，窄窗仍以原有首页为默认入口。
     val width = LocalConfiguration.current.screenWidthDp.dp
-    val twoPane = width >= 600.dp
+    val fontScale = LocalDensity.current.fontScale
+    val twoPane = showsSettingsPanes(width.value, fontScale)
+    // 系统返回和标题栏遵循同一布局语义；窗口变窄时，仍可按原导航状态返回分类列表。
+    val navigateBack = { onBack(twoPane) }
+    BackHandler(onBack = navigateBack)
     val detailSection = if (twoPane && section == SETTINGS_SECTION_OVERVIEW) SETTINGS_SECTION_SYSTEM else section
 
     val installPermissionLauncher = rememberLauncherForActivityResult(
@@ -167,7 +173,7 @@ fun SettingsScreen(
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
                 SettingsHeader(
                     title = localizedSettingsSectionTitle(if (twoPane) SETTINGS_SECTION_OVERVIEW else section),
-                    onBack = onBack,
+                    onBack = navigateBack,
                     modifier = Modifier.widthIn(max = if (twoPane) 1040.dp else SETTINGS_COLUMN_MAX_WIDTH),
                 )
             }
@@ -177,16 +183,17 @@ fun SettingsScreen(
         Box(Modifier.fillMaxSize().padding(scaffoldPadding), contentAlignment = Alignment.TopCenter) {
             Row(Modifier.widthIn(max = 1040.dp).fillMaxSize()) {
                 if (twoPane) {
-                    Surface(
-                        modifier = Modifier.width((width / 3).coerceIn(200.dp, 296.dp)).fillMaxHeight(),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    // 沿用 Scaffold 的底色，栏间仅用分隔线和局部选中态表达层级。
+                    LazyColumn(
+                        state = navigationState,
+                        modifier = Modifier.width(
+                            (width / 3).coerceAtMost(296.dp)
+                                .coerceAtLeast(settingsNavigationMinWidth(fontScale).dp)
+                                .coerceAtMost(width - SETTINGS_DETAIL_MIN_WIDTH.dp),
+                        ).fillMaxHeight(),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 16.dp),
                     ) {
-                        LazyColumn(
-                            state = navigationState,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 16.dp),
-                        ) {
-                            item { home() }
-                        }
+                        item { home() }
                     }
                     VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 }
@@ -268,6 +275,13 @@ fun SettingsScreen(
     }
 }
 
+/** 表单至少保留 440dp，放大字体时为分类标题额外留宽，再决定是否分栏。 */
+internal fun showsSettingsPanes(widthDp: Float, fontScale: Float): Boolean =
+    widthDp >= SETTINGS_DETAIL_MIN_WIDTH + settingsNavigationMinWidth(fontScale)
+
+private const val SETTINGS_DETAIL_MIN_WIDTH = 440f
+private fun settingsNavigationMinWidth(fontScale: Float): Float = 200f * fontScale.coerceAtLeast(1f)
+
 private val SETTINGS_COLUMN_MAX_WIDTH = 560.dp
 
 /** 使用 Material 3 TopAppBar 统一承载标题、返回语义和系统栏 inset。 */
@@ -277,6 +291,11 @@ internal fun SettingsHeader(title: String, onBack: () -> Unit, modifier: Modifie
     TopAppBar(
         modifier = modifier,
         title = { Text(text = title) },
+        // 与页面明确共用同一个色面，避免顶部滚动或颜色角色变更时出现断层。
+        colors = TopAppBarDefaults.topAppBarColors(
+            containerColor = MaterialTheme.colorScheme.surface,
+            scrolledContainerColor = MaterialTheme.colorScheme.surface,
+        ),
         navigationIcon = {
             IconButton(onClick = onBack) {
                 Icon(

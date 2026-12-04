@@ -1,6 +1,5 @@
 package com.nanobotkt.feature.settings
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -39,21 +38,19 @@ import com.nanobotkt.core.persistence.UserPreferences
 @Composable
 internal fun AppearancePage(preferences: UserPreferences, viewModel: SettingsViewModel) {
     SettingsGroup(stringResource(R.string.settings_group_interface)) {
-        val darkSelected = when (preferences.theme) {
-            ThemePreference.DARK -> true
-            ThemePreference.LIGHT -> false
-            ThemePreference.SYSTEM -> isSystemInDarkTheme()
-        }
+        // 直接显示保存的偏好。即使系统当前为深色，「跟随系统」也仍是独立的选项。
+        val themeChoices = listOf(ThemePreference.SYSTEM, ThemePreference.LIGHT, ThemePreference.DARK)
         AppearanceChoice(
             icon = Icons.Outlined.Palette,
             title = stringResource(R.string.settings_theme),
             description = stringResource(R.string.settings_theme_summary),
             choices = listOf(
+                stringResource(R.string.settings_language_system_default),
                 stringResource(R.string.settings_theme_light),
                 stringResource(R.string.settings_theme_dark),
             ),
-            selectedIndex = if (darkSelected) 1 else 0,
-            onSelect = { viewModel.setTheme(if (it == 0) ThemePreference.LIGHT else ThemePreference.DARK) },
+            selectedIndex = themeChoices.indexOf(preferences.theme),
+            onSelect = { viewModel.setTheme(themeChoices[it]) },
         )
         CardDivider()
         LanguagePreference(preferences.languageTag, viewModel::setLanguage)

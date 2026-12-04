@@ -73,7 +73,7 @@
     <!-- 外观页。 -->
     <string name="settings_group_interface">界面</string>
     <string name="settings_theme">主题</string>
-    <string name="settings_theme_summary">在浅色与深色外观之间切换。</string>
+    <string name="settings_theme_summary">跟随系统外观，或手动选择浅色和深色。</string>
     <string name="settings_theme_light">浅色</string>
     <string name="settings_theme_dark">深色</string>
     <string name="settings_language">语言</string>

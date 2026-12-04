@@ -305,12 +305,6 @@ private fun ReadyRoot(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    // Root 只在离开聊天页时接管系统返回。具体返回目标由 SavedStateHandle 中持久化的
-    // returnDestination 决定，保证 Settings 子页和进程恢复后的返回层级保持一致。
-    BackHandler(enabled = destination != AppDestination.CHAT) {
-        appViewModel.navigateBack()
-    }
-
     LaunchedEffect(authState.connection, gatewayErrorMessage, retryLabel) {
         // 离线只影响云端同步能力，不替换 Root 或清空缓存。使用独立 SnackbarHost 提供明确
         // 的重试入口，避免与 Sidebar 业务错误互相阻塞；连接恢复后立即撤下离线提示。

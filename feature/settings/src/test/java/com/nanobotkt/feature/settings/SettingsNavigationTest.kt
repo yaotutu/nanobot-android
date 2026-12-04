@@ -8,6 +8,15 @@ import org.junit.Test
 /** 锁定统一设置中心的信息架构，避免后续详情页再次被塞回旧下拉导航。 */
 class SettingsNavigationTest {
     @Test
+    fun twoPanesRequireEnoughRoomForNavigationTextAndDetail() {
+        // 放大字体后，临界宽度退回单栏；足够宽的平板仍保持并列布局。
+        assertFalse(showsSettingsPanes(639f, 1f))
+        assertTrue(showsSettingsPanes(640f, 1f))
+        assertFalse(showsSettingsPanes(640f, 1.3f))
+        assertTrue(showsSettingsPanes(700f, 1.3f))
+    }
+
+    @Test
     fun overviewAndOwnedSectionsAreAcceptedBySettingsScreen() {
         assertTrue(SETTINGS_SECTION_OVERVIEW in settingsSections)
         assertTrue(SETTINGS_SECTION_MODELS in settingsSections)

@@ -132,6 +132,21 @@ class RootUiStateTest {
     }
 
     @Test
+    fun backFromWideSettingsReturnsToChatWithoutChangingSelection() {
+        // 双栏中分类列表始终可见，返回不应显示另一页设置或清空正在编辑的会话。
+        val state = RootUiState(
+            destination = AppDestination.SETTINGS,
+            returnDestination = AppDestination.SETTINGS,
+            settingsSection = SETTINGS_SECTION_MODELS,
+            selectedKey = "session-a",
+        )
+        assertEquals(
+            state.copy(destination = AppDestination.CHAT, returnDestination = AppDestination.CHAT),
+            state.navigateBackState(skipSettingsOverview = true),
+        )
+    }
+
+    @Test
     fun backOnChatDoesNotMutateSessionOrDraftState() {
         val chat = RootUiState(
             selectedKey = "websocket:active",

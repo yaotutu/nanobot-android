@@ -74,7 +74,8 @@ Chat Composer、User Message、Assistant Message、Agent Activity、Conversation
 
 ### Settings
 
-- 宽窗使用设置分类与详情双栏，分别滚动。窄窗保留首页进入详情的单栏路径。
+- 宽窗使用设置分类与详情双栏，分别滚动，返回时退出设置。窄窗保留首页进入详情的单栏路径。
+- 设置顶部和两栏共用页面底色，分隔线、排版与局部选中态体现层级。用浅色、深色和窄窗大字体的整页截图验收。
 - Gateway 使用紧凑状态摘要，不作为 Hero Banner。
 - 普通入口使用平面 Navigation Row；Section 默认依赖留白和 Divider，不为每组内容建立大圆角 Card。
 - “管理”是主要入口；“重新连接”是低频恢复操作，正常连接时保持较低强调。

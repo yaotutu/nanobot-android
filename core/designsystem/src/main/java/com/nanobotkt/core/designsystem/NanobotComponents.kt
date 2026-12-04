@@ -140,6 +140,8 @@ fun NanobotNavigationRow(
     onClick: (() -> Unit)? = null,
     leadingContent: (@Composable () -> Unit)? = null,
     trailingContent: (@Composable () -> Unit)? = null,
+    // 设置导航容许多行标题，其他使用者可保持原有的一行密度。
+    headlineMaxLines: Int = 1,
 ) {
     val interactiveModifier = modifier
         .fillMaxWidth()
@@ -175,7 +177,7 @@ fun NanobotNavigationRow(
             Text(
                 text = headline,
                 style = MaterialTheme.typography.bodyLarge,
-                maxLines = 1,
+                maxLines = headlineMaxLines,
                 overflow = TextOverflow.Ellipsis,
             )
         },

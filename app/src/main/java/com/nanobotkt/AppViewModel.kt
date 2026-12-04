@@ -122,9 +122,9 @@ internal fun SavedStateHandle.readRootUiState(): RootUiState {
  * - Settings 内部详情以 Settings 自身作为 returnDestination，第一次返回只回首页；
  * - 从 Chat 直接打开的设置详情以 Chat 为来源，不额外经过 Settings Home。
  */
-internal fun RootUiState.navigateBackState(): RootUiState = when {
+internal fun RootUiState.navigateBackState(skipSettingsOverview: Boolean = false): RootUiState = when {
     destination == AppDestination.CHAT -> this
-    returnDestination == AppDestination.SETTINGS ->
+    !skipSettingsOverview && returnDestination == AppDestination.SETTINGS ->
         copy(
             settingsSection = SETTINGS_SECTION_OVERVIEW,
             returnDestination = AppDestination.CHAT,
@@ -407,7 +407,10 @@ class AppViewModel @Inject constructor(
     }
 
     /** 依据持久化的来源执行系统返回和页面返回，形成 Chat → Settings → Child 的稳定层级。 */
-    internal fun navigateBack() = updateRootUiState { navigateBackState() }
+    internal fun navigateBack(skipSettingsOverview: Boolean) = updateRootUiState {
+        // 宽屏分类与详情同屏；返回直接离开设置，但不改变会话或草稿。
+        navigateBackState(skipSettingsOverview)
+    }
 
     internal fun selectSession(key: String) = updateRootUiState {
         copy(selectedKey = key, draftingNewTopic = false)
