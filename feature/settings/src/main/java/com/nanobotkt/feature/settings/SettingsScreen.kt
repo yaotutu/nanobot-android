@@ -3,6 +3,9 @@ package com.nanobotkt.feature.settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,12 +21,15 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.Surface
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -97,6 +103,12 @@ fun SettingsScreen(
     val appUpdateDialogVisible by viewModel.appUpdateDialogVisible.collectAsStateWithLifecycle()
     val section = initialSection.takeIf(settingsSections::contains) ?: SETTINGS_SECTION_OVERVIEW
     val listState = rememberLazyListState()
+    val navigationState = rememberLazyListState()
+    // 按可用宽度选择布局，保证左边能扫描入口，右边仍能排下完整表单。
+    // 宽窗进入设置即展示连接详情，窄窗仍以原有首页为默认入口。
+    val width = LocalConfiguration.current.screenWidthDp.dp
+    val twoPane = width >= 600.dp
+    val detailSection = if (twoPane && section == SETTINGS_SECTION_OVERVIEW) SETTINGS_SECTION_SYSTEM else section
 
     val installPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult(),
@@ -115,7 +127,7 @@ fun SettingsScreen(
         viewModel.refresh()
         viewModel.autoCheckAppUpdate()
     }
-    LaunchedEffect(section) {
+    LaunchedEffect(detailSection) {
         // Settings 首页和详情页复用同一个 LazyColumn。若不在 section 切换时重置位置，
         // 从已滚动到底部的首页进入详情页会继承旧 offset，首个分组甚至会被 TopAppBar 遮住。
         // 使用列表原生状态回到顶部，避免为每个页面额外维护一套滚动容器或自定义导航壳。
@@ -130,83 +142,113 @@ fun SettingsScreen(
         }
     }
 
+    val home: @Composable () -> Unit = {
+        SettingsHomePage(
+            connectionStatus = connectionStatus,
+            gatewayEndpoint = gatewayEndpoint,
+            onReconnect = onReconnect,
+            onManageGateway = {
+                if (detailSection != SETTINGS_SECTION_SYSTEM) onOpenSection(SETTINGS_SECTION_SYSTEM)
+            },
+            onOpenAppearance = {
+                if (detailSection != SETTINGS_SECTION_APPEARANCE) onOpenSection(SETTINGS_SECTION_APPEARANCE)
+            },
+            appUpdateState = appUpdateState,
+            onOpenAppUpdate = viewModel::openAppUpdate,
+            onLogout = onLogout,
+            selectedSection = detailSection.takeIf { twoPane },
+        )
+    }
+
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.surface,
         topBar = {
-            // 标题栏和内容使用同一个居中列宽，返回入口在宽窗仍紧邻页面内容。
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
                 SettingsHeader(
-                    title = localizedSettingsSectionTitle(section),
+                    title = localizedSettingsSectionTitle(if (twoPane) SETTINGS_SECTION_OVERVIEW else section),
                     onBack = onBack,
-                    modifier = Modifier.widthIn(max = SETTINGS_COLUMN_MAX_WIDTH),
+                    modifier = Modifier.widthIn(max = if (twoPane) 1040.dp else SETTINGS_COLUMN_MAX_WIDTH),
                 )
             }
         },
     ) { scaffoldPadding ->
-        // 窄窗沿用原有页边距；宽窗先限制阅读列，再填满可用宽度，避免行尾操作被推到屏幕边缘。
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.widthIn(max = SETTINGS_COLUMN_MAX_WIDTH).fillMaxSize(),
-                // Scaffold 统一处理状态栏和 TopAppBar inset；列表只负责内容边距，避免每个页面
-                // 自己复制 system bar 规则并产生双重 padding。
-                contentPadding =
-                    PaddingValues(
-                        start = 16.dp,
-                        top = scaffoldPadding.calculateTopPadding() + 8.dp,
-                        end = 16.dp,
-                        bottom = scaffoldPadding.calculateBottomPadding() + 32.dp,
-                    ),
-            ) {
-                item {
-                    when (section) {
-                        SETTINGS_SECTION_OVERVIEW ->
-                            SettingsHomePage(
-                                connectionStatus = connectionStatus,
-                                gatewayEndpoint = gatewayEndpoint,
-                                onReconnect = onReconnect,
-                                onManageGateway = { onOpenSection(SETTINGS_SECTION_SYSTEM) },
-                                // 首页只开放外观这一客户端偏好；保留独立的 Gateway 管理入口。
-                                onOpenAppearance = { onOpenSection(SETTINGS_SECTION_APPEARANCE) },
-                                appUpdateState = appUpdateState,
-                                onOpenAppUpdate = viewModel::openAppUpdate,
-                                onLogout = onLogout,
-                            )
-                        SETTINGS_SECTION_APPEARANCE -> AppearancePage(appearance, viewModel)
-                        SETTINGS_SECTION_MODELS -> ModelsPage(state, viewModel, appearance.showBrandLogos)
-                        SETTINGS_SECTION_IMAGE ->
-                            ImageGenerationPage(
-                                state = state,
-                                showBrandLogos = appearance.showBrandLogos,
-                                onOpenProviders = { onSectionChange(SETTINGS_SECTION_MODELS) },
-                                onSave = viewModel::updateImage,
-                            )
-                        SETTINGS_SECTION_VOICE ->
-                            TranscriptionPage(
-                                state = state,
-                                showBrandLogos = appearance.showBrandLogos,
-                                onOpenProviders = { onSectionChange(SETTINGS_SECTION_MODELS) },
-                                onSave = viewModel::updateTranscription,
-                            )
-                        SETTINGS_SECTION_WEB ->
-                            WebSearchPage(
-                                state = state,
-                                showBrandLogos = appearance.showBrandLogos,
-                                onSave = viewModel::updateWebSearch,
-                            )
-                        SETTINGS_SECTION_SYSTEM -> SystemPage(
-                            state = state,
-                            viewModel = viewModel,
-                            connectionStatus = connectionStatus,
-                            gatewayEndpoint = gatewayEndpoint,
-                            onReconnect = onReconnect,
-                            onReconfigureGateway = onReconfigureGateway,
-                            reconfigurationInProgress = gatewayReconfigurationInProgress,
-                            reconfigurationError = gatewayReconfigurationError,
-                            reconfigurationSuccessGeneration = gatewayReconfigurationSuccessGeneration,
-                        )
-                        SETTINGS_SECTION_SECURITY -> SecurityPage(state, viewModel)
+        // 左栏与详情各自滚动。把详情固定在同一个组合位置，窄宽切换时不会重建同一页的表单。
+        Box(Modifier.fillMaxSize().padding(scaffoldPadding), contentAlignment = Alignment.TopCenter) {
+            Row(Modifier.widthIn(max = 1040.dp).fillMaxSize()) {
+                if (twoPane) {
+                    Surface(
+                        modifier = Modifier.width((width / 3).coerceIn(200.dp, 296.dp)).fillMaxHeight(),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    ) {
+                        LazyColumn(
+                            state = navigationState,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 16.dp),
+                        ) {
+                            item { home() }
+                        }
+                    }
+                    VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                }
+                Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.TopCenter) {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.widthIn(max = SETTINGS_COLUMN_MAX_WIDTH).fillMaxSize(),
+                        contentPadding = PaddingValues(
+                            start = if (twoPane) 24.dp else 16.dp,
+                            end = if (twoPane) 24.dp else 16.dp,
+                            top = 12.dp,
+                            bottom = 32.dp,
+                        ),
+                    ) {
+                        if (twoPane) {
+                            item {
+                                Text(
+                                    text = localizedSettingsSectionTitle(detailSection),
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    modifier = Modifier.padding(bottom = 16.dp),
+                                )
+                            }
+                        }
+                        item(key = detailSection) {
+                            when (detailSection) {
+                                SETTINGS_SECTION_OVERVIEW -> home()
+                                SETTINGS_SECTION_APPEARANCE -> AppearancePage(appearance, viewModel)
+                                SETTINGS_SECTION_MODELS -> ModelsPage(state, viewModel, appearance.showBrandLogos)
+                                SETTINGS_SECTION_IMAGE ->
+                                    ImageGenerationPage(
+                                        state = state,
+                                        showBrandLogos = appearance.showBrandLogos,
+                                        onOpenProviders = { onSectionChange(SETTINGS_SECTION_MODELS) },
+                                        onSave = viewModel::updateImage,
+                                    )
+                                SETTINGS_SECTION_VOICE ->
+                                    TranscriptionPage(
+                                        state = state,
+                                        showBrandLogos = appearance.showBrandLogos,
+                                        onOpenProviders = { onSectionChange(SETTINGS_SECTION_MODELS) },
+                                        onSave = viewModel::updateTranscription,
+                                    )
+                                SETTINGS_SECTION_WEB ->
+                                    WebSearchPage(
+                                        state = state,
+                                        showBrandLogos = appearance.showBrandLogos,
+                                        onSave = viewModel::updateWebSearch,
+                                    )
+                                SETTINGS_SECTION_SYSTEM -> SystemPage(
+                                    state = state,
+                                    viewModel = viewModel,
+                                    connectionStatus = connectionStatus,
+                                    gatewayEndpoint = gatewayEndpoint,
+                                    onReconnect = onReconnect,
+                                    onReconfigureGateway = onReconfigureGateway,
+                                    reconfigurationInProgress = gatewayReconfigurationInProgress,
+                                    reconfigurationError = gatewayReconfigurationError,
+                                    reconfigurationSuccessGeneration = gatewayReconfigurationSuccessGeneration,
+                                )
+                                SETTINGS_SECTION_SECURITY -> SecurityPage(state, viewModel)
+                            }
+                        }
                     }
                 }
             }

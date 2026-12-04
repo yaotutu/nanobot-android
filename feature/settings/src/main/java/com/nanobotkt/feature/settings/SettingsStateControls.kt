@@ -34,28 +34,29 @@ internal fun SettingsSaveFooter(
     error: String? = null,
     onSave: () -> Unit,
 ) {
+    // 没有待保存内容时收起操作区，只保留需要用户关注的错误或重启提示。
+    val message = error ?: disabledMessage ?: when {
+        dirty -> stringResource(R.string.settings_save_restart_ready)
+        pendingRestart -> stringResource(R.string.settings_saved_restart_ready)
+        else -> null
+    }
+    if (!dirty && !saving && message == null) return
+
     CardDivider()
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp)) {
-        val message =
-            error
-                ?: disabledMessage
-                ?: when {
-                    pendingRestart && !dirty ->
-                        stringResource(R.string.settings_saved_restart_ready)
-                    dirty -> stringResource(R.string.settings_save_restart_ready)
-                    else -> stringResource(R.string.settings_up_to_date)
-                }
-        Text(
-            text = message,
-            color =
-                if (error != null || disabledMessage != null) {
+        if (message != null) {
+            Text(
+                text = message,
+                color = if (error != null || disabledMessage != null) {
                     MaterialTheme.colorScheme.error
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant
                 },
-            style = MaterialTheme.typography.bodySmall,
-        )
-        Spacer(Modifier.height(12.dp))
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        if (!dirty && !saving) return@Column
+        if (message != null) Spacer(Modifier.height(12.dp))
         Button(
             onClick = onSave,
             enabled = dirty && !saving && disabledMessage == null,

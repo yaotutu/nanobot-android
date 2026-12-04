@@ -89,7 +89,7 @@
     <string name="settings_language_portuguese">Português</string>
     <string name="settings_language_vietnamese">Tiếng Việt</string>
     <string name="settings_language_indonesian">Bahasa Indonesia</string>
-    <string name="settings_group_local_preferences">本地偏好</string>
+    <string name="settings_group_chat_display">聊天显示</string>
     <string name="settings_density">显示密度</string>
     <string name="settings_density_summary">仅保存在此设备上。</string>
     <string name="settings_density_comfortable">舒适</string>
@@ -258,5 +258,19 @@
     <string name="settings_auto">自动</string>
     <string name="settings_select">选择</string>
 
+    <string name="settings_gateway_replace">更换 Gateway 配置</string>
+    <string name="settings_gateway_replace_hint">同时填写地址和引导密钥。验证失败时会保留当前连接。</string>
+    <string name="settings_gateway_address">Gateway 地址</string>
+    <string name="settings_gateway_secret">引导密钥</string>
+    <string name="settings_gateway_validating">正在验证…</string>
+    <string name="settings_gateway_reconfigured">Gateway 配置已保存。</string>
+    <string name="settings_gateway_runtime">运行环境</string>
+    <string name="settings_gateway_default_workspace">默认工作区</string>
+    <string name="settings_gateway_api_service">API 服务</string>
+    <string name="settings_gateway_api_running">运行中</string>
+    <string name="settings_gateway_api_stopped">已停止</string>
+    <string name="settings_gateway_api_unavailable">本地 API 服务不可用。</string>
+    <string name="settings_gateway_api_start">启动</string>
+    <string name="settings_gateway_api_stop">停止</string>
     <string name="settings_gateway_connection">服务器连接</string>
 </resources>

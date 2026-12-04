@@ -32,6 +32,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -83,6 +85,8 @@ internal fun SettingsRow(
 ) {
     NanobotNavigationRow(
         headline = title,
+        // 已选中的导航项需要同时有视觉和读屏反馈。
+        modifier = if (selected) Modifier.semantics { this.selected = true } else Modifier,
         supportingText = subtitle,
         selected = selected,
         onClick = onClick,

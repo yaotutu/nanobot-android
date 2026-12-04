@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -20,6 +19,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -89,6 +89,8 @@ internal fun SystemPage(
     // 主动清空比把凭据写入 Bundle 更安全；地址不是秘密，可以保留编辑进度。
     var bootstrapSecret by remember { mutableStateOf("") }
     var editedSinceFailure by remember { mutableStateOf(false) }
+    var editingGateway by rememberSaveable { mutableStateOf(reconfigurationInProgress) }
+    var handledSuccess by rememberSaveable { mutableStateOf(reconfigurationSuccessGeneration) }
     val normalizedAddress = normalizeGatewayServerAddress(serverUrl)
     val addressError = (normalizedAddress as? GatewayServerAddressResult.Invalid)?.error
     val canSubmit = canSubmitGatewayReconfiguration(
@@ -98,129 +100,162 @@ internal fun SystemPage(
     )
 
     LaunchedEffect(reconfigurationSuccessGeneration, gatewayEndpoint) {
-        if (reconfigurationSuccessGeneration > 0L) {
+        if (handledSuccess != reconfigurationSuccessGeneration) {
+            handledSuccess = reconfigurationSuccessGeneration
             // 成功代次而不是地址变化是唯一清空信号：同一 URL 换一整套配置同样属于成功重配。
             serverUrl = gatewayEndpoint
             bootstrapSecret = ""
             editedSinceFailure = false
+            editingGateway = false
         }
     }
 
-    SettingsGroup("Server connection") {
+    val (connectionLabel, connectionTone) = gatewayConnectionPresentation(connectionStatus)
+    SettingsGroup(stringResource(R.string.settings_gateway_connection)) {
+        // 状态、地址和操作各自占一行，避免长地址与状态文字争抢列表尾部的空间。
         SettingsRow(
             icon = Icons.Outlined.Dns,
-            title = "Current Gateway",
-            subtitle = connectionStatus,
-            // 这里展示 Android 客户端真实使用的入口，不读取服务端内部监听地址。
-            value =
-                gatewayEndpointLabel(
-                    gatewayEndpoint = gatewayEndpoint,
-                    emptyLabel = stringResource(R.string.settings_gateway_endpoint_unavailable),
-                ),
+            title = gatewayEndpointLabel(
+                gatewayEndpoint = gatewayEndpoint,
+                emptyLabel = stringResource(R.string.settings_gateway_endpoint_unavailable),
+            ),
+            subtitle = connectionLabel,
             showChevron = false,
         )
-        CardDivider()
-        PreferenceBlock(
-            title = "Replace Gateway configuration",
-            description =
-                "The address and bootstrap secret are validated and replaced as one configuration. " +
-                    "A failed candidate leaves the current Gateway connected.",
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = serverUrl,
-                    onValueChange = {
-                        serverUrl = it
-                        editedSinceFailure = true
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = !reconfigurationInProgress,
-                    label = { Text("Gateway address") },
-                    supportingText = addressError?.let { error ->
-                        { Text(gatewayAddressErrorLabel(error)) }
-                    },
-                    isError = addressError != null,
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                )
-                OutlinedTextField(
-                    value = bootstrapSecret,
-                    onValueChange = {
-                        bootstrapSecret = it
-                        editedSinceFailure = true
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = !reconfigurationInProgress,
-                    label = { Text("Bootstrap secret") },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                )
-                if (reconfigurationError != null && !editedSinceFailure) {
+        if (editingGateway || reconfigurationInProgress) {
+            PreferenceBlock(
+                title = stringResource(R.string.settings_gateway_replace),
+                description = stringResource(R.string.settings_gateway_replace_hint),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = serverUrl,
+                        onValueChange = {
+                            serverUrl = it
+                            editedSinceFailure = true
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !reconfigurationInProgress,
+                        label = { Text(stringResource(R.string.settings_gateway_address)) },
+                        supportingText = addressError?.let { error ->
+                            { Text(gatewayAddressErrorLabel(error)) }
+                        },
+                        isError = addressError != null,
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                    )
+                    OutlinedTextField(
+                        value = bootstrapSecret,
+                        onValueChange = {
+                            bootstrapSecret = it
+                            editedSinceFailure = true
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !reconfigurationInProgress,
+                        label = { Text(stringResource(R.string.settings_gateway_secret)) },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    )
+                    if (reconfigurationError != null && !editedSinceFailure) {
+                        Text(
+                            text = reconfigurationError,
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    Button(
+                        onClick = {
+                            val valid = normalizedAddress as? GatewayServerAddressResult.Valid
+                            if (valid != null && bootstrapSecret.isNotBlank()) {
+                                editedSinceFailure = false
+                                // Secret 是不透明值，只判断 blank，不 trim、不规范化、不写入 UI 状态。
+                                onReconfigureGateway(valid.url, bootstrapSecret)
+                            }
+                        },
+                        enabled = canSubmit,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        if (reconfigurationInProgress) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                            )
+                            Spacer(Modifier.size(8.dp))
+                        }
+                        Text(
+                            stringResource(
+                                if (reconfigurationInProgress) R.string.settings_gateway_validating
+                                else R.string.settings_gateway_replace,
+                            ),
+                        )
+                    }
+                    TextButton(
+                        onClick = {
+                            // 取消只清理未提交的值，保留已生效连接，并丢弃内存中的凭据。
+                            editingGateway = false
+                            serverUrl = gatewayEndpoint
+                            bootstrapSecret = ""
+                            editedSinceFailure = true
+                        },
+                        enabled = !reconfigurationInProgress,
+                    ) { Text(stringResource(R.string.settings_cancel)) }
+                }
+            }
+        } else {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                if (reconfigurationSuccessGeneration > 0L) {
                     Text(
-                        text = reconfigurationError,
-                        color = MaterialTheme.colorScheme.error,
+                        text = stringResource(R.string.settings_gateway_reconfigured),
                         style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 8.dp),
                     )
                 }
-                Button(
-                    onClick = {
-                        val valid = normalizedAddress as? GatewayServerAddressResult.Valid
-                        if (valid != null && bootstrapSecret.isNotBlank()) {
-                            editedSinceFailure = false
-                            // Secret 是不透明值，只判断 blank，不 trim、不规范化、不写入 UI 状态。
-                            onReconfigureGateway(valid.url, bootstrapSecret)
-                        }
-                    },
-                    enabled = canSubmit,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    if (reconfigurationInProgress) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                        )
-                        Spacer(Modifier.size(8.dp))
-                    }
-                    Text(if (reconfigurationInProgress) "Validating..." else "Validate and reconfigure")
+                OutlinedButton(onClick = { editingGateway = true }) {
+                    Text(stringResource(R.string.settings_gateway_replace))
                 }
-                OutlinedButton(
-                    onClick = onReconnect,
-                    enabled = !reconfigurationInProgress,
-                    modifier = Modifier.fillMaxWidth(),
+                if (connectionTone == NanobotStatusTone.Error ||
+                    connectionTone == NanobotStatusTone.Neutral
                 ) {
-                    Icon(imageVector = Icons.Outlined.Sync, contentDescription = null)
-                    Spacer(Modifier.size(8.dp))
-                    Text(stringResource(R.string.settings_reconnect_current))
+                    TextButton(onClick = onReconnect) {
+                        Text(stringResource(R.string.settings_reconnect_current))
+                    }
                 }
             }
         }
     }
 
     GroupSpacer()
-    SettingsGroup("Runtime") {
+    SettingsGroup(stringResource(R.string.settings_gateway_runtime)) {
         SettingsRow(
             icon = Icons.Outlined.FolderOpen,
-            title = "Workspace",
+            title = stringResource(R.string.settings_gateway_default_workspace),
             subtitle =
                 shortPath(
                     path = payload?.runtime?.workspacePath,
                     emptyLabel = stringResource(R.string.settings_no_workspace_selected),
                 ),
-            value = "Default workspace",
             showChevron = false,
         )
     }
 
     GroupSpacer()
-    SettingsGroup("API service") {
+    SettingsGroup(stringResource(R.string.settings_gateway_api_service)) {
         PreferenceBlock(
-            title = if (service?.running == true) "Running" else "Stopped",
+            title = stringResource(when (service?.running) {
+                true -> R.string.settings_gateway_api_running
+                false -> R.string.settings_gateway_api_stopped
+                null -> R.string.settings_connection_unknown
+            }),
             description = service?.endpoint?.takeIf { it.isNotBlank() }
-                ?: "Local API service is unavailable.",
+                ?: stringResource(R.string.settings_gateway_api_unavailable),
         ) {
-            SegmentedSetting(
-                options = listOf("Stop", "Start"),
+            if (service != null) SegmentedSetting(
+                options = listOf(
+                    stringResource(R.string.settings_gateway_api_stop),
+                    stringResource(R.string.settings_gateway_api_start),
+                ),
                 selectedIndex = if (service?.running == true) 1 else 0,
                 onSelected = { index ->
                     if (index == 1 && service?.running != true) viewModel.apiService(true)

@@ -47,8 +47,19 @@ internal fun SettingsHomePage(
     appUpdateState: AppUpdateUiState,
     onOpenAppUpdate: () -> Unit,
     onLogout: () -> Unit,
+    selectedSection: String? = null,
 ) {
-    GatewaySummaryCard(
+    // 宽窗右栏已经展示地址和恢复操作，左栏只保留可扫描的导航与连接状态。
+    if (selectedSection != null) {
+        SettingsRow(
+            icon = Icons.Outlined.Dns,
+            title = stringResource(R.string.settings_gateway),
+            subtitle = gatewayConnectionPresentation(connectionStatus).first,
+            selected = selectedSection == SETTINGS_SECTION_SYSTEM,
+            showChevron = false,
+            onClick = onManageGateway,
+        )
+    } else GatewaySummaryCard(
         connectionStatus = connectionStatus,
         gatewayEndpoint = gatewayEndpoint,
         onReconnect = onReconnect,
@@ -61,6 +72,8 @@ internal fun SettingsHomePage(
             icon = Icons.Outlined.Palette,
             title = stringResource(R.string.settings_appearance),
             subtitle = stringResource(R.string.settings_appearance_summary),
+            selected = selectedSection == SETTINGS_SECTION_APPEARANCE,
+            showChevron = selectedSection == null,
             onClick = onOpenAppearance,
         )
         CardDivider()
@@ -70,12 +83,12 @@ internal fun SettingsHomePage(
             icon = Icons.Outlined.SystemUpdate,
             title = stringResource(R.string.settings_check_app_update),
             subtitle =
-                stringResource(
+                appUpdateStatusLabel(appUpdateState.status) ?: stringResource(
                     R.string.settings_current_app_version,
                     appUpdateState.current.versionName,
                     appUpdateState.current.channel.displayName,
                 ),
-            value = appUpdateStatusLabel(appUpdateState.status),
+            showChevron = selectedSection == null,
             onClick = onOpenAppUpdate,
         )
     }
@@ -141,20 +154,7 @@ private fun GatewaySummaryCard(
         gatewayEndpoint = gatewayEndpoint,
         emptyLabel = stringResource(R.string.settings_gateway_endpoint_unavailable),
     )
-    // connectionStatus 是 app 组合根传入的稳定英文状态值。这里一次完成显示文案与产品语义映射，
-    // 避免状态点、文字和容器色分别判断后出现“显示连接中但使用错误色”的分叉。
-    val statusPresentation = when {
-        connectionStatus.equals("Connected", ignoreCase = true) ->
-            stringResource(R.string.settings_connection_connected) to NanobotStatusTone.Success
-        connectionStatus.equals("Connecting", ignoreCase = true) ||
-            connectionStatus.equals("Reconnecting", ignoreCase = true) ->
-            stringResource(R.string.settings_connection_connecting) to NanobotStatusTone.Warning
-        connectionStatus.equals("Disconnected", ignoreCase = true) ||
-            connectionStatus.equals("Connection error", ignoreCase = true) ->
-            stringResource(R.string.settings_connection_disconnected) to NanobotStatusTone.Error
-        else ->
-            stringResource(R.string.settings_connection_unknown) to NanobotStatusTone.Neutral
-    }
+    val statusPresentation = gatewayConnectionPresentation(connectionStatus)
 
     val canReconnect = statusPresentation.second == NanobotStatusTone.Error ||
         statusPresentation.second == NanobotStatusTone.Neutral
@@ -220,5 +220,23 @@ private fun GatewaySummaryCard(
                 Text(stringResource(R.string.settings_reconnect))
             }
         }
+    }
+}
+
+@Composable
+internal fun gatewayConnectionPresentation(connectionStatus: String): Pair<String, NanobotStatusTone> {
+    // connectionStatus 是 app 组合根传入的稳定英文状态值。这里一次完成显示文案与产品语义映射，
+    // 避免状态点、文字和容器色分别判断后出现“显示连接中但使用错误色”的分叉。
+    return when {
+        connectionStatus.equals("Connected", ignoreCase = true) ->
+            stringResource(R.string.settings_connection_connected) to NanobotStatusTone.Success
+        connectionStatus.equals("Connecting", ignoreCase = true) ||
+            connectionStatus.equals("Reconnecting", ignoreCase = true) ->
+            stringResource(R.string.settings_connection_connecting) to NanobotStatusTone.Warning
+        connectionStatus.equals("Disconnected", ignoreCase = true) ||
+            connectionStatus.equals("Connection error", ignoreCase = true) ->
+            stringResource(R.string.settings_connection_disconnected) to NanobotStatusTone.Error
+        else ->
+            stringResource(R.string.settings_connection_unknown) to NanobotStatusTone.Neutral
     }
 }

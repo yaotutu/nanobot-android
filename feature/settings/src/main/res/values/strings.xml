@@ -89,7 +89,7 @@
     <string name="settings_language_portuguese">Portuguese</string>
     <string name="settings_language_vietnamese">Vietnamese</string>
     <string name="settings_language_indonesian">Indonesian</string>
-    <string name="settings_group_local_preferences">Local preferences</string>
+    <string name="settings_group_chat_display">Chat display</string>
     <string name="settings_density">Density</string>
     <string name="settings_density_summary">Stored only on this device.</string>
     <string name="settings_density_comfortable">Comfortable</string>
@@ -258,5 +258,19 @@
     <string name="settings_auto">Auto</string>
     <string name="settings_select">Select</string>
 
+    <string name="settings_gateway_replace">Replace Gateway configuration</string>
+    <string name="settings_gateway_replace_hint">Enter the address and bootstrap secret together. If validation fails, your current connection is kept.</string>
+    <string name="settings_gateway_address">Gateway address</string>
+    <string name="settings_gateway_secret">Bootstrap secret</string>
+    <string name="settings_gateway_validating">Validating…</string>
+    <string name="settings_gateway_reconfigured">Gateway configuration saved.</string>
+    <string name="settings_gateway_runtime">Runtime</string>
+    <string name="settings_gateway_default_workspace">Default workspace</string>
+    <string name="settings_gateway_api_service">API service</string>
+    <string name="settings_gateway_api_running">Running</string>
+    <string name="settings_gateway_api_stopped">Stopped</string>
+    <string name="settings_gateway_api_unavailable">Local API service is unavailable.</string>
+    <string name="settings_gateway_api_start">Start</string>
+    <string name="settings_gateway_api_stop">Stop</string>
     <string name="settings_gateway_connection">Server connection</string>
 </resources>

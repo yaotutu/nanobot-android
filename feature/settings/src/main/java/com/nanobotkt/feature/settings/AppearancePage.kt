@@ -57,10 +57,8 @@ internal fun AppearancePage(preferences: UserPreferences, viewModel: SettingsVie
         )
         CardDivider()
         LanguagePreference(preferences.languageTag, viewModel::setLanguage)
-    }
-
-    GroupSpacer()
-    SettingsGroup(stringResource(R.string.settings_group_local_preferences)) {
+        CardDivider()
+        // 整个应用共用的主题、语言和密度集中在界面分组。
         AppearanceChoice(
             icon = Icons.Outlined.ViewAgenda,
             title = stringResource(R.string.settings_density),
@@ -75,6 +73,18 @@ internal fun AppearancePage(preferences: UserPreferences, viewModel: SettingsVie
             },
         )
         CardDivider()
+        AppearanceToggle(
+            icon = Icons.Outlined.Image,
+            title = stringResource(R.string.settings_brand_logos),
+            description = stringResource(R.string.settings_brand_logos_summary),
+            checked = preferences.showBrandLogos,
+            onChange = viewModel::logos,
+        )
+    }
+
+    GroupSpacer()
+    // 聊天显示偏好放在独立分组，方便查找并核对刚保存的值。
+    SettingsGroup(stringResource(R.string.settings_group_chat_display)) {
         AppearanceChoice(
             icon = Icons.Outlined.FormatListBulleted,
             title = stringResource(R.string.settings_activity_detail),
@@ -107,14 +117,6 @@ internal fun AppearancePage(preferences: UserPreferences, viewModel: SettingsVie
             description = stringResource(R.string.settings_code_wrapping_summary),
             checked = preferences.wrapCode,
             onChange = viewModel::wrap,
-        )
-        CardDivider()
-        AppearanceToggle(
-            icon = Icons.Outlined.Image,
-            title = stringResource(R.string.settings_brand_logos),
-            description = stringResource(R.string.settings_brand_logos_summary),
-            checked = preferences.showBrandLogos,
-            onChange = viewModel::logos,
         )
     }
 }
