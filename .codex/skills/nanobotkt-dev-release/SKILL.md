@@ -23,7 +23,7 @@ description: 完成 NanobotKT 当前功能的 Dev 收尾发布闭环。仅在用
 ## 不可违反的边界
 
 1. 始终遵守仓库根目录 `AGENTS.md`，并在开始发布相关操作前完整阅读 `docs/RELEASE.md`。
-2. 只在 `dev` 分支执行本 Skill；不要切到 `main`，不要执行 `scripts/release.sh release`。
+2. 只在 `main` 分支执行本 Skill；不要执行 `scripts/release.sh release`。
 3. 将“整理全部代码”解释为：审查本轮任务涉及的全部改动及其直接相关代码，修复有明确证据的职责、并发、生命周期、依赖方向和维护性问题；不要借机重构整个仓库。
 4. 不修改 `/Users/yaotutu/Desktop/code/nanobot` 服务端，除非用户另行明确授权。
 5. 不使用 `git reset`、`git clean`、覆盖式 checkout、rebase、amend、force-push 或其他历史改写方式。
@@ -65,16 +65,14 @@ git remote -v
 然后：
 
 1. 确认工作目录是 `/Users/yaotutu/Desktop/code/nanobotkt`。
-2. 确认当前分支是 `dev`；否则停止，不自动切换分支。
+2. 确认当前分支是 `main`；否则停止，不自动切换分支。
 3. 阅读 `docs/RELEASE.md` 和 `.github/workflows/android-build.yml` 的当前内容，不依赖记忆中的旧流程。
 4. 运行 `git fetch origin` 获取远端状态；fetch 失败时先判断是临时网络问题还是认证/权限问题。
-5. 检查 `dev`、`origin/dev` 和 `origin/main` 的关系。不要用 reset 或 rebase 消除分叉。
+5. 检查 `main` 与 `origin/main` 的关系。不要用 reset 或 rebase 消除分叉。
 6. 检查现有修改的来源和任务相关性，列出本轮允许修改、暂存和提交的文件范围。
 7. 检查最近的 `chore(dev): prepare v...` 提交和当前 `dev-latest`/Actions 状态，避免重复准备已经开始发布的版本。
 
-如果工作区干净且本地 `dev` 仅落后于 `origin/dev`，可执行 `git pull --ff-only origin dev`。如果本地已有本轮修改或提交，先完成审查和业务提交，再审查远端新增提交并以普通 merge 集成；发生语义冲突或修改归属不明时停止，不擅自选择一方。
-
-若 `origin/main` 含有 `dev` 尚未包含的提交，按照 `docs/RELEASE.md` 在发布前同步。先审查差异，使用普通 merge 保留历史；解决冲突后重新运行完整验证。无法安全判断冲突语义时停止并报告。
+如果工作区干净且本地 `main` 仅落后于 `origin/main`，可执行 `git pull --ff-only origin main`。如果本地已有本轮修改或提交，先完成审查和业务提交，再审查远端新增提交并以普通 merge 集成；发生语义冲突或修改归属不明时停止，不擅自选择一方。
 
 ## 2. 审查和整理本轮代码
 
@@ -93,7 +91,7 @@ git remote -v
 
 ## 3. 运行本地验证
 
-先运行与改动范围匹配的模块编译和单元测试，命令以根目录 `AGENTS.md` 为准。涉及 UI、导航、进程恢复、WebSocket 或真实交互时，在条件允许时执行对应模拟器专项验证，并准确记录未验证项。
+先运行与改动范围匹配的模块编译和单元测试，命令以根目录 `AGENTS.md` 为准。涉及 UI、导航、进程恢复、WebSocket 或真实交互时，按根目录规范在指定平板执行专项验证，并准确记录未验证项。
 
 业务提交前至少执行：
 
@@ -133,7 +131,7 @@ git diff --cached
 
 仅在以下条件全部成立时执行：
 
-- 当前分支为 `dev`；
+- 当前分支为 `main`；
 - 本地验证全部通过；
 - 工作区干净；
 - 本轮代码已经提交；
@@ -171,7 +169,7 @@ git status --short
 gh run list \
   --repo yaotutu/nanobotkt \
   --workflow android-build.yml \
-  --branch dev \
+  --branch main \
   --event push \
   --commit "$release_sha" \
   --limit 10 \
@@ -227,7 +225,7 @@ gh run rerun "$run_id" \
 6. 执行：
 
 ```bash
-git push origin dev
+git push origin main
 ```
 
 普通修复提交的标题不是 `chore(dev): prepare v...`，当前 `.github/workflows/android-build.yml` 的 push 条件会跳过 Dev 构建。因此修复提交 push 后，必须显式运行当前分支上的 workflow，沿用已经准备好的版本：
@@ -235,7 +233,7 @@ git push origin dev
 ```bash
 gh workflow run android-build.yml \
   --repo yaotutu/nanobotkt \
-  --ref dev
+  --ref main
 ```
 
 记录新的 `candidate_sha=$(git rev-parse HEAD)`，然后按 `workflow_dispatch` 和该 SHA 精确定位新 run：
@@ -244,7 +242,7 @@ gh workflow run android-build.yml \
 gh run list \
   --repo yaotutu/nanobotkt \
   --workflow android-build.yml \
-  --branch dev \
+  --branch main \
   --event workflow_dispatch \
   --commit "$candidate_sha" \
   --limit 10 \
@@ -285,7 +283,7 @@ gh release view dev-latest \
 - `targetCommitish` 对应本轮成功构建的候选提交；
 - assets 中存在预期 APK，且没有把 Debug APK 当成发布产物；
 - `version.properties` 仍是记录的 `release_version`；
-- 本地 `dev` 与 `origin/dev` 包含最终修复提交；
+- 本地 `main` 与 `origin/main` 包含最终修复提交；
 - `git status --short` 没有本轮遗留文件。
 
 如果 Actions 成功但 Release 校验失败，将其作为发布故障处理；先读取 `publish-dev` job 日志，不要手工删除或创建 `dev-latest`。
@@ -296,7 +294,7 @@ gh release view dev-latest \
 
 - 本轮整理、修复和明确未处理的范围；
 - 修改的文件和模块；
-- 模块级验证、全量测试、Lint、assemble 和模拟器验证结果；
+- 模块级验证、全量测试、Lint、assemble 和指定平板验收结果；
 - 业务提交 SHA、版本提交 SHA、后续修复提交 SHA；
 - `release_version`、最终候选 SHA、Actions run ID、结论和 URL；
 - `dev-latest` 校验结果和 APK 资产情况；

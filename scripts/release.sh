@@ -2,7 +2,7 @@
 # NanobotKT 本地发布脚本。
 #
 # 发布类型由唯一参数显式指定，同时必须与当前 Git 分支匹配：
-# - scripts/release.sh dev     只能在 dev 分支准备 Dev 版本；
+# - scripts/release.sh dev     只能在 main 分支准备 Dev 版本；
 # - scripts/release.sh release 只能在 main 分支准备正式版本。
 #
 # 显式参数避免调用者仅凭当前目录猜测发布类型；分支校验则防止版本号递增到错误分支。
@@ -23,7 +23,7 @@ usage() {
   scripts/release.sh --help
 
 说明：
-  dev      只能在 dev 分支执行，递增版本并创建 Dev 版本提交。
+  dev      只能在 main 分支执行，递增版本并创建 Dev 版本提交。
   release  只能在 main 分支执行，递增版本并创建正式版本提交。
 
 脚本会在本地完成版本递增、更新日志生成、Git 提交和 push。
@@ -110,7 +110,7 @@ prepare_release() {
   # 不修改版本文件，也不生成半成品更新日志。
   case "$requested_kind" in
     dev)
-      expected_branch=dev
+      expected_branch=main
       release_kind='Dev 版本'
       commit_prefix='chore(dev): prepare v'
       ;;

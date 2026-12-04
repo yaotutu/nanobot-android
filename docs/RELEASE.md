@@ -4,7 +4,7 @@
 
 ## 1. 先记住这 5 条规则
 
-1. **版本号在本地递增。** 在 `dev` 分支执行 `scripts/release.sh dev`，在 `main` 分支执行 `scripts/release.sh release`；不要在 GitHub Actions 里手动改版本。
+1. **版本号在本地递增。** 在 `main` 按渠道执行 `scripts/release.sh dev` 或 `scripts/release.sh release`；不要在 GitHub Actions 里手动改版本。
 2. **更新日志在本地生成。** 脚本会生成 `docs/CHANGELOG.md`，并把它和 `version.properties` 一起提交。
 3. **云端只负责测试、构建、签名和发布。** GitHub Actions 不会回写版本文件，也不会自动创建版本提交。
 4. **Dev 和正式版共用包名、签名和升级链。** 两者都是 `com.nanobotkt`，新 APK 的 `versionCode` 更高时可以直接覆盖旧 APK。
@@ -18,7 +18,7 @@
 | `scripts/release.sh` | 检查分支/工作区、递增版本、生成日志、创建版本提交并 push | 本地执行 |
 | `docs/CHANGELOG.md` | 当前待发布版本的更新日志 | 本地脚本生成，可在发布前人工检查 |
 | `app/build.gradle.kts` | 读取版本文件，配置 `com.nanobotkt`、Dev 和 Release 构建 | 工程代码 |
-| `.github/workflows/android-build.yml` | PR 检查和 `dev` 分支构建/发布 | GitHub Actions |
+| `.github/workflows/android-build.yml` | PR 检查和 `main` 上的 Dev 预发布 | GitHub Actions |
 | `.github/workflows/android-release.yml` | `main` 分支正式构建和 GitHub Release | GitHub Actions |
 
 版本递增的真实入口是本地脚本，不是云端：
@@ -36,7 +36,7 @@ scripts/release.sh dev|release
 
 | 类型 | 分支 | Gradle 任务 | 版本名示例 | 包名 | 发布位置 |
 |---|---|---|---|---|---|
-| Dev 测试版 | `dev` | `:app:assembleDev` | `0.1.5-dev` | `com.nanobotkt` | 滚动预发布 `dev-latest` |
+| Dev 测试版 | `main` | `:app:assembleDev` | `0.1.5-dev` | `com.nanobotkt` | 滚动预发布 `dev-latest` |
 | 正式版 | `main` | `:app:assembleRelease` | `0.1.6` | `com.nanobotkt` | 版本化 Release，例如 `v0.1.6` |
 
 Dev 和正式版使用同一套 GitHub Secrets：
@@ -124,12 +124,8 @@ gh secret list --repo yaotutu/nanobotkt
 ```bash
 cd /Users/yaotutu/Desktop/code/nanobotkt
 
-git switch dev
-git pull --ff-only origin dev
-
-# 如果上一轮正式版已经发布，先把最新 main 同步回 dev。
-# 当前仓库若 main 比 dev 更新，这一步是必须的。
-git merge origin/main
+git switch main
+git pull --ff-only origin main
 
 # 修改业务代码并先提交业务提交；不要让 release.sh 把未完成修改带入发布。
 git add <本轮业务文件>
@@ -145,7 +141,7 @@ git show --stat --oneline HEAD
 
 `scripts/release.sh dev` 会：
 
-1. 确认当前分支是 `dev`；
+1. 确认当前分支是 `main`；
 2. 确认工作区没有未提交或未跟踪文件；
 3. 把 `0.1.x` 的补丁号加 1；
 4. 把 `VERSION_CODE` 加 1；
@@ -172,17 +168,9 @@ Dev APK 可覆盖旧 Dev，也可覆盖当前正式版，只要设备上的旧 A
 
 ## 6. 日常发布：正式版
 
-正式版必须来自已经测试通过的 Dev 代码。推荐的分支关系是：
+正式版基于已在 Dev 渠道验证的 `main` 代码。确认当前提交已通过验证，再显式准备正式版本。普通开发提交不触发发布。手动重建只允许沿用当前版本最近一次准备提交所指定的渠道，避免在共用分支上串发。
 
-```text
-dev 开发 → release.sh dev（自动 push）→ 测试 dev-latest
-                                      ↓ 测试通过
-                                  合并到 main
-                                      ↓
-                             release.sh release（自动 push）
-```
-
-### 6.1 合并并发布
+### 6.1 准备并发布
 
 ```bash
 cd /Users/yaotutu/Desktop/code/nanobotkt
@@ -190,9 +178,8 @@ cd /Users/yaotutu/Desktop/code/nanobotkt
 git switch main
 git pull --ff-only origin main
 
-git merge --no-ff dev
 
-# 合并成功并确认测试结果后，准备正式版本。
+# 确认当前代码的 Dev 验证结果后，准备正式版本。
 scripts/release.sh release         # 显式准备正式版本并提交
 
 git log -2 --oneline
@@ -247,7 +234,7 @@ gh release download v0.1.6 --repo yaotutu/nanobotkt --pattern '*.apk' --clobber
 
 正式版同理，只需要切换到 `main` 分支后执行 `scripts/release.sh release`。云端不会修改 `version.properties`、不会提交代码；这样本地和 CI 使用的是同一个 Git 提交，不会出现“云端已经是新版本、本地还是旧版本”的分叉。
 
-脚本不再提供 `bump`、`changelog`、`prepare` 等额外子命令；发布类型通过唯一参数 `dev` 或 `release` 显式指定，并且必须与当前分支匹配。
+脚本不再提供 `bump`、`changelog`、`prepare` 等额外子命令；发布类型通过唯一参数 `dev` 或 `release` 显式指定，两种类型均要求当前分支为 `main`。
 
 ## 8. 发布失败怎么处理
 
@@ -320,9 +307,8 @@ git diff
 ### 只发布 Dev
 
 ```bash
-git switch dev
-git pull --ff-only origin dev
-# 必要时先：git merge origin/main
+git switch main
+git pull --ff-only origin main
 scripts/release.sh dev             # 显式准备 Dev 版本并提交
 ```
 
@@ -331,7 +317,6 @@ scripts/release.sh dev             # 显式准备 Dev 版本并提交
 ```bash
 git switch main
 git pull --ff-only origin main
-git merge --no-ff dev
 scripts/release.sh release         # 显式准备正式版本并提交
 ```
 

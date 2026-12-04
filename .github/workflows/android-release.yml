@@ -50,12 +50,13 @@ jobs:
           echo "使用本地提交中的版本：$version_name (versionCode $version_code)"
 
       - name: Validate local release preparation
-        if: github.event_name == 'push'
+        if: github.event_name != 'pull_request'
         run: |
           expected="chore(release): prepare v${{ steps.version.outputs.version_name }}"
-          actual="$(git log -1 --pretty=%s)"
+          # 两个发布渠道共享 main。手动重建沿用最近一次版本准备提交，禁止跨渠道发布。
+          actual="$(git log -1 --pretty=%s -- version.properties)"
           test "$actual" = "$expected" || {
-            echo "最后一个提交必须是：$expected" >&2
+            echo "当前版本的准备提交必须是：$expected" >&2
             echo "实际提交是：$actual" >&2
             exit 1
           }

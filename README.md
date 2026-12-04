@@ -10,7 +10,7 @@
 [![Android 7.0+](https://img.shields.io/badge/Android-7.0%2B-3DDC84?logo=android&logoColor=white)](#运行要求)
 [![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?logo=kotlin&logoColor=white)](#技术架构)
 [![Dev Release](https://img.shields.io/github/v/release/yaotutu/nanobotkt?include_prereleases&label=Current%20Dev)](https://github.com/yaotutu/nanobotkt/releases/tag/dev-latest)
-[![Android Dev Build](https://github.com/yaotutu/nanobotkt/actions/workflows/android-build.yml/badge.svg?branch=dev)](https://github.com/yaotutu/nanobotkt/actions/workflows/android-build.yml?query=branch%3Adev)
+[![Android Dev Build](https://github.com/yaotutu/nanobotkt/actions/workflows/android-build.yml/badge.svg?branch=main)](https://github.com/yaotutu/nanobotkt/actions/workflows/android-build.yml?query=branch%3Amain)
 
 [下载 Dev 预览版](https://github.com/yaotutu/nanobotkt/releases/tag/dev-latest) · [直接下载 Universal APK](https://github.com/yaotutu/nanobotkt/releases/download/dev-latest/app-universal-dev.apk) · [提交问题](https://github.com/yaotutu/nanobotkt/issues) · [变更记录](docs/CHANGELOG.md)
 

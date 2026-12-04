@@ -1,7 +1,7 @@
 # ============================================================
 # NanobotKT Dev Release workflow
 #
-# dev 分支：读取本地已经准备好的版本，构建并更新 rolling 的 dev-latest 预发布版本。
+# main 分支：读取本地已经准备好的版本，构建并更新 rolling 的 dev-latest 预发布版本。
 # Pull Request：只构建 dev Release 并上传 Actions artifact，不向 Release 写入内容。
 # 这里完全不使用 assembleDebug；dev 是独立的非 Debug 构建类型。
 # ============================================================
@@ -9,9 +9,9 @@ name: Android Dev Release
 
 on:
   push:
-    branches: [ dev ]
+    branches: [ main ]
   pull_request:
-    branches: [ dev, main ]
+    branches: [ main ]
   workflow_dispatch:
 
 # 构建任务只读仓库；发布任务单独申请 contents: write 创建 rolling Release。
@@ -29,11 +29,11 @@ env:
 jobs:
   build-dev:
     name: Build dev Release APK
-    # PR 必须允许普通提交进入构建检查；dev push 则要求最后一个提交是本地发布脚本
+    # PR 必须允许普通提交进入构建检查；main push 则要求最后一个提交是本地发布脚本
     # 生成的版本提交，避免用户忘记准备版本时云端重复发布旧版本。
     if: >-
       github.event_name == 'pull_request' ||
-      (github.ref == 'refs/heads/dev' &&
+      (github.ref == 'refs/heads/main' &&
       (github.event_name == 'workflow_dispatch' ||
       startsWith(github.event.head_commit.message, 'chore(dev): prepare v')))
     permissions:
@@ -58,12 +58,13 @@ jobs:
           echo "使用本地提交中的版本：$version_name (versionCode $version_code)"
 
       - name: Validate local dev preparation
-        if: github.event_name == 'push'
+        if: github.event_name != 'pull_request'
         run: |
           expected="chore(dev): prepare v${{ steps.version.outputs.version_name }}"
-          actual="$(git log -1 --pretty=%s)"
+          # 两个发布渠道共享 main。手动重建沿用最近一次版本准备提交，禁止跨渠道发布。
+          actual="$(git log -1 --pretty=%s -- version.properties)"
           test "$actual" = "$expected" || {
-            echo "最后一个提交必须是：$expected" >&2
+            echo "当前版本的准备提交必须是：$expected" >&2
             echo "实际提交是：$actual" >&2
             exit 1
           }
@@ -84,11 +85,11 @@ jobs:
       - name: Run Android lint
         run: sh gradlew :app:lintDev --console=plain
 
-      # PR 只做构建验证，不读取发布签名；dev 分支真正发布时必须使用稳定签名。
+      # PR 只做构建验证，不读取发布签名；main 上执行 Dev 发布时必须使用稳定签名。
       # 这样既不会让普通 PR 因为没有 Secrets 而无法验证，又不会把临时 debug 签名的 APK
       # 误当成可以长期升级的 dev-latest 发布包。
       - name: Check dev release signing secrets
-        if: github.ref == 'refs/heads/dev' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -101,7 +102,7 @@ jobs:
           test -n "$KEY_PASSWORD" || { echo 'Missing KEY_PASSWORD' >&2; exit 1; }
 
       - name: Decode stable dev signing keystore
-        if: github.ref == 'refs/heads/dev' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
         run: |
@@ -115,7 +116,7 @@ jobs:
         run: sh gradlew :app:assembleDev --console=plain
 
       - name: Build stably signed dev Release APKs
-        if: github.ref == 'refs/heads/dev' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         env:
           KEYSTORE_FILE: keystore.jks
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -134,17 +135,17 @@ jobs:
   publish-dev:
     name: Publish rolling dev Release
     needs: build-dev
-    # 只有 dev 分支 push/手动运行会进入此发布 job，并更新滚动 Release。
+    # 只有符合发布条件的 main push/手动运行会进入此发布 job，并更新滚动 Release。
     permissions:
       contents: write
-    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev'
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
-          # 发布任务直接读取触发构建的 dev 提交；该提交已经包含本地准备好的版本和日志。
-          ref: dev
+          # 发布任务直接读取触发构建的 main 提交；该提交已经包含本地准备好的版本和日志。
+          ref: ${{ github.sha }}
           fetch-depth: 0
           fetch-tags: true
 
@@ -164,7 +165,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # dev 只保留一个滚动预发布版本，避免每次开发提交都堆积正式 Release。
+          # Dev 渠道只保留一个滚动预发布版本，避免每次开发提交都堆积正式 Release。
           gh release delete dev-latest --yes --cleanup-tag 2>/dev/null || true
           target_sha="$(git rev-parse HEAD)"
           gh release create dev-latest release-assets/*.apk \
