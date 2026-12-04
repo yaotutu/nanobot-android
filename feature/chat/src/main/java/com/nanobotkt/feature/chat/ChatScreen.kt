@@ -81,7 +81,6 @@ fun ChatScreen(
     onOpenModelSettings: () -> Unit,
     onToggleTheme: () -> Unit = {},
     transportStatus: TransportStatus,
-    workspaceOptions: List<WorkspaceOption> = emptyList(),
     conversationItems: List<ConversationListItem> = emptyList(),
     archivedConversationItems: List<ConversationListItem> = emptyList(),
     selectedConversationKey: String? = null,
@@ -308,11 +307,8 @@ fun ChatScreen(
             (conversationItems + archivedConversationItems).firstOrNull { item -> item.key == currentKey }
         }
     val workspaceEditable =
-        // Workspace 选择只属于“尚未创建 chatId 的新主题”。历史会话进入 Chat 后，即使服务端
-        // 返回了 workspace_scope，也只能展示原范围，不能把新建会话的选择逻辑误用于历史会话修改。
-        // 这里不能再用 canChangeProject 关闭入口：该字段描述的是已建立连接下的项目切换能力，
-        // 而新建会话本来就需要把用户选中的路径随 new_chat 一起提交。发送中的竞态仍由 sending
-        // 保护，避免请求已开始后又改变草稿范围。
+        // 选择器只属于尚未创建 chatId 的新主题，并额外读取 Gateway 的项目切换能力。
+        // 首发期间锁住选择，避免可见工作区与已经提交的请求快照指向不同目录。
         state.chatId == null &&
             state.activeTurnId == null &&
             !composer.sending
@@ -356,8 +352,10 @@ fun ChatScreen(
             },
             onPickFiles = { filePicker.launch(arrayOf("*/*")) },
             workspaceScope = activeWorkspaceScope.takeIf { hero },
-            workspaceOptions = workspaceOptions,
+            workspaceCatalog = state.workspaces.takeIf { hero },
             workspaceEditable = workspaceEditable && hero,
+            browseWorkspace = viewModel::browseWorkspaceDirectories,
+            resolveWorkspace = viewModel::resolveWorkspaceDirectory,
             onWorkspaceSelected = viewModel::setDraftWorkspaceScope,
         )
     }

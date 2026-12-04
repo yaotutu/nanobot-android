@@ -135,7 +135,17 @@ constructor(
             return
         }
         repository.setWorkspaceScope(workspaceScope)
+        // 改选后撤下上一候选的拒绝提示，保留草稿以及其他无关错误。
+        val composer = composerCoordinator.value
+        if (composer.error?.contains("workspace_scope_rejected", ignoreCase = true) == true) {
+            composerCoordinator.value = composer.copy(error = null)
+        }
     }
+
+    /** 浏览和解析沿用 Gateway 请求；在选择器取消时由调用协程取消。 */
+    internal suspend fun browseWorkspaceDirectories(path: String) = repository.browseWorkspaceDirectories(path)
+
+    internal suspend fun resolveWorkspaceDirectory(path: String) = repository.resolveWorkspaceDirectory(path)
 
     fun newChat(onCreated: (String) -> Unit = {}) =
         viewModelScope.launch {

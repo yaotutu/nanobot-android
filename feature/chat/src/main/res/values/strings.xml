@@ -99,8 +99,8 @@
     <string name="capability_mention_suggestion">%1$s, %2$s. %3$s</string>
     <string name="workspace_project_placeholder">Choose project</string>
     <string name="workspace_project_title">Project</string>
-    <string name="workspace_default_project">Default project</string>
-    <string name="workspace_manual_path">Manual path</string>
+    <string name="workspace_default_project">Default workspace</string>
+    <string name="workspace_manual_path">Server directory</string>
     <string name="workspace_path_example">/Users/name/project</string>
     <string name="workspace_absolute_path_required">Enter an absolute path.</string>
     <string name="workspace_use_path">Use path</string>
@@ -236,7 +236,7 @@
     <string name="chat_error_message_too_big_title">Message is too long</string>
     <string name="chat_error_message_too_big_body">Shorten the message or remove some content, then send it again.</string>
     <string name="chat_error_workspace_scope_title">Workspace access was rejected</string>
-    <string name="chat_error_workspace_scope_body">The last confirmed workspace scope is still active.</string>
+    <string name="chat_error_workspace_scope_body">Check the server directory and access permissions, then try again.</string>
     <string name="chat_error_turn_rejected_title">Message was not accepted</string>
     <string name="chat_error_turn_rejected_body">Review the message and try sending it again.</string>
     <string name="chat_error_attachment_count_title">Too many attachments</string>
@@ -272,4 +272,14 @@
     <string name="chat_queue_remove_explanation">This only removes the local queue entry. It does not recall a message the Gateway already received.</string>
     <string name="chat_queue_error">Could not update the message queue.</string>
     <string name="chat_queue_guide">Guide current reply</string>
+    <string name="workspace_use_default">Use default workspace</string>
+    <string name="workspace_server_path_hint">Enter a directory on the Gateway host.</string>
+    <string name="workspace_browse">Browse server directories</string>
+    <string name="workspace_browse_failed">Could not list this directory. Try a different server path.</string>
+    <string name="workspace_resolve_failed">The server could not confirm this directory. Check the path and try again.</string>
+    <string name="workspace_parent_directory">Parent directory</string>
+    <string name="workspace_no_directories">No subdirectories</string>
+    <string name="workspace_directories_truncated">Only some directories are shown. Enter a path to find another directory.</string>
+    <string name="workspace_favorites">Favorites</string>
+    <string name="workspace_recent">Recent directories</string>
 </resources>

@@ -20,6 +20,8 @@ import com.nanobotkt.core.model.UiMessage
 import com.nanobotkt.core.model.WebUiIngressLimits
 import com.nanobotkt.core.model.WebUiThreadPayload
 import com.nanobotkt.core.model.WorkspaceScope
+import com.nanobotkt.core.model.WorkspaceDirectories
+import com.nanobotkt.core.model.WorkspaceDirectory
 import com.nanobotkt.core.model.WorkspacesPayload
 import com.nanobotkt.core.model.normalized
 import com.nanobotkt.core.network.GatewayApiClient
@@ -31,6 +33,10 @@ import com.nanobotkt.core.transport.TransportState
 import com.nanobotkt.core.transport.TransportStatus
 import com.nanobotkt.core.workspace.WorkspaceAccessProvider
 import java.util.concurrent.atomic.AtomicLong
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
@@ -70,6 +76,9 @@ interface ChatRepository {
     fun startNewTopic(workspaceScope: WorkspaceScope? = null)
     fun openSession(sessionKey: String, chatId: String, workspaceScope: WorkspaceScope? = null, modelPreset: String? = null)
     suspend fun newChat(workspaceScope: WorkspaceScope? = null): String
+    // 默认实现供不涉及工作区浏览的 Repository 测试替身使用。
+    suspend fun browseWorkspaceDirectories(path: String): WorkspaceDirectories = error("workspace_browser_unavailable")
+    suspend fun resolveWorkspaceDirectory(path: String): WorkspaceDirectory = error("workspace_resolver_unavailable")
     fun setWorkspaceScope(workspaceScope: WorkspaceScope)
     suspend fun changeModelPreset(name: String)
     fun refresh()
@@ -498,6 +507,22 @@ class DefaultChatRepository @Inject constructor(
         val key = "websocket:$chatId"
         if (mutableState.value.sessionKey == sourceSessionKey) openSession(key, chatId, normalizedScope, modelPreset = null)
         return key
+    }
+
+    override suspend fun browseWorkspaceDirectories(path: String): WorkspaceDirectories =
+        // 目录由 Gateway 枚举，客户端不解释服务器文件系统。
+        api.get("/api/workspaces/directories", query = mapOf("path" to path))
+
+    override suspend fun resolveWorkspaceDirectory(path: String): WorkspaceDirectory {
+        // 解析操作可能记入服务端最近工作区，沿用有请求 ID 且断线不重放的 WebUI 命令。
+        val result = transport.requestWebUiMutation(
+            "workspace.resolve_project",
+            buildJsonObject { put("path", path) },
+        ).jsonObject
+        return WorkspaceDirectory(
+            path = result.getValue("path").jsonPrimitive.content,
+            name = result.getValue("name").jsonPrimitive.content,
+        )
     }
 
     override fun setWorkspaceScope(workspaceScope: WorkspaceScope) {

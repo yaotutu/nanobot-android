@@ -61,7 +61,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.nanobotkt.core.designsystem.NanobotTheme
 import com.nanobotkt.core.model.ChatSummary
 import com.nanobotkt.core.model.displayName
-import com.nanobotkt.feature.chat.buildWorkspaceOptions
 import com.nanobotkt.core.model.SidebarSortMode
 import com.nanobotkt.core.persistence.DensityPreference
 import com.nanobotkt.core.persistence.ThemePreference
@@ -303,9 +302,6 @@ private fun ReadyRoot(
     val selected = visibleSessions.firstOrNull { it.key == selectedKey }
     // 新会话的候选 Workspace 只来自用户已经拥有的会话元数据；同一路径在多个会话中出现时
     // 只保留一个选项，避免把会话数量误当成 Workspace 数量。
-    val workspaceOptions = remember(sortedSessions) {
-        buildWorkspaceOptions(sortedSessions.map(ChatSummary::workspaceScope))
-    }
     val requestNewConversation: () -> Unit = {
         // 新建动作只负责进入空白主题，Workspace 选择延后到 Composer，避免默认 Workspace
         // 已经满足需求时还要先打断用户一次。Composer 会在首条消息发送前捕获最终选择。
@@ -473,7 +469,6 @@ private fun ReadyRoot(
                         // Chat feature 只接收 TransportStatus 这一最小只读边界，用于顶部状态展示；
                         // WebSocket 重连与生命周期仍由 AppViewModel/Transport 管理，避免 UI 产生第二状态源。
                         transportStatus = transport.status,
-                        workspaceOptions = workspaceOptions,
                         onSessionCreated = { key ->
                             if (selectedKey != key) {
                                 // 新会话出现在 Sidebar 前继续保留 drafting guard，避免传播窗口内
