@@ -268,7 +268,7 @@ fun SettingsScreen(
             onDismiss = viewModel::dismissAppUpdateDialog,
             onCheck = viewModel::checkAppUpdate,
             onDownload = viewModel::downloadAppUpdate,
-            onForceLatestDev = viewModel::forceDownloadLatestDev,
+            onReceiveDevUpdatesChange = viewModel::setReceiveDevUpdates,
             onInstall = viewModel::installAppUpdate,
             onRetry = viewModel::retryAppUpdate,
         )

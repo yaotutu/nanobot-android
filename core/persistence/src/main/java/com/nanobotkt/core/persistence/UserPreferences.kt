@@ -109,14 +109,20 @@ class UserPreferencesRepository @Inject constructor(@param:ApplicationContext pr
     /**
      * 读取最近一次 App 更新检查时间。
      *
-     * 该值只用于“每天最多自动检查一次”的节流，不参与版本判断；版本信息始终来自
+     * 该值只用于自动检查节流，不参与版本判断；版本信息始终来自
      * BuildConfig 与 GitHub Release，避免本地持久化形成第二套版本来源。
      */
     suspend fun readLastAppUpdateCheckAtMillis(): Long? =
         context.nanobotDataStore.data.map { it[Keys.lastAppUpdateCheckAtMillis] }.firstValue()
 
-    /** 在检查开始时立即记录时间，使失败的自动请求也不会在同一天反复打扰用户。 */
+    /** 在检查开始时立即记录时间，使失败的自动请求也遵循统一的节流间隔。 */
     suspend fun writeLastAppUpdateCheckAtMillis(value: Long) = update(Keys.lastAppUpdateCheckAtMillis, value)
+
+    // null 表示尚未选择，首次由安装包类型决定；显式选择跨同包名覆盖安装保留。
+    suspend fun readReceiveDevUpdates(): Boolean? =
+        context.nanobotDataStore.data.map { it[Keys.receiveDevUpdates] }.firstValue()
+
+    suspend fun writeReceiveDevUpdates(value: Boolean) = update(Keys.receiveDevUpdates, value)
 
     private suspend fun <T> update(key: Preferences.Key<T>, value: T) { context.nanobotDataStore.edit { it[key] = value } }
 
@@ -146,6 +152,7 @@ class UserPreferencesRepository @Inject constructor(@param:ApplicationContext pr
         val v2GatewaySecretCiphertext = stringPreferencesKey("gateway_config_v2_secret_ciphertext")
         val legacyServerUrl = stringPreferencesKey("server_url")
         val legacyBootstrapSecret = stringPreferencesKey("bootstrap_secret_ciphertext")
+        val receiveDevUpdates = booleanPreferencesKey("receive_dev_app_updates")
         val lastAppUpdateCheckAtMillis = longPreferencesKey("last_app_update_check_at_millis")
     }
 }

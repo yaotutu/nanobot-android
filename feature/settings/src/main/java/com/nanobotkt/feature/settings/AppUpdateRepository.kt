@@ -7,7 +7,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
-import com.nanobotkt.core.network.GitHubReleaseAsset
+import androidx.core.content.pm.PackageInfoCompat
 import com.nanobotkt.core.network.GitHubReleaseChannel
 import com.nanobotkt.core.network.GitHubReleaseException
 import com.nanobotkt.core.network.GitHubReleaseService
@@ -28,7 +28,7 @@ interface AppUpdateRepository {
 
     suspend fun check(manual: Boolean)
     suspend fun download()
-    suspend fun forceDownloadLatestDev()
+    suspend fun setReceiveDevUpdates(enabled: Boolean)
     suspend fun requestInstall(): AppUpdateInstallRequest?
     fun onInstallerReturned()
 }
@@ -37,6 +37,8 @@ interface AppUpdateRepository {
 interface AppUpdateCheckStore {
     suspend fun readLastCheckAtMillis(): Long?
     suspend fun writeLastCheckAtMillis(value: Long)
+    suspend fun readReceiveDevUpdates(): Boolean?
+    suspend fun writeReceiveDevUpdates(value: Boolean)
 }
 
 @Singleton
@@ -48,6 +50,9 @@ class DataStoreAppUpdateCheckStore @Inject constructor(
     override suspend fun writeLastCheckAtMillis(value: Long) {
         preferences.writeLastAppUpdateCheckAtMillis(value)
     }
+    override suspend fun readReceiveDevUpdates(): Boolean? = preferences.readReceiveDevUpdates()
+    override suspend fun writeReceiveDevUpdates(value: Boolean) = preferences.writeReceiveDevUpdates(value)
+
 }
 
 /** 时间来源独立出来，只为稳定验证自动检查节流的边界，不引入后台调度框架。 */
@@ -104,6 +109,7 @@ class CacheAppUpdateStorage @Inject constructor(
 
 /** Android 未知来源权限与 FileProvider Intent 的兼容封装，不执行静默安装。 */
 interface AppUpdateInstallCoordinator {
+    fun archiveVersionCode(apk: File): Long?
     fun canInstallPackages(): Boolean
     fun permissionIntent(): Intent
     fun installerIntent(apk: File): Intent
@@ -113,6 +119,12 @@ interface AppUpdateInstallCoordinator {
 class AndroidAppUpdateInstallCoordinator @Inject constructor(
     @param:ApplicationContext private val context: Context,
 ) : AppUpdateInstallCoordinator {
+    // 下载入口可能在检查后滚动到另一版；交给安装器前以实际包名与版本号再验证一次。
+    override fun archiveVersionCode(apk: File): Long? =
+        context.packageManager.getPackageArchiveInfo(apk.absolutePath, 0)
+            ?.takeIf { it.packageName == context.packageName.removeSuffix(".debug") }
+            ?.let(PackageInfoCompat::getLongVersionCode)
+
     override fun canInstallPackages(): Boolean =
         Build.VERSION.SDK_INT < Build.VERSION_CODES.O || context.packageManager.canRequestPackageInstalls()
 
@@ -166,19 +178,35 @@ class DefaultAppUpdateRepository @Inject constructor(
     override val state: StateFlow<AppUpdateUiState> = mutable.asStateFlow()
 
     override suspend fun check(manual: Boolean) = actionMutex.withLock {
+        // 首次检查在节流判断前加载偏好，覆盖安装后也立即恢复用户的设置。
+        checkStore.readReceiveDevUpdates()?.let { enabled ->
+            mutable.value = mutable.value.copy(receiveDevUpdates = enabled)
+        }
+        checkLocked(manual)
+    }
+
+    override suspend fun setReceiveDevUpdates(enabled: Boolean) = actionMutex.withLock {
+        if (mutable.value.status is AppUpdateStatus.Installing) return@withLock
+        // 先持久化再移除旧候选，关闭测试模式后，下载重试和权限返回都不能继续安装旧 Dev 包。
+        checkStore.writeReceiveDevUpdates(enabled)
+        mutable.value = mutable.value.copy(receiveDevUpdates = enabled, status = AppUpdateStatus.Idle)
+        checkLocked(manual = true)
+    }
+
+    private suspend fun checkLocked(manual: Boolean) {
         if (mutable.value.status is AppUpdateStatus.Checking ||
             mutable.value.status is AppUpdateStatus.Downloading ||
             mutable.value.status is AppUpdateStatus.Downloaded ||
             mutable.value.status is AppUpdateStatus.Installing
         ) {
-            return@withLock
+            return
         }
 
         val now = timeSource.nowMillis()
         if (!manual) {
             val lastCheck = runCatching { checkStore.readLastCheckAtMillis() }.getOrNull()
             if (lastCheck != null && (now <= lastCheck || now - lastCheck < AUTO_CHECK_INTERVAL_MILLIS)) {
-                return@withLock
+                return
             }
         }
 
@@ -187,27 +215,30 @@ class DefaultAppUpdateRepository @Inject constructor(
         runCatching { checkStore.writeLastCheckAtMillis(now) }
         mutable.value = mutable.value.copy(status = AppUpdateStatus.Checking)
         try {
-            val remoteChannel = buildInfo.channel.toGitHubChannel()
-            val release = releaseService.fetchRelease(remoteChannel)
-            val update = AppUpdateInfo(
-                versionName = release.versionName.withChannelSuffix(buildInfo.channel),
-                channel = buildInfo.channel,
-                changelog = release.body,
-                asset = release.asset,
-            )
+            val channels = if (mutable.value.receiveDevUpdates) {
+                listOf(AppReleaseChannel.RELEASE, AppReleaseChannel.DEV)
+            } else listOf(AppReleaseChannel.RELEASE)
+            // 某渠道尚未发布属于正常空态。连接错误则重试，避免把未完整比较的结果称作最新版。
+            val update = channels.mapNotNull { channel ->
+                val release = try {
+                    releaseService.fetchRelease(channel.toGitHubChannel())
+                } catch (_: GitHubReleaseException.ReleaseNotFound) {
+                    return@mapNotNull null
+                }
+                val versionCode = release.versionCode
+                    ?: throw GitHubReleaseException.InvalidRelease("missing_version_code")
+                AppUpdateInfo(
+                    versionName = release.versionName.withChannelSuffix(channel),
+                    channel = channel,
+                    changelog = release.body,
+                    asset = release.asset,
+                    versionCode = versionCode,
+                )
+            }.maxByOrNull(AppUpdateInfo::versionCode)
             mutable.value = mutable.value.copy(
-                status = if (
-                    isAppUpdateAvailable(
-                        currentVersionName = buildInfo.versionName,
-                        currentChannel = buildInfo.channel,
-                        remoteVersionName = update.versionName,
-                        remoteChannel = update.channel,
-                    )
-                ) {
+                status = if (update != null && update.versionCode > buildInfo.versionCode) {
                     AppUpdateStatus.UpdateAvailable(update)
-                } else {
-                    AppUpdateStatus.UpToDate
-                },
+                } else AppUpdateStatus.UpToDate,
             )
         } catch (error: CancellationException) {
             mutable.value = mutable.value.copy(status = previousStable)
@@ -219,8 +250,6 @@ class DefaultAppUpdateRepository @Inject constructor(
                     AppUpdateStatus.Error(
                         message = error.toUserMessage(checking = true),
                         retryAction = AppUpdateRetryAction.CHECK,
-                        // 只有 API 限流可以被固定 dev-latest 下载地址绕过；其他失败继续走正常重试。
-                        canForceLatestDev = error is GitHubReleaseException.RateLimited,
                     )
                 } else {
                     previousStable
@@ -238,17 +267,6 @@ class DefaultAppUpdateRepository @Inject constructor(
             else -> null
         } ?: return@withLock
         downloadLocked(update)
-    }
-
-    /**
-     * GitHub API 被限流时，不再继续请求 Release JSON，而是直接下载滚动标签 dev-latest 下
-     * 名称固定的 universal APK。该 URL 仍会经过 core:network 的仓库、HTTPS 和重定向域名校验，
-     * 因此“强制”只跳过版本元数据比较，不会放宽 APK 来源，也不会尝试静默安装。
-     */
-    override suspend fun forceDownloadLatestDev() = actionMutex.withLock {
-        val error = mutable.value.status as? AppUpdateStatus.Error ?: return@withLock
-        if (!error.canForceLatestDev) return@withLock
-        downloadLocked(latestDevFallbackUpdate())
     }
 
     /** actionMutex 已由调用方持有；下载、落盘和状态推进必须作为一个不可并发动作执行。 */
@@ -293,21 +311,6 @@ class DefaultAppUpdateRepository @Inject constructor(
         }
     }
 
-    /**
-     * dev-latest 是发布流程维护的唯一滚动 Dev 标签；固定资产名由 CI 生成。
-     * 元数据不可用时无法可信获知实际版本号，因此明确展示标签名，禁止猜测远端版本。
-     */
-    private fun latestDevFallbackUpdate(): AppUpdateInfo = AppUpdateInfo(
-        versionName = FORCED_DEV_VERSION_NAME,
-        channel = AppReleaseChannel.DEV,
-        changelog = "GitHub 版本接口受到限流，已改为直接下载 dev-latest 的 universal APK。",
-        asset = GitHubReleaseAsset(
-            name = FORCED_DEV_ASSET_NAME,
-            downloadUrl = FORCED_DEV_DOWNLOAD_URL,
-            sizeBytes = null,
-        ),
-    )
-
     override suspend fun requestInstall(): AppUpdateInstallRequest? = actionMutex.withLock {
         val (update, filePath) = when (val status = mutable.value.status) {
             is AppUpdateStatus.Downloaded -> status.update to status.filePath
@@ -331,11 +334,26 @@ class DefaultAppUpdateRepository @Inject constructor(
             return@withLock null
         }
 
+        if (update.versionCode <= buildInfo.versionCode ||
+            (!mutable.value.receiveDevUpdates && update.channel == AppReleaseChannel.DEV) ||
+            installer.archiveVersionCode(apk) != update.versionCode.toLong()
+        ) {
+            mutable.value = mutable.value.copy(
+                status = AppUpdateStatus.Error(
+                    message = "安装包与检查到的新版不一致，请重新检查更新。",
+                    retryAction = AppUpdateRetryAction.CHECK,
+                ),
+            )
+            return@withLock null
+        }
+
         if (!installer.canInstallPackages()) {
             return@withLock AppUpdateInstallRequest.RequestPermission(installer.permissionIntent())
         }
 
         return@withLock try {
+            // Dev 默认开启时也要跨渠道保存，否则覆盖安装正式包后会回退到正式包的默认值。
+            checkStore.writeReceiveDevUpdates(mutable.value.receiveDevUpdates)
             val intent = installer.installerIntent(apk)
             mutable.value = mutable.value.copy(
                 status = AppUpdateStatus.Installing(update = update, filePath = apk.absolutePath),
@@ -390,9 +408,5 @@ class DefaultAppUpdateRepository @Inject constructor(
     private companion object {
         // 日常推送会连续发布，前台检查只做短时间节流，避免重复请求 GitHub。
         const val AUTO_CHECK_INTERVAL_MILLIS = 15L * 60L * 1_000L
-        const val FORCED_DEV_VERSION_NAME = "dev-latest"
-        const val FORCED_DEV_ASSET_NAME = "app-universal-dev.apk"
-        const val FORCED_DEV_DOWNLOAD_URL =
-            "https://github.com/yaotutu/nanobotkt/releases/download/dev-latest/app-universal-dev.apk"
     }
 }

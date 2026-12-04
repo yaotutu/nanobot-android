@@ -12,12 +12,12 @@
 [![Dev Release](https://img.shields.io/github/v/release/yaotutu/nanobotkt?include_prereleases&label=Current%20Dev)](https://github.com/yaotutu/nanobotkt/releases/tag/dev-latest)
 [![Android Dev Build](https://github.com/yaotutu/nanobotkt/actions/workflows/android-publish.yml/badge.svg?branch=main)](https://github.com/yaotutu/nanobotkt/actions/workflows/android-publish.yml?query=branch%3Amain)
 
-[下载 Dev 预览版](https://github.com/yaotutu/nanobotkt/releases/tag/dev-latest) · [直接下载 Universal APK](https://github.com/yaotutu/nanobotkt/releases/download/dev-latest/app-universal-dev.apk) · [提交问题](https://github.com/yaotutu/nanobotkt/issues) · [变更记录](docs/CHANGELOG.md)
+[下载正式版](https://github.com/yaotutu/nanobotkt/releases/latest) · [下载 Dev 预览版](https://github.com/yaotutu/nanobotkt/releases/tag/dev-latest) · [直接下载 Universal APK](https://github.com/yaotutu/nanobotkt/releases/download/dev-latest/app-universal-dev.apk) · [提交问题](https://github.com/yaotutu/nanobotkt/issues) · [变更记录](docs/CHANGELOG.md)
 
 </div>
 
 > [!IMPORTANT]
-> 每次推送 `main` 都会自动构建并更新下载包。NanobotKT 目前处于 **Dev 开发阶段**，仅发布 `dev-latest` Dev APK。项目尚无 Stable、正式 Release 或应用商店版本，功能、接口和数据行为仍可能调整，请勿将 Dev 包用于稳定生产环境。
+> 推送 `main` 自动发布正式版，推送 `dev` 自动发布测试版。可在设置的 App 更新对话框开启「接收测试版」，同时检查两个渠道。
 
 ## 界面预览
 
@@ -68,7 +68,7 @@ http://192.168.55.195:8765/
 
 ### 2. 选择 APK
 
-前往 [`dev-latest`](https://github.com/yaotutu/nanobotkt/releases/tag/dev-latest) 下载文件名带有 `-dev` 的 APK：
+前往 [正式版](https://github.com/yaotutu/nanobotkt/releases/latest) 下载 `-release` APK，或前往 [`dev-latest`](https://github.com/yaotutu/nanobotkt/releases/tag/dev-latest) 下载下表对应的 `-dev` APK：
 
 | APK | 适用设备 |
 | --- | --- |
@@ -77,7 +77,7 @@ http://192.168.55.195:8765/
 | `app-armeabi-v7a-dev.apk` | 较老的 32 位 ARM 设备 |
 | `app-x86_64-dev.apk` / `app-x86-dev.apk` | Android 模拟器或少数 x86 设备 |
 
-公开 Dev APK 使用固定分发签名并保持相同应用 ID，版本升级后可以直接覆盖安装。请勿使用本地 Debug APK 覆盖公开 Dev 版，否则 Android 会因签名不同拒绝安装。
+两类公开 APK 共用固定分发签名和应用 ID，版本升级后可以直接覆盖安装。请勿使用本地 Debug APK 覆盖公开 Dev 版，否则 Android 会因签名不同拒绝安装。
 
 ### 3. 安装并连接
 

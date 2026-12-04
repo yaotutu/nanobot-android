@@ -44,6 +44,7 @@ data class GitHubRelease(
     val prerelease: Boolean,
     val versionName: String,
     val asset: GitHubReleaseAsset,
+    val versionCode: Int? = null,
 )
 
 /** GitHub Release 查询与 APK 下载的最小网络契约，便于 feature 测试覆盖状态转换。 */
@@ -94,9 +95,10 @@ internal data class GitHubReleaseAssetPayload(
  * 只负责把 GitHub JSON 转换为经过安全校验的 Release。
  *
  * Dev 的 tag 固定为 dev-latest，因此版本号优先从 CHANGELOG 标题解析；正式版则严格使用
- * `v0.1.x` tag。这里不推断远端 versionCode，因为现有 Release 并未发布该字段。
+ * 正式版使用版本 tag。新发布显式声明 versionCode，旧 Dev 沿用当时的补丁号加一规则。
  */
 internal object GitHubReleaseParser {
+    private val versionCodeLine = Regex("(?m)^versionCode: ([1-9][0-9]*)[ \t]*$")
     private val formalTag = Regex("^v(\\d+\\.\\d+\\.\\d+)$")
     private val changelogVersion = Regex(
         pattern = "(?im)^#{1,6}\\s*NanobotKT\\s+v?(\\d+\\.\\d+\\.\\d+)(?:-dev)?\\s*$",
@@ -145,6 +147,10 @@ internal object GitHubReleaseParser {
             prerelease = payload.prerelease,
             versionName = versionName,
             asset = asset,
+            versionCode = versionCodeLine.find(payload.body.orEmpty())?.groupValues?.get(1)?.toIntOrNull()
+                ?: versionName.removePrefix("0.1.").toIntOrNull()
+                    ?.takeIf { channel == GitHubReleaseChannel.DEV && it in 0..1000 }
+                    ?.plus(1),
         )
     }
 

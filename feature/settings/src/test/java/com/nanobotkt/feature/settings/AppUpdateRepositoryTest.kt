@@ -67,83 +67,62 @@ class AppUpdateRepositoryTest {
         status as AppUpdateStatus.Error
         assertEquals(AppUpdateRetryAction.CHECK, status.retryAction)
         assertTrue(status.message.contains("GitHub"))
-        assertTrue(status.canForceLatestDev)
     }
 
     @Test
-    fun `ordinary network failure does not expose forced dev download`() = runBlocking {
+    fun `stable defaults to only stable and test build picks the higher release code`() = runBlocking {
         val service = FakeReleaseService().apply {
-            fetch = { throw GitHubReleaseException.Network(IOException("offline")) }
-        }
-        val repository = repository(service = service)
-
-        repository.check(manual = true)
-
-        val status = repository.state.value.status
-        assertTrue(status is AppUpdateStatus.Error)
-        status as AppUpdateStatus.Error
-        // 普通断网时固定 Dev 地址同样不可达，因此不能把所有检查错误都伪装成可强制更新。
-        assertEquals(AppUpdateRetryAction.CHECK, status.retryAction)
-        assertEquals(false, status.canForceLatestDev)
-    }
-
-    @Test
-    fun `rate limited check can directly download rolling dev asset without another metadata request`() = runBlocking {
-        val service = FakeReleaseService().apply {
-            fetch = { throw GitHubReleaseException.RateLimited() }
-        }
-        val repository = repository(service = service)
-        repository.check(manual = true)
-
-        repository.forceDownloadLatestDev()
-
-        val status = repository.state.value.status
-        assertTrue(status is AppUpdateStatus.Downloaded)
-        status as AppUpdateStatus.Downloaded
-        assertEquals(1, service.fetchCount)
-        assertEquals(1, service.downloadCount)
-        assertEquals("dev-latest", status.update.versionName)
-        assertEquals(AppReleaseChannel.DEV, status.update.channel)
-        assertEquals("app-universal-dev.apk", service.downloadedAsset?.name)
-        assertEquals(FORCED_DEV_DOWNLOAD_URL, service.downloadedAsset?.downloadUrl)
-    }
-
-    @Test
-    fun `forced dev download is ignored outside a rate limited check error`() = runBlocking {
-        val service = FakeReleaseService().apply {
-            fetch = { throw GitHubReleaseException.Network(IOException("offline")) }
-        }
-        val repository = repository(service = service)
-        repository.check(manual = true)
-        val previousStatus = repository.state.value.status
-
-        repository.forceDownloadLatestDev()
-
-        // Repository 自身再次校验限流标记，避免未来其他 UI 入口误调用时绕过正常版本检查。
-        assertSame(previousStatus, repository.state.value.status)
-        assertEquals(0, service.downloadCount)
-    }
-
-    @Test
-    fun `forced dev download failure preserves rolling asset for normal download retry`() = runBlocking {
-        val service = FakeReleaseService().apply {
-            fetch = { throw GitHubReleaseException.RateLimited() }
-            download = { _, _, _ ->
-                throw GitHubReleaseException.Network(IOException("offline"))
+            fetch = { channel ->
+                // 版本名不能参与排序；这里刻意让测试包的展示版本更大。
+                if (channel == GitHubReleaseChannel.RELEASE) release("0.1.6", code = 10)
+                else release("0.1.20", code = 9)
             }
         }
-        val repository = repository(service = service)
+        val stable = repository(service = service)
+        stable.check(manual = true)
+        assertEquals(listOf(GitHubReleaseChannel.RELEASE), service.queriedChannels)
+        val dev = repository(service = service, channel = AppReleaseChannel.DEV)
+        dev.check(manual = true)
+        val chosen = dev.state.value.status as AppUpdateStatus.UpdateAvailable
+        assertEquals(AppReleaseChannel.RELEASE, chosen.update.channel)
+        assertEquals(10, chosen.update.versionCode)
+    }
+
+    @Test
+    fun `turning off test builds discards a download and waits for a newer stable build`() = runBlocking {
+        val service = FakeReleaseService().apply {
+            fetch = { channel ->
+                if (channel == GitHubReleaseChannel.RELEASE) release("0.1.5", code = 6)
+                else release("0.1.6", code = 7)
+            }
+        }
+        val store = FakeCheckStore()
+        val dev = repository(service = service, checkStore = store, channel = AppReleaseChannel.DEV)
+        dev.check(manual = true)
+        dev.download()
+        assertTrue(dev.state.value.status is AppUpdateStatus.Downloaded)
+        dev.setReceiveDevUpdates(false)
+        assertEquals(false, store.receiveDev)
+        assertSame(AppUpdateStatus.UpToDate, dev.state.value.status)
+        assertEquals(null, dev.requestInstall())
+    }
+
+    @Test
+    fun `persisted opt in carries over to stable and excludes archive version mismatch`() = runBlocking {
+        val service = FakeReleaseService().apply {
+            fetch = { channel ->
+                if (channel == GitHubReleaseChannel.RELEASE) throw GitHubReleaseException.ReleaseNotFound()
+                release("0.1.6", code = 7)
+            }
+        }
+        val repository = repository(service, checkStore = FakeCheckStore().apply { receiveDev = true })
         repository.check(manual = true)
-
-        repository.forceDownloadLatestDev()
-
-        val status = repository.state.value.status
-        assertTrue(status is AppUpdateStatus.Error)
-        status as AppUpdateStatus.Error
-        assertEquals(AppUpdateRetryAction.DOWNLOAD, status.retryAction)
-        assertEquals("dev-latest", status.update?.versionName)
-        assertEquals(AppReleaseChannel.DEV, status.update?.channel)
-        assertEquals("app-universal-dev.apk", status.update?.asset?.name)
+        assertEquals(true, repository.state.value.receiveDevUpdates)
+        assertEquals(AppReleaseChannel.DEV, (repository.state.value.status as AppUpdateStatus.UpdateAvailable).update.channel)
+        repository.download()
+        // 模拟滚动入口返回了不同版本，安装阶段必须拦截并要求重新查询。
+        assertEquals(null, repository.requestInstall())
+        assertEquals(AppUpdateRetryAction.CHECK, (repository.state.value.status as AppUpdateStatus.Error).retryAction)
     }
 
     @Test
@@ -193,6 +172,7 @@ class AppUpdateRepositoryTest {
         service: FakeReleaseService,
         checkStore: FakeCheckStore = FakeCheckStore(),
         nowMillis: () -> Long = { NOW_MILLIS },
+        channel: AppReleaseChannel = AppReleaseChannel.RELEASE,
     ): DefaultAppUpdateRepository = DefaultAppUpdateRepository(
         releaseService = service,
         checkStore = checkStore,
@@ -201,6 +181,7 @@ class AppUpdateRepositoryTest {
             override fun nowMillis(): Long = nowMillis.invoke()
         },
         installer = object : AppUpdateInstallCoordinator {
+            override fun archiveVersionCode(apk: File): Long? = null
             override fun canInstallPackages(): Boolean = true
             override fun permissionIntent(): Intent = error("本测试不进入安装权限流程")
             override fun installerIntent(apk: File): Intent = error("本测试不启动系统安装器")
@@ -208,14 +189,13 @@ class AppUpdateRepositoryTest {
         buildInfo = AppUpdateBuildInfo(
             versionName = "0.1.5",
             versionCode = 6,
-            channel = AppReleaseChannel.RELEASE,
+            channel = channel,
         ),
     )
 
     private class FakeReleaseService : GitHubReleaseService {
         var fetchCount: Int = 0
-        var downloadCount: Int = 0
-        var downloadedAsset: GitHubReleaseAsset? = null
+        val queriedChannels = mutableListOf<GitHubReleaseChannel>()
         var fetch: suspend (GitHubReleaseChannel) -> GitHubRelease = { release("0.1.5") }
         var download: suspend (GitHubReleaseAsset, File, (Long, Long?) -> Unit) -> Unit =
             { asset, destination, onProgress ->
@@ -226,6 +206,7 @@ class AppUpdateRepositoryTest {
 
         override suspend fun fetchRelease(channel: GitHubReleaseChannel): GitHubRelease {
             fetchCount += 1
+            queriedChannels += channel
             return fetch(channel)
         }
 
@@ -234,15 +215,16 @@ class AppUpdateRepositoryTest {
             destination: File,
             onProgress: (downloadedBytes: Long, totalBytes: Long?) -> Unit,
         ) {
-            // 记录真实交给网络层的资产，测试才能证明强制路径没有再次依赖 Release 元数据。
-            downloadCount += 1
-            downloadedAsset = asset
             download(asset, destination, onProgress)
         }
     }
 
     private class FakeCheckStore : AppUpdateCheckStore {
         var lastCheckAtMillis: Long? = null
+        var receiveDev: Boolean? = null
+
+        override suspend fun readReceiveDevUpdates(): Boolean? = receiveDev
+        override suspend fun writeReceiveDevUpdates(value: Boolean) { receiveDev = value }
 
         override suspend fun readLastCheckAtMillis(): Long? = lastCheckAtMillis
 
@@ -270,15 +252,14 @@ class AppUpdateRepositoryTest {
 
     private companion object {
         const val NOW_MILLIS = 1_800_000_000_000L
-        const val FORCED_DEV_DOWNLOAD_URL =
-            "https://github.com/yaotutu/nanobotkt/releases/download/dev-latest/app-universal-dev.apk"
 
-        fun release(version: String): GitHubRelease = GitHubRelease(
+        fun release(version: String, code: Int = version.substringAfterLast('.').toInt() + 1): GitHubRelease = GitHubRelease(
             tagName = "v$version",
             releaseName = "NanobotKT $version",
             body = "# NanobotKT $version",
             prerelease = false,
             versionName = version,
+            versionCode = code,
             asset = GitHubReleaseAsset(
                 name = "app-universal-release.apk",
                 downloadUrl = "https://github.com/yaotutu/nanobotkt/releases/download/v$version/app-universal-release.apk",

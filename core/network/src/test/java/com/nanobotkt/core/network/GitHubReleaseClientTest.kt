@@ -18,14 +18,16 @@ class GitHubReleaseClientTest {
             json = json,
             raw = releaseJson(
                 tag = "v0.1.5",
-                body = "# NanobotKT 0.1.5\n\n- 更新设置页",
+                body = "# NanobotKT 0.1.5\n\nversionCode: 42",
                 assetName = "app-universal-release.apk",
             ),
             channel = GitHubReleaseChannel.RELEASE,
         )
 
         assertEquals("0.1.5", release.versionName)
-        assertEquals("# NanobotKT 0.1.5\n\n- 更新设置页", release.body)
+        // 正式版使用显式的统一版本号，不能根据 tag 的补丁号推断。
+        assertEquals("# NanobotKT 0.1.5\n\nversionCode: 42", release.body)
+        assertEquals(42, release.versionCode)
         assertEquals("app-universal-release.apk", release.asset.name)
         assertEquals(1024L, release.asset.sizeBytes)
     }
@@ -106,6 +108,7 @@ class GitHubReleaseClientTest {
 
         // body 是当前发布流程的稳定版本来源，应优先于可能滞后的 Release title。
         assertEquals("0.1.6", release.versionName)
+        assertEquals(7, release.versionCode)
     }
 
     @Test
