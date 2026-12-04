@@ -98,7 +98,7 @@ adb -s HGR496PP shell am start -W -n com.nanobotkt.debug/com.nanobotkt.MainActiv
 
 ## 6. 提交与发布
 
-常规开发按 **验证 → 暂存 → 提交 → 推送** 收尾。只暂存本轮验证通过的文件，提交前检查 `git diff --cached --stat` 与 `git diff --cached --check`，提交后核对工作区和提交哈希。常规开发提交普通推送到 `origin/main`；先核对待推送历史，混入其他任务、上游不明或远端拒绝时报告。
+常规开发按 **验证 → 暂存 → 提交 → 推送** 收尾。只暂存本轮验证通过的文件，提交前检查 `git diff --cached --stat` 与 `git diff --cached --check`，提交后核对工作区和提交哈希。每次代码整理并提交后，必须立即普通推送到 `origin/main` 并核对远端提交，无需另行确认。「整理代码」「提交」均按完整流程收尾，除非用户明确要求只提交到本地或暂缓推送。推送前核对待推送历史，上游不明、含归属不明的提交或远端拒绝时报告具体阻塞。
 
 未经明确授权，禁止 reset、覆盖式 checkout、clean、递归删除或移动未知目录、改写历史、强推、创建 PR 或删除远端分支。凭据、令牌、Cookie、会话信息、Provider Key、私钥和真实用户数据不得进入代码、日志、截图、测试产物或提交；APK、缓存和临时文件也不入库。
 
