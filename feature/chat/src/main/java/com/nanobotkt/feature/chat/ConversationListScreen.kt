@@ -247,6 +247,7 @@ fun ConversationListDrawerContent(
     onArchive: (String) -> Unit,
     onDelete: (ConversationListItem) -> Unit,
     queryState: TextFieldState = rememberTextFieldState(),
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainer,
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
         // Drawer 不是 BottomSheet，不能依赖聊天页底部已经移除的会话入口。
@@ -271,8 +272,8 @@ fun ConversationListDrawerContent(
                     )
                 }
             },
-            // 标题和列表使用同一容器色，横屏侧栏与竖屏抽屉保持一致。
-            colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+            // 保持标题和列表同色，调用方按双栏或抽屉选择容器角色。
+            colors = TopAppBarDefaults.topAppBarColors(containerColor = containerColor),
             // ModalDrawerSheet 已经负责系统栏 inset；清除 TopAppBar 的重复 inset，避免标题栏
             // 在不同设备上出现额外的顶部空白，同时保留 Material 3 的标准排版和触控目标。
             windowInsets = WindowInsets(0, 0, 0, 0),
@@ -291,7 +292,7 @@ fun ConversationListDrawerContent(
             showHeader = false,
             queryState = queryState,
             // 导航容器从标题贯穿到列表底部，独立会话页仍沿用自己的页面背景。
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            containerColor = containerColor,
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f),

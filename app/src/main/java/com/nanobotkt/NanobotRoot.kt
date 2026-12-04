@@ -377,11 +377,15 @@ private fun ReadyRoot(
     }
 
     // 两种容器共用查询、列表快照和回调；窗口变化不触碰当前会话、草稿或 Repository。
+    // 双栏是一张连续的页面，靠分隔线和选中态区分导航；窄窗抽屉沿用独立容器色。
+    val conversationPaneColor = if (wideChat) MaterialTheme.colorScheme.surface
+        else MaterialTheme.colorScheme.surfaceContainer
     val conversationPane: @Composable () -> Unit = {
         ConversationListDrawerContent(
             items = conversationItems,
             selectedKey = selectedKey,
             queryState = conversationQuery,
+            containerColor = conversationPaneColor,
             onSelect = { item ->
                 if (!wideChat) closeDrawer()
                 appViewModel.selectSession(item.key)
@@ -417,16 +421,20 @@ private fun ReadyRoot(
                 AppDestination.CHAT -> Row(Modifier.fillMaxSize()) {
                     if (wideChat) {
                         Surface(
-                            modifier = Modifier.width(320.dp).fillMaxHeight()
-                                .windowInsetsPadding(
+                            modifier = Modifier.width(320.dp).fillMaxHeight(),
+                            color = conversationPaneColor,
+                        ) {
+                            // 系统栏边距只约束可交互内容；外层背景覆盖系统栏，避免上下出现断色。
+                            Box(
+                                Modifier.fillMaxSize().windowInsetsPadding(
                                     WindowInsets.systemBars.only(
                                         WindowInsetsSides.Top + WindowInsetsSides.Bottom + WindowInsetsSides.Start,
                                     ),
                                 ),
-                            // 用 Material 容器色区分导航和正文，两种会话容器保持同一层级。
-                            color = MaterialTheme.colorScheme.surfaceContainer,
-                            content = conversationPane,
-                        )
+                            ) {
+                                conversationPane()
+                            }
+                        }
                         VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     }
                     // 聊天内容保持在同一个组合位置，窗口宽度变化不会重建滚动和编辑状态。

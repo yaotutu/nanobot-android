@@ -364,7 +364,8 @@ fun ChatScreen(
 
     // 页面骨架固定为“顶部状态栏 + 中间消息区 + 底部 Composer”。
     // Composer 不再覆盖消息列表，因此消息区只需要负责自己的滚动和跳转。
-    Column(modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    // 与双栏会话区和标准顶部栏共用 surface，动态色下也保持整页底色连续。
+    Column(modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
         ChatTopStatusBar(
             title = title,
             transportStatus = transportStatus,
