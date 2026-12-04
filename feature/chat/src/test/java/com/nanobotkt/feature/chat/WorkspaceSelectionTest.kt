@@ -15,6 +15,14 @@ class WorkspaceSelectionTest {
     private val catalog = WorkspacesPayload(1, DefaultAccessMode.DEFAULT, defaultScope, WorkspaceControls(true, false))
 
     @Test
+    fun expandedPickerRequiresRoomForBothPanes() {
+        // 600dp 竖屏平板也能使用双栏，宽但低的窗口仍保留手机布局。
+        assertEquals(false, usesExpandedWorkspacePicker(599, 800))
+        assertEquals(false, usesExpandedWorkspacePicker(850, 479))
+        assertEquals(true, usesExpandedWorkspacePicker(600, 480))
+    }
+
+    @Test
     fun currentGatewayCatalogDoesNotRequireLegacyFullAccessFlag() {
         // 旧字段缺失不能让整个目录响应解析失败；收藏、最近和浏览能力仍应保留。
         val decoded = Json.decodeFromString<WorkspacesPayload>(

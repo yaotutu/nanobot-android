@@ -73,6 +73,15 @@ class WorkspaceSelectionUiTest {
         }
 
         composeRule.onNodeWithTag(NEW_TOPIC_WORKSPACE_SELECTOR_TEST_TAG).performClick()
+        // 双栏让快捷位置与目录同时可见；窄窗继续从工具栏按需打开快捷位置。
+        val window = context.resources.configuration
+        val locations = composeRule.onNodeWithTag(WORKSPACE_LOCATIONS_PANE_TEST_TAG)
+        if (usesExpandedWorkspacePicker(window.screenWidthDp, window.screenHeightDp)) {
+            locations.assertIsDisplayed()
+            composeRule.onNodeWithText(context.getString(R.string.workspace_default_project)).assertIsDisplayed()
+        } else {
+            locations.assertDoesNotExist()
+        }
         composeRule.onNodeWithText(child.name).assertIsDisplayed().performClick()
         composeRule.onNodeWithText(sub.name).assertIsDisplayed()
         composeRule.runOnIdle { assertEquals(null, selected) }

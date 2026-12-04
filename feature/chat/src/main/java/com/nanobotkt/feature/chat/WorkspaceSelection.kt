@@ -1,13 +1,20 @@
 package com.nanobotkt.feature.chat
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
@@ -20,6 +27,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -33,12 +42,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import com.nanobotkt.core.model.WorkspaceAccessMode
 import com.nanobotkt.core.model.WorkspaceDirectories
 import com.nanobotkt.core.model.WorkspaceDirectory
@@ -138,6 +150,9 @@ private fun NewTopicWorkspaceDialog(
 ) {
     val defaultScope = catalog.defaultScope
     val canBrowse = catalog.controls.canBrowseDirectories && browseWorkspace != null
+    val window = LocalConfiguration.current
+    // 用窗口空间决定布局；手机分屏或低矮横屏保留单栏，不按设备型号判断。
+    val expanded = canBrowse && usesExpandedWorkspacePicker(window.screenWidthDp, window.screenHeightDp)
     // 路径栏和目录列表在同一个选择器里。浏览和编辑只改弹窗状态，明确确认才更新草稿。
     var path by rememberSaveable(currentScope.projectPath) { mutableStateOf(currentScope.projectPath) }
     var browsePath by rememberSaveable(currentScope.projectPath) { mutableStateOf(currentScope.projectPath) }
@@ -206,103 +221,150 @@ private fun NewTopicWorkspaceDialog(
     val recent = catalog.recentProjects.filter { directory -> favorites.none { it.path == directory.path } }
         .distinctBy(WorkspaceDirectory::path)
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.change_workspace)) },
-        text = {
-            LazyColumn(Modifier.heightIn(max = 440.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                item {
-                    OutlinedTextField(
-                        value = path,
-                        onValueChange = {
-                            path = it
-                            resolveFailed = false
-                        },
-                        enabled = available,
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                        label = { Text(stringResource(R.string.workspace_manual_path)) },
-                        isError = path.isNotBlank() && !validPath,
-                        supportingText = {
-                            val hint = if (path.isNotBlank() && !validPath) R.string.workspace_absolute_path_required
-                                else R.string.workspace_server_path_hint
-                            Text(stringResource(hint))
-                        },
-                        keyboardOptions = KeyboardOptions(imeAction = if (canBrowse) ImeAction.Go else ImeAction.Done),
-                        keyboardActions = KeyboardActions(onGo = {
-                            if (canBrowse && available && validPath) navigate(path.trim())
-                        }),
-                    )
+    fun LazyListScope.locationRows(showDefault: Boolean) {
+        if (showDefault) item {
+            // 平板快捷位置常驻；切换位置后右侧目录更新，当前项以选中底色表示。
+            WorkspaceDirectoryRow(
+                WorkspaceDirectory(defaultScope.projectPath, stringResource(R.string.workspace_default_project)),
+                enabled = available,
+                highlighted = sameWorkspacePath(defaultScope.projectPath, browsePath),
+            ) { navigate(defaultScope.projectPath) }
+        }
+        listOf(R.string.workspace_favorites to favorites, R.string.workspace_recent to recent)
+            .forEach { (heading, projects) ->
+                if (projects.isNotEmpty()) {
+                    item {
+                        Text(
+                            stringResource(heading),
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                    }
+                    items(projects, key = WorkspaceDirectory::path) { project ->
+                        WorkspaceDirectoryRow(
+                            project,
+                            enabled = available,
+                            showPath = !expanded,
+                            highlighted = expanded && sameWorkspacePath(project.path, browsePath),
+                        ) { navigate(project.path) }
+                    }
                 }
-                item {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        if (canBrowse) {
-                            TextButton(enabled = available && page?.parent != null, onClick = {
-                                page?.parent?.let(::navigate)
-                            }) { Text(stringResource(R.string.workspace_parent_directory)) }
-                            TextButton(enabled = available && validPath, onClick = { navigate(path.trim()) }) {
-                                Text(stringResource(R.string.workspace_open_directory))
+            }
+    }
+
+    val directoryPane: @Composable (Modifier) -> Unit = { modifier ->
+        LazyColumn(modifier.heightIn(max = 440.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            item {
+                OutlinedTextField(
+                    value = path,
+                    onValueChange = {
+                        path = it
+                        resolveFailed = false
+                    },
+                    enabled = available,
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text(stringResource(R.string.workspace_manual_path)) },
+                    isError = path.isNotBlank() && !validPath,
+                    supportingText = {
+                        val hint = if (path.isNotBlank() && !validPath) R.string.workspace_absolute_path_required
+                            else R.string.workspace_server_path_hint
+                        Text(stringResource(hint))
+                    },
+                    keyboardOptions = KeyboardOptions(imeAction = if (canBrowse) ImeAction.Go else ImeAction.Done),
+                    keyboardActions = KeyboardActions(onGo = {
+                        if (canBrowse && available && validPath) navigate(path.trim())
+                    }),
+                )
+            }
+            item {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (canBrowse) {
+                        TextButton(enabled = available && page?.parent != null, onClick = {
+                            page?.parent?.let(::navigate)
+                        }) { Text(stringResource(R.string.workspace_parent_directory)) }
+                        TextButton(enabled = available && validPath, onClick = { navigate(path.trim()) }) {
+                            Text(stringResource(R.string.workspace_open_directory))
+                        }
+                        if (!expanded && (favorites.isNotEmpty() || recent.isNotEmpty())) {
+                            TextButton(enabled = available, onClick = { showLocations = !showLocations }) {
+                                Text(stringResource(if (showLocations) R.string.workspace_browse else R.string.workspace_locations))
                             }
-                            if (favorites.isNotEmpty() || recent.isNotEmpty()) {
-                                TextButton(enabled = available, onClick = { showLocations = !showLocations }) {
-                                    Text(stringResource(if (showLocations) R.string.workspace_browse else R.string.workspace_locations))
-                                }
-                            }
+                        }
+                        if (!expanded) {
                             TextButton(enabled = available, onClick = { navigate(defaultScope.projectPath) }) {
                                 Text(stringResource(R.string.workspace_default_project))
                             }
-                        } else {
-                            TextButton(enabled = available, onClick = { onSelect(defaultScope) }) {
-                                Text(stringResource(R.string.workspace_use_default))
-                            }
+                        }
+                    } else {
+                        TextButton(enabled = available, onClick = { onSelect(defaultScope) }) {
+                            Text(stringResource(R.string.workspace_use_default))
                         }
                     }
                 }
+            }
 
-                if (resolveFailed) item {
-                    Text(stringResource(R.string.workspace_resolve_failed), color = MaterialTheme.colorScheme.error)
-                }
-                if (resolving) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+            if (resolveFailed) item {
+                Text(stringResource(R.string.workspace_resolve_failed), color = MaterialTheme.colorScheme.error)
+            }
+            if (resolving) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
 
-                if (canBrowse && !showLocations) {
-                    item {
-                        OutlinedTextField(
-                            value = query,
-                            onValueChange = { query = it },
-                            enabled = available,
-                            modifier = Modifier.fillMaxWidth(),
-                            singleLine = true,
-                            label = { Text(stringResource(R.string.workspace_filter_directories)) },
-                        )
-                    }
-                    when {
-                        browseFailed -> item {
-                            Text(stringResource(R.string.workspace_browse_failed))
-                            TextButton(enabled = available, onClick = { reload += 1 }) {
-                                Text(stringResource(R.string.workspace_open_directory))
-                            }
-                        }
-                        page == null -> item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
-                        else -> {
-                            if (page.entries.isEmpty()) item { Text(stringResource(R.string.workspace_no_directories)) }
-                            items(page.entries, key = WorkspaceDirectory::path) { directory ->
-                                WorkspaceDirectoryRow(directory, available) { navigate(directory.path) }
-                            }
-                            if (page.truncated) item { Text(stringResource(R.string.workspace_directories_truncated)) }
-                        }
-                    }
-                } else {
-                    // 快捷位置与子目录使用同一种导航规则。点击后只预览，不提前确认工作区。
-                    listOf(R.string.workspace_favorites to favorites, R.string.workspace_recent to recent)
-                        .forEach { (heading, projects) ->
-                            if (projects.isNotEmpty()) {
-                                item { Text(stringResource(heading), style = MaterialTheme.typography.titleSmall) }
-                                items(projects, key = WorkspaceDirectory::path) { project ->
-                                    WorkspaceDirectoryRow(project, available, showPath = true) { navigate(project.path) }
-                                }
-                            }
-                        }
+            if (canBrowse && (expanded || !showLocations)) {
+                item {
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        enabled = available,
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text(stringResource(R.string.workspace_filter_directories)) },
+                    )
                 }
+                when {
+                    browseFailed -> item {
+                        Text(stringResource(R.string.workspace_browse_failed))
+                        TextButton(enabled = available, onClick = { reload += 1 }) {
+                            Text(stringResource(R.string.workspace_open_directory))
+                        }
+                    }
+                    page == null -> item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+                    else -> {
+                        if (page.entries.isEmpty()) item { Text(stringResource(R.string.workspace_no_directories)) }
+                        items(page.entries, key = WorkspaceDirectory::path) { directory ->
+                            WorkspaceDirectoryRow(directory, available) { navigate(directory.path) }
+                        }
+                        if (page.truncated) item { Text(stringResource(R.string.workspace_directories_truncated)) }
+                    }
+                }
+            } else {
+                locationRows(showDefault = false)
+            }
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        modifier = if (expanded) Modifier.padding(horizontal = 24.dp).widthIn(max = 840.dp).fillMaxWidth()
+            else Modifier,
+        properties = DialogProperties(usePlatformDefaultWidth = !expanded),
+        title = { Text(stringResource(R.string.change_workspace)) },
+        text = {
+            if (expanded) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 440.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    Surface(
+                        modifier = Modifier.width(176.dp).fillMaxHeight().testTag(WORKSPACE_LOCATIONS_PANE_TEST_TAG),
+                        shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    ) {
+                        LazyColumn { locationRows(showDefault = true) }
+                    }
+                    directoryPane(Modifier.weight(1f))
+                }
+            } else {
+                directoryPane(Modifier.fillMaxWidth())
             }
         },
         confirmButton = {
@@ -323,10 +385,19 @@ private fun WorkspaceDirectoryRow(
     directory: WorkspaceDirectory,
     enabled: Boolean,
     showPath: Boolean = false,
+    highlighted: Boolean = false,
     onOpen: () -> Unit,
 ) {
     ListItem(
-        modifier = Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onOpen),
+        modifier = if (highlighted) {
+            Modifier.selectable(selected = true, enabled = enabled, onClick = onOpen)
+        } else {
+            Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onOpen)
+        },
+        colors = ListItemDefaults.colors(
+            containerColor = if (highlighted) MaterialTheme.colorScheme.secondaryContainer
+                else Color.Transparent,
+        ),
         headlineContent = { Text(directory.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         supportingContent = if (showPath) {
             { Text(directory.path, maxLines = 1, overflow = TextOverflow.Ellipsis) }
@@ -336,4 +407,8 @@ private fun WorkspaceDirectoryRow(
     )
 }
 
+internal fun usesExpandedWorkspacePicker(widthDp: Int, heightDp: Int): Boolean =
+    widthDp >= 600 && heightDp >= 480
+
+internal const val WORKSPACE_LOCATIONS_PANE_TEST_TAG = "workspace_locations_pane"
 internal const val NEW_TOPIC_WORKSPACE_SELECTOR_TEST_TAG = "new_topic_workspace_selector"
