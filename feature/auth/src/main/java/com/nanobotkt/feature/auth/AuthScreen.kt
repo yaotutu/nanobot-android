@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -25,8 +27,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -35,7 +35,6 @@ import androidx.compose.ui.unit.dp
 import com.nanobotkt.core.network.GatewayServerAddressError
 import com.nanobotkt.core.network.GatewayServerAddressResult
 import com.nanobotkt.core.network.normalizeGatewayServerAddress
-import com.nanobotkt.core.designsystem.R as DesignR
 
 @Composable
 fun AuthScreen(
@@ -77,12 +76,13 @@ fun AuthScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                // 猫脸与桌面和启动画面共用资源，标题已提供页面语义。
+                // 与设置页的 Gateway 项使用同一个服务器图标。标题已说明用途，
+                // 因此图标作为视觉提示即可，避免读屏重复播报。
                 Icon(
-                    painter = painterResource(DesignR.drawable.nanobot_mark),
+                    imageVector = Icons.Outlined.Dns,
                     contentDescription = null,
-                    modifier = Modifier.size(56.dp),
-                    tint = Color.Unspecified,
+                    modifier = Modifier.size(32.dp),
+                    tint = MaterialTheme.colorScheme.primary,
                 )
                 Text(stringResource(R.string.auth_title), style = MaterialTheme.typography.headlineSmall)
                 Text(
