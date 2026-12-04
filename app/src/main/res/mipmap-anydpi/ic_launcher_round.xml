@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 7.x 的桌面直接绘制底板和猫脸，图标外形由普通版或圆形版资源决定。 -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="oval">
+            <size android:width="48dp" android:height="48dp" />
+            <solid android:color="@color/nanobot_launcher_background" />
+        </shape>
+    </item>
+    <item>
+        <inset android:drawable="@drawable/nanobot_mark" android:inset="18%" />
+    </item>
+</layer-list>

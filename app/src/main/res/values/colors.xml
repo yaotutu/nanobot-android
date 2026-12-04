@@ -4,8 +4,10 @@
         这些资源只服务于 Android View/启动窗口；Compose 内容的正式颜色仍由
         core:designsystem 中的 Material 3 ColorScheme 统一提供。
     -->
-    <color name="md3_light_background">#FFFFFBFE</color>
-    <color name="md3_light_primary">#FF6750A4</color>
-    <color name="md3_dark_background">#FF1C1B1F</color>
-    <color name="md3_dark_primary">#FFD0BCFF</color>
+    <color name="md3_light_background">#FFF9FAFB</color>
+    <color name="md3_light_primary">#FF415F91</color>
+    <color name="md3_dark_background">#FF151719</color>
+    <color name="md3_dark_primary">#FFAAC7FF</color>
+    <!-- 固定桌面底色与 Compose 浅色主题的 primaryContainer 对齐。 -->
+    <color name="nanobot_launcher_background">#FFD6E3FF</color>
 </resources>

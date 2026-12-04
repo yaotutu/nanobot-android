@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material3.Button
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ModalDrawerSheet
@@ -47,8 +46,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -81,6 +82,7 @@ import com.nanobotkt.feature.sidebar.SidebarUiState
 import com.nanobotkt.feature.sidebar.SidebarViewModel
 import java.util.Locale
 import kotlinx.coroutines.launch
+import com.nanobotkt.core.designsystem.R as DesignR
 
 
 @Composable
@@ -126,7 +128,13 @@ fun NanobotRoot(appViewModel: AppViewModel) {
 private fun LoadingScreen() {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Icon(Icons.Rounded.SmartToy, contentDescription = null, Modifier.size(56.dp), tint = MaterialTheme.colorScheme.primary)
+            // 猫脸承接系统启动画面，连接状态由下方进度和文字表达。
+            Icon(
+                painter = painterResource(DesignR.drawable.nanobot_mark),
+                contentDescription = null,
+                modifier = Modifier.size(56.dp),
+                tint = Color.Unspecified,
+            )
             CircularProgressIndicator()
             Text(stringResource(R.string.connecting_gateway), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -145,11 +153,12 @@ internal fun UnreachableScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            // 品牌标记保持固定配色，错误信息由标题和下方正文表达。
             Icon(
-                Icons.Rounded.SmartToy,
+                painter = painterResource(DesignR.drawable.nanobot_mark),
                 contentDescription = null,
                 modifier = Modifier.size(56.dp),
-                tint = MaterialTheme.colorScheme.error,
+                tint = Color.Unspecified,
             )
             Text(stringResource(R.string.gateway_unreachable), style = MaterialTheme.typography.headlineSmall)
             // 临时故障保留完整配置，因此明确展示当前重试目标，并同时提供“重试当前”

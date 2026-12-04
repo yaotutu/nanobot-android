@@ -9,8 +9,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -27,6 +25,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import com.nanobotkt.core.network.GatewayServerAddressError
 import com.nanobotkt.core.network.GatewayServerAddressResult
 import com.nanobotkt.core.network.normalizeGatewayServerAddress
+import com.nanobotkt.core.designsystem.R as DesignR
 
 @Composable
 fun AuthScreen(
@@ -76,11 +77,12 @@ fun AuthScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
+                // 猫脸与桌面和启动画面共用资源，标题已提供页面语义。
                 Icon(
-                    imageVector = Icons.Rounded.SmartToy,
+                    painter = painterResource(DesignR.drawable.nanobot_mark),
                     contentDescription = null,
                     modifier = Modifier.size(56.dp),
-                    tint = MaterialTheme.colorScheme.primary,
+                    tint = Color.Unspecified,
                 )
                 Text(stringResource(R.string.auth_title), style = MaterialTheme.typography.headlineSmall)
                 Text(
