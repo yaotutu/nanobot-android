@@ -26,7 +26,7 @@ git rev-parse origin/main
 git branch -vv
 ```
 
-- `main` 是默认且唯一的长期分支，日常开发与 Dev、正式发布均在此分支进行。保留归属不明的文件和已有变更。
+- `main` 是默认且唯一的长期分支，日常开发与自动发布均在此分支进行。保留归属不明的文件和已有变更。
 - 按用户授权的范围完成实现、检查、真机验收和 Git 收尾。检查失败时先定位并复跑；只有范围、授权或外部条件需要用户决定时才暂停对应步骤。
 - 改动集中在当前任务。确需协作时按文件划定写入范围，最终由主执行者核对实际改动和验证结果。
 
@@ -102,9 +102,7 @@ adb -s HGR496PP shell am start -W -n com.nanobotkt.debug/com.nanobotkt.MainActiv
 
 未经明确授权，禁止 reset、覆盖式 checkout、clean、递归删除或移动未知目录、改写历史、强推、创建 PR 或删除远端分支。凭据、令牌、Cookie、会话信息、Provider Key、私钥和真实用户数据不得进入代码、日志、截图、测试产物或提交；APK、缓存和临时文件也不入库。
 
-[发布手册](docs/RELEASE.md) 是版本递增、Dev 预发布和正式 Release 的唯一入口。只有明确要求发布才运行 `scripts/release.sh dev` 或 `scripts/release.sh release`，两种模式都在 `main` 执行。不要手工制造版本提交、让 Actions 改版本或分发 Debug APK。发布推送、tag、GitHub Release 与 `dev-latest` 的变更按授权流程执行。
-
-用户调用 `$nanobotkt-dev-release` 或明确要求 Dev 收尾发布闭环时，使用 [Dev 发布技能](.codex/skills/nanobotkt-dev-release/SKILL.md)，跟进对应 CI 至结果明确。Dev 版本准备提交生成后，临时 CI 故障重跑原 run 的失败 jobs；代码或 workflow 故障修复并提交后，在当前 `main` HEAD 以 `workflow_dispatch` 重建同一版本。
+推送 `main` 即触发 [自动构建与发布](docs/RELEASE.md)。Actions 分配版本并更新手机的下载入口。使用稳定签名，禁止分发 Debug APK。发布失败时重跑原 workflow 或提交修复后重新推送。
 
 ## 7. 交付汇总
 

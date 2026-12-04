@@ -76,7 +76,7 @@ class SettingsViewModel @Inject constructor(
     fun oauthLogout(name: String) = viewModelScope.launch { repository.oauthLogout(name) }
     fun checkVersion() = viewModelScope.launch { repository.checkVersion() }
 
-    /** 进入 Settings 时执行轻量自动检查；Repository 负责一天一次节流和静默失败。 */
+    /** 打开聊天或 Settings 时执行轻量自动检查；Repository 负责请求节流和静默失败。 */
     fun autoCheckAppUpdate() = viewModelScope.launch {
         appUpdateRepository.check(manual = false)
     }

@@ -18,16 +18,12 @@ object AppModule {
 
     /**
      * Settings feature 只能消费真实构建版本，不能自行读取 version.properties 或维护常量。
-     * debug 不是用户发布渠道；本地调试时按正式 Release 查询，dev 构建则只查询 dev-latest。
+     * 自动发布只维护 dev-latest；本地 Debug 查询同一下载入口以验证更新提示。
      */
     @Provides
     fun provideAppUpdateBuildInfo(): AppUpdateBuildInfo = AppUpdateBuildInfo(
         versionName = BuildConfig.VERSION_NAME,
         versionCode = BuildConfig.VERSION_CODE,
-        channel = if (BuildConfig.BUILD_TYPE == "dev") {
-            AppReleaseChannel.DEV
-        } else {
-            AppReleaseChannel.RELEASE
-        },
+        channel = AppReleaseChannel.DEV,
     )
 }

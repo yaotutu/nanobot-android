@@ -10,8 +10,7 @@ plugins {
 
 fun String.asBuildConfigString(): String = "\"${replace("\"", "\\\"")}\""
 
-// 版本号集中放在仓库根目录，避免把发布版本散落在 Gradle 配置和 workflow 中。
-// 本地在 dev/main 分支执行 scripts/release.sh dev/release 会先更新并提交该文件；CI 只读取提交中的版本构建。
+// 本地构建读取固定基线，自动发布通过 Gradle 参数传入本次推送分配到的版本。
 val versionPropertiesFile = rootProject.file("version.properties")
 val versionProperties = Properties().apply {
     if (versionPropertiesFile.isFile) {
@@ -36,7 +35,7 @@ android {
     defaultConfig {
         applicationId = "com.nanobotkt"
         targetSdk = 37
-        // versionCode 必须是单调递增整数；脚本会和 0.1.x 的补丁版本一起递增。
+        // 自动发布的 versionCode 与补丁版本同步递增，允许 Android 直接覆盖安装。
         versionCode = appVersionCode.get().toInt()
         versionName = appVersionName.get()
         vectorDrawables.useSupportLibrary = true

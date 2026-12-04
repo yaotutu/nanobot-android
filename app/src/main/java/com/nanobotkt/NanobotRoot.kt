@@ -44,6 +44,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -77,12 +79,15 @@ import com.nanobotkt.feature.chat.ConversationListItem
 import com.nanobotkt.feature.chat.ConversationListDrawerContent
 import com.nanobotkt.feature.settings.SETTINGS_SECTION_MODELS
 import com.nanobotkt.feature.settings.SETTINGS_SECTION_OVERVIEW
+import com.nanobotkt.feature.settings.AppUpdateStatus
 import com.nanobotkt.feature.settings.SettingsScreen
+import com.nanobotkt.feature.settings.SettingsViewModel
 import com.nanobotkt.feature.sidebar.SidebarUiState
 import com.nanobotkt.feature.sidebar.SidebarViewModel
 import java.util.Locale
 import kotlinx.coroutines.launch
 import com.nanobotkt.core.designsystem.R as DesignR
+import com.nanobotkt.feature.settings.R as SettingsR
 
 
 @Composable
@@ -198,6 +203,7 @@ private fun ReadyRoot(
     appViewModel: AppViewModel,
     sidebarViewModel: SidebarViewModel = hiltViewModel(),
     chatViewModel: ChatViewModel = hiltViewModel(),
+    settingsViewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val sidebar by sidebarViewModel.state.collectAsStateWithLifecycle()
     val transport by appViewModel.transportState.collectAsStateWithLifecycle()
@@ -217,6 +223,41 @@ private fun ReadyRoot(
     val gatewayErrorMessage = authState.error?.let { gatewayConfigurationErrorMessage(it) }
         ?: stringResource(R.string.gateway_unreachable)
     val retryLabel = stringResource(R.string.retry)
+
+    val appUpdate by settingsViewModel.appUpdateState.collectAsStateWithLifecycle()
+    val availableVersion = (appUpdate.status as? AppUpdateStatus.UpdateAvailable)?.update?.versionName
+    var shownUpdateVersion by rememberSaveable { mutableStateOf<String?>(null) }
+    val updateActionLabel = stringResource(SettingsR.string.settings_check_for_updates)
+    val updateMessage = availableVersion?.let {
+        stringResource(SettingsR.string.settings_update_found, it)
+    }
+    // 根界面与设置页面共享更新状态。Repository 负责节流，提示每个版本只展示一次，
+    // 用户打开后继续由设置页处理下载、未知来源授权和系统安装结果。
+    DisposableEffect(lifecycleOwner, settingsViewModel) {
+        // 首次注册及从后台回到前台都检查，短时间返回由 Repository 合并节流。
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_START) settingsViewModel.autoCheckAppUpdate()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(destination, availableVersion) {
+        if (destination == AppDestination.CHAT && updateMessage != null &&
+            availableVersion != shownUpdateVersion
+        ) {
+            val result = sidebarSnackbar.showSnackbar(
+                message = updateMessage,
+                actionLabel = updateActionLabel,
+                withDismissAction = true,
+                duration = SnackbarDuration.Long,
+            )
+            shownUpdateVersion = availableVersion
+            if (result == SnackbarResult.ActionPerformed) {
+                appViewModel.openSettings()
+                settingsViewModel.openAppUpdate()
+            }
+        }
+    }
 
     // Drawer 是纯 UI 状态；不会写入 SavedStateHandle，也不会影响会话选择链路。
     val drawerState = rememberDrawerState(DrawerValue.Closed)
@@ -506,6 +547,7 @@ private fun ReadyRoot(
                     initialSection = rootUiState.settingsSection,
                     onOpenSection = appViewModel::openSettingsSection,
                     onSectionChange = appViewModel::setSettingsSection,
+                    viewModel = settingsViewModel,
                 )
             }
             SnackbarHost(

@@ -50,7 +50,7 @@ class DataStoreAppUpdateCheckStore @Inject constructor(
     }
 }
 
-/** 时间来源独立出来，只为稳定验证“一天一次”的边界，不引入后台调度框架。 */
+/** 时间来源独立出来，只为稳定验证自动检查节流的边界，不引入后台调度框架。 */
 interface AppUpdateTimeSource {
     fun nowMillis(): Long
 }
@@ -388,7 +388,8 @@ class DefaultAppUpdateRepository @Inject constructor(
     }
 
     private companion object {
-        const val AUTO_CHECK_INTERVAL_MILLIS = 24L * 60L * 60L * 1_000L
+        // 日常推送会连续发布，前台检查只做短时间节流，避免重复请求 GitHub。
+        const val AUTO_CHECK_INTERVAL_MILLIS = 15L * 60L * 1_000L
         const val FORCED_DEV_VERSION_NAME = "dev-latest"
         const val FORCED_DEV_ASSET_NAME = "app-universal-dev.apk"
         const val FORCED_DEV_DOWNLOAD_URL =

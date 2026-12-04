@@ -168,31 +168,37 @@ class AppUpdateRepositoryTest {
     }
 
     @Test
-    fun `automatic check is throttled for twenty four hours even after silent failure`() = runBlocking {
+    fun `automatic check retries after fifteen minutes even after silent failure`() = runBlocking {
         val store = FakeCheckStore()
         val service = FakeReleaseService().apply {
             fetch = { throw GitHubReleaseException.Network(IOException("offline")) }
         }
-        val repository = repository(service = service, checkStore = store)
+        var now = NOW_MILLIS
+        val repository = repository(service = service, checkStore = store, nowMillis = { now })
 
         repository.check(manual = false)
+        now += 15L * 60L * 1_000L - 1L
         repository.check(manual = false)
 
-        // 自动失败不覆盖正常页面状态，也不会在同一天反复请求 GitHub。
+        // 自动失败保持页面状态，节流窗口内不重试，到边界后可以发现新发布。
         assertSame(AppUpdateStatus.Idle, repository.state.value.status)
         assertEquals(1, service.fetchCount)
         assertEquals(NOW_MILLIS, store.lastCheckAtMillis)
+        now++
+        repository.check(manual = false)
+        assertEquals(2, service.fetchCount)
     }
 
     private fun repository(
         service: FakeReleaseService,
         checkStore: FakeCheckStore = FakeCheckStore(),
+        nowMillis: () -> Long = { NOW_MILLIS },
     ): DefaultAppUpdateRepository = DefaultAppUpdateRepository(
         releaseService = service,
         checkStore = checkStore,
         storage = TemporaryStorage(),
         timeSource = object : AppUpdateTimeSource {
-            override fun nowMillis(): Long = NOW_MILLIS
+            override fun nowMillis(): Long = nowMillis.invoke()
         },
         installer = object : AppUpdateInstallCoordinator {
             override fun canInstallPackages(): Boolean = true
