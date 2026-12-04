@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 桌面底色采用固定浅蓝，保证不同壁纸下猫脸的外缘有稳定对比。 -->
+<!-- 桌面底色采用固定暖米白，保证不同壁纸下猫脸的外缘有稳定对比。 -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android">
     <solid android:color="@color/nanobot_launcher_background" />
 </shape>

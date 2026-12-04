@@ -8,6 +8,6 @@
     <color name="md3_light_primary">#FF415F91</color>
     <color name="md3_dark_background">#FF151719</color>
     <color name="md3_dark_primary">#FFAAC7FF</color>
-    <!-- 固定桌面底色与 Compose 浅色主题的 primaryContainer 对齐。 -->
-    <color name="nanobot_launcher_background">#FFD6E3FF</color>
+    <!-- 桌面底板使用低饱和暖米白，衬托橙色猫脸并保留轮廓对比。 -->
+    <color name="nanobot_launcher_background">#FFFFF3E4</color>
 </resources>
