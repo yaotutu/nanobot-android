@@ -28,6 +28,7 @@ import com.nanobotkt.core.designsystem.NanobotTheme
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -104,7 +105,10 @@ class ChatComposerUiTest {
         attachmentNode.performClick()
         // Popup 位于独立窗口，不能把它的 boundsInRoot 与主窗口中的“+”按钮直接比较；
         // 这里验证菜单真实可见且动作可达，具体锚点定位规则由 JVM 纯逻辑测试覆盖。
-        composeRule.onNodeWithText(context.getString(R.string.attach_file)).assertIsDisplayed()
+        val fileItem = composeRule.onNodeWithText(context.getString(R.string.attach_file)).assertIsDisplayed()
+        // Popup 中的菜单项宽度必须受控，不能沿用窗口最大宽度把两项铺满平板。
+        val fileItemWidthDp = fileItem.fetchSemanticsNode().boundsInRoot.width / context.resources.displayMetrics.density
+        assertTrue("Attachment menu item was ${fileItemWidthDp}dp wide", fileItemWidthDp <= 281f)
         composeRule.onNodeWithText(context.getString(R.string.attach_image))
             .assertIsDisplayed()
             .performClick()

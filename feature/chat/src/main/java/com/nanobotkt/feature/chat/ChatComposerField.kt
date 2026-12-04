@@ -2,11 +2,14 @@ package com.nanobotkt.feature.chat
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -215,7 +218,12 @@ internal fun AttachmentMenuButton(
                     tonalElevation = 3.dp,
                     shadowElevation = 6.dp,
                 ) {
-                    Column {
+                    Column(
+                        // 菜单项会填满父容器；先限定弹层宽度再按内容测量，避免 Popup 继承整屏宽度。
+                        Modifier.widthIn(min = 196.dp, max = 280.dp)
+                            .width(IntrinsicSize.Max)
+                            .padding(vertical = 4.dp),
+                    ) {
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.attach_image)) },
                             leadingIcon = {
