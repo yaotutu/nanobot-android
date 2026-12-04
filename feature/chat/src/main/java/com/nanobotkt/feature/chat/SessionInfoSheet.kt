@@ -1,14 +1,18 @@
 package com.nanobotkt.feature.chat
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Check
@@ -18,6 +22,7 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.SmartToy
+import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -27,6 +32,7 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -39,9 +45,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import com.nanobotkt.core.designsystem.NanobotThemeDefaults
 import com.nanobotkt.core.model.SessionAutomationJob
 import com.nanobotkt.core.transport.TransportStatus
@@ -76,7 +85,8 @@ fun SessionInfoSheet(
 ) {
     if (!visible) return
 
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val window = LocalConfiguration.current
+    val expanded = usesExpandedSessionInfo(window.screenWidthDp, window.screenHeightDp)
     val canRename = sessionKey != null
     var editingTitle by rememberSaveable(sessionKey) { mutableStateOf(false) }
     var titleDraft by remember(sessionKey) { mutableStateOf(title) }
@@ -109,105 +119,154 @@ fun SessionInfoSheet(
         }
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onClose,
-        sheetState = sheetState,
-        shape = MaterialTheme.shapes.extraLarge,
-        containerColor = MaterialTheme.colorScheme.surface,
-        tonalElevation = 1.dp,
-    ) {
-        Column(
-            modifier = Modifier
+    // 交互和重命名状态与容器分离，让窄窗与宽窗复用同一组会话操作。
+    val titleEditor: @Composable () -> Unit = {
+        SessionTitleEditor(
+            title = title,
+            value = titleDraft,
+            editing = editingTitle,
+            enabled = canRename && submittedTitle == null && !renamePending,
+            submitting = submittedTitle != null || renamePending,
+            showError = showRenameError,
+            onValueChange = { value ->
+                titleDraft = value
+                showRenameError = false
+                onClearRenameError()
+            },
+            onStartEditing = {
+                titleDraft = title
+                editingTitle = true
+                showRenameError = false
+                onClearRenameError()
+            },
+            onCancel = {
+                titleDraft = title
+                editingTitle = false
+                submittedTitle = null
+                showRenameError = false
+                onClearRenameError()
+            },
+            onSave = {
+                val normalized = titleDraft.trim()
+                when {
+                    normalized.isEmpty() || normalized == title.trim() -> editingTitle = false
+                    else -> {
+                        showRenameError = false
+                        onClearRenameError()
+                        submittedTitle = normalized
+                        onRename(normalized)
+                    }
+                }
+            },
+            onClose = onClose,
+        )
+
+    }
+    val detailRows: @Composable () -> Unit = {
+        SessionDetailRow(
+            icon = Icons.Rounded.Folder,
+            label = stringResource(R.string.session_info_workspace),
+            value = workspaceName ?: stringResource(R.string.session_info_not_available),
+            enabled = hasWorkspaceAccess,
+            onClick = onOpenWorkspaceAccess,
+        )
+        SessionDetailRow(
+            icon = Icons.Rounded.SmartToy,
+            label = stringResource(R.string.session_info_model),
+            value = modelName,
+            enabled = true,
+            onClick = onOpenModel,
+        )
+        SessionDetailRow(
+            icon = Icons.Rounded.Link,
+            label = stringResource(R.string.session_info_connection),
+            value = connectionStatusLabel(transportStatus),
+        )
+        if (hasPromptNavigator) {
+            SessionDetailRow(
+                icon = Icons.Rounded.Checklist,
+                label = stringResource(R.string.prompt_navigator_title),
+                value = stringResource(R.string.prompt_navigator_open),
+                enabled = true,
+                onClick = onOpenPromptNavigator,
+            )
+        }
+
+    }
+
+    if (expanded) {
+        BasicAlertDialog(
+            onDismissRequest = onClose,
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+            modifier = Modifier.padding(horizontal = 24.dp, vertical = 20.dp)
+                .widthIn(max = 720.dp)
                 .fillMaxWidth()
-                .padding(horizontal = NanobotThemeDefaults.spacing.md),
+                .testTag(SESSION_INFO_TABLET_TAG),
         ) {
-            SessionTitleEditor(
-                title = title,
-                value = titleDraft,
-                editing = editingTitle,
-                enabled = canRename && submittedTitle == null && !renamePending,
-                submitting = submittedTitle != null || renamePending,
-                showError = showRenameError,
-                onValueChange = { value ->
-                    titleDraft = value
-                    showRenameError = false
-                    onClearRenameError()
-                },
-                onStartEditing = {
-                    titleDraft = title
-                    editingTitle = true
-                    showRenameError = false
-                    onClearRenameError()
-                },
-                onCancel = {
-                    titleDraft = title
-                    editingTitle = false
-                    submittedTitle = null
-                    showRenameError = false
-                    onClearRenameError()
-                },
-                onSave = {
-                    val normalized = titleDraft.trim()
-                    when {
-                        normalized.isEmpty() || normalized == title.trim() -> editingTitle = false
-                        else -> {
-                            showRenameError = false
-                            onClearRenameError()
-                            submittedTitle = normalized
-                            onRename(normalized)
+            Surface(
+                shape = MaterialTheme.shapes.extraLarge,
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 1.dp,
+            ) {
+                Column(
+                    Modifier.heightIn(max = 560.dp).padding(NanobotThemeDefaults.spacing.md),
+                ) {
+                    titleEditor()
+                    Spacer(Modifier.height(NanobotThemeDefaults.spacing.sm))
+                    HorizontalDivider()
+                    // 标题和关闭入口固定在上边；键盘弹出或大字体下，两列分别保留滚动空间。
+                    Row(
+                        modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
+                        horizontalArrangement = Arrangement.spacedBy(NanobotThemeDefaults.spacing.md),
+                    ) {
+                        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                            detailRows()
+                        }
+                        if (sessionKey != null) {
+                            SessionAutomationList(
+                                sessionKey = sessionKey,
+                                loadJobs = loadJobs,
+                                visible = visible,
+                                modifier = Modifier.weight(1f)
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(top = NanobotThemeDefaults.spacing.md),
+                            )
                         }
                     }
-                },
-                onClose = onClose,
-            )
-
-            Spacer(Modifier.height(NanobotThemeDefaults.spacing.sm))
-            HorizontalDivider()
-
-            SessionDetailRow(
-                icon = Icons.Rounded.Folder,
-                label = stringResource(R.string.session_info_workspace),
-                value = workspaceName ?: stringResource(R.string.session_info_not_available),
-                enabled = hasWorkspaceAccess,
-                onClick = onOpenWorkspaceAccess,
-            )
-            SessionDetailRow(
-                icon = Icons.Rounded.SmartToy,
-                label = stringResource(R.string.session_info_model),
-                value = modelName,
-                enabled = true,
-                onClick = onOpenModel,
-            )
-            SessionDetailRow(
-                icon = Icons.Rounded.Link,
-                label = stringResource(R.string.session_info_connection),
-                value = connectionStatusLabel(transportStatus),
-            )
-            if (hasPromptNavigator) {
-                SessionDetailRow(
-                    icon = Icons.Rounded.Checklist,
-                    label = stringResource(R.string.prompt_navigator_title),
-                    value = stringResource(R.string.prompt_navigator_open),
-                    enabled = true,
-                    onClick = onOpenPromptNavigator,
-                )
+                }
             }
-
-            if (sessionKey != null) {
+        }
+    } else {
+        ModalBottomSheet(
+            onDismissRequest = onClose,
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            shape = MaterialTheme.shapes.extraLarge,
+            containerColor = MaterialTheme.colorScheme.surface,
+            tonalElevation = 1.dp,
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = NanobotThemeDefaults.spacing.md),
+            ) {
+                titleEditor()
                 Spacer(Modifier.height(NanobotThemeDefaults.spacing.sm))
                 HorizontalDivider()
-                Spacer(Modifier.height(NanobotThemeDefaults.spacing.md))
-                SessionAutomationList(
-                    sessionKey = sessionKey,
-                    loadJobs = loadJobs,
-                    visible = visible,
-                )
+                detailRows()
+                if (sessionKey != null) {
+                    Spacer(Modifier.height(NanobotThemeDefaults.spacing.sm))
+                    HorizontalDivider()
+                    Spacer(Modifier.height(NanobotThemeDefaults.spacing.md))
+                    SessionAutomationList(sessionKey = sessionKey, loadJobs = loadJobs, visible = visible)
+                }
+                Spacer(Modifier.height(NanobotThemeDefaults.spacing.lg))
             }
-
-            Spacer(Modifier.height(NanobotThemeDefaults.spacing.lg))
         }
     }
 }
+
+internal fun usesExpandedSessionInfo(widthDp: Int, heightDp: Int): Boolean =
+    widthDp >= 600 && heightDp >= 480
+
+internal const val SESSION_INFO_TABLET_TAG = "session_info_tablet"
 
 /** 标题编辑器在网络提交期间锁定输入，并用进度指示替代保存按钮，避免重复 mutation。 */
 @Composable

@@ -8,6 +8,7 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -16,6 +17,7 @@ import com.nanobotkt.core.designsystem.NanobotTheme
 import com.nanobotkt.core.transport.TransportStatus
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -28,6 +30,52 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class ChatTopStatusBarUiTest {
     @get:Rule val composeRule = createComposeRule()
+
+    @Test
+    fun sessionDetailsArrangeMetadataAndJobsForWindowWidth() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val closeCount = AtomicInteger(0)
+        composeRule.setContent {
+            NanobotTheme(darkTheme = false, dynamicColor = false) {
+                SessionInfoSheet(
+                    title = "Test conversation",
+                    sessionKey = "websocket:fixture",
+                    workspaceName = "Test workspace",
+                    modelName = "Test model",
+                    transportStatus = TransportStatus.OPEN,
+                    hasPromptNavigator = false,
+                    hasWorkspaceAccess = true,
+                    renamePending = false,
+                    renameFailed = false,
+                    loadJobs = { emptyList() },
+                    visible = true,
+                    onRename = {},
+                    onClearRenameError = {},
+                    onOpenPromptNavigator = {},
+                    onOpenModel = {},
+                    onOpenWorkspaceAccess = {},
+                    onClose = { closeCount.incrementAndGet() },
+                )
+            }
+        }
+
+        // 标题入口在两套容器保持关闭语义；宽窗把自动任务放右侧，避免底部弹层占满会话区。
+        val model = composeRule.onNodeWithText(context.getString(R.string.session_info_model))
+            .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val jobs = composeRule.onNodeWithText(context.getString(R.string.session_info_automations))
+            .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val window = context.resources.configuration
+        val tablet = composeRule.onNodeWithTag(SESSION_INFO_TABLET_TAG)
+        if (usesExpandedSessionInfo(window.screenWidthDp, window.screenHeightDp)) {
+            tablet.assertIsDisplayed()
+            assertTrue(jobs.left > model.right)
+        } else {
+            tablet.assertDoesNotExist()
+            assertTrue(jobs.top > model.bottom)
+        }
+        composeRule.onNodeWithContentDescription(context.getString(R.string.close)).performClick()
+        composeRule.runOnIdle { assertEquals(1, closeCount.get()) }
+    }
 
     @Test
     fun titleOpensSessionInfoAndDrawerMenuIsDirectlyVisible() {
