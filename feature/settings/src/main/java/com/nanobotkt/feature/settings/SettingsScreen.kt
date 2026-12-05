@@ -4,6 +4,7 @@ import com.nanobotkt.core.designsystem.supportsNanobotPanes
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -23,7 +24,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -168,9 +168,11 @@ fun SettingsScreen(
         )
     }
 
+    // Settings 采用 Android 16 Expressive 分组底板（surfaceContainerLow）+ 亮白分组容器，
+    // 让不同区块的表单条目形成自然的层次，不再依赖平铺分割线与大块垂直线。
     Scaffold(
         modifier = Modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         topBar = {
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
                 SettingsHeader(
@@ -183,9 +185,13 @@ fun SettingsScreen(
     ) { scaffoldPadding ->
         // 左栏与详情各自滚动。把详情固定在同一个组合位置，窄宽切换时不会重建同一页的表单。
         Box(Modifier.fillMaxSize().padding(scaffoldPadding), contentAlignment = Alignment.TopCenter) {
-            Row(Modifier.widthIn(max = 1040.dp).fillMaxSize()) {
+            Row(
+                modifier = Modifier.widthIn(max = 1040.dp).fillMaxSize(),
+                horizontalArrangement = if (twoPane) Arrangement.spacedBy(16.dp) else Arrangement.Start,
+            ) {
                 if (twoPane) {
-                    // 沿用 Scaffold 的底色，栏间仅用分隔线和局部选中态表达层级。
+                    // 左栏直接落在 surfaceContainerLow 上，通过 28dp 选中态药丸表达导航层级；
+                    // 右侧详情以大圆角分组卡片组织表单，移除生硬的垂直分隔线。
                     LazyColumn(
                         state = navigationState,
                         modifier = Modifier.width(
@@ -193,18 +199,17 @@ fun SettingsScreen(
                                 .coerceAtLeast(settingsNavigationMinWidth(fontScale).dp)
                                 .coerceAtMost(width - SETTINGS_DETAIL_MIN_WIDTH.dp),
                         ).fillMaxHeight(),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 16.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
                     ) {
                         item { home() }
                     }
-                    VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 }
                 Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.TopCenter) {
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.widthIn(max = SETTINGS_COLUMN_MAX_WIDTH).fillMaxSize(),
                         contentPadding = PaddingValues(
-                            start = if (twoPane) 24.dp else 16.dp,
+                            start = if (twoPane) 16.dp else 16.dp,
                             end = if (twoPane) 24.dp else 16.dp,
                             top = 12.dp,
                             bottom = 32.dp,
@@ -214,8 +219,8 @@ fun SettingsScreen(
                             item {
                                 Text(
                                     text = localizedSettingsSectionTitle(detailSection),
-                                    style = MaterialTheme.typography.headlineSmall,
-                                    modifier = Modifier.padding(bottom = 16.dp),
+                                    style = MaterialTheme.typography.headlineMedium,
+                                    modifier = Modifier.padding(start = 4.dp, bottom = 16.dp),
                                 )
                             }
                         }
@@ -294,10 +299,10 @@ internal fun SettingsHeader(title: String, onBack: () -> Unit, modifier: Modifie
     TopAppBar(
         modifier = modifier,
         title = { Text(text = title) },
-        // 与页面明确共用同一个色面，避免顶部滚动或颜色角色变更时出现断层。
+        // 与 Settings 页面统一使用 surfaceContainerLow 底色，滚动时微调至 surfaceContainer。
         colors = TopAppBarDefaults.topAppBarColors(
-            containerColor = MaterialTheme.colorScheme.surface,
-            scrolledContainerColor = MaterialTheme.colorScheme.surface,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
         ),
         navigationIcon = {
             IconButton(onClick = onBack) {

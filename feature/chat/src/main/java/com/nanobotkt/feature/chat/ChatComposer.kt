@@ -1,5 +1,6 @@
 package com.nanobotkt.feature.chat
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -22,6 +23,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.Check
@@ -49,6 +51,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -231,19 +234,28 @@ internal fun ComposerLayout(
                 mcpPresets,
             )
     val mutedColor = MaterialTheme.colorScheme.onSurfaceVariant
-    // 输入区作为连续的操作面，用 tonal surface 区分背景，并保留发送键的独立强调。
-    val inputContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    // 按当前主题表面明度决定输入胶囊的悬浮对比：浅色用纯白表面 + 轻阴影与描边；深色用高阶灰表面 + 细描边。
+    // 禁止读取 isSystemInDarkTheme()，确保应用内手动切换主题后始终一致。
+    val isLightSurface = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+    val inputContainerColor = if (isLightSurface) {
+        MaterialTheme.colorScheme.surfaceContainerLowest
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerHigh
+    }
+    val actionActive = stopButton || (sendEnabled && hasDraft)
     val actionColor =
-        if (stopButton || (sendEnabled && hasDraft)) {
+        if (actionActive) {
             MaterialTheme.colorScheme.primary
+        } else if (isLightSurface) {
+            MaterialTheme.colorScheme.surfaceContainerHigh
         } else {
-            MaterialTheme.colorScheme.surfaceVariant
+            MaterialTheme.colorScheme.surfaceContainerHighest
         }
     val actionContentColor =
-        if (stopButton || (sendEnabled && hasDraft)) {
+        if (actionActive) {
             MaterialTheme.colorScheme.onPrimary
         } else {
-            MaterialTheme.colorScheme.onSurfaceVariant
+            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.58f)
         }
 
     Surface(
@@ -366,13 +378,19 @@ internal fun ComposerLayout(
                             // 测试标签只标记输入胶囊的真实视觉边界，用于验证会话按钮确实在其外侧；
                             // 不参与业务状态，也不会改变 TalkBack 的 contentDescription。
                             .testTag(CHAT_INPUT_CONTAINER_TEST_TAG),
-                    shape = MaterialTheme.shapes.extraLarge,
+                    shape = RoundedCornerShape(28.dp),
                     color = inputContainerColor,
+                    border = BorderStroke(
+                        1.dp,
+                        MaterialTheme.colorScheme.outlineVariant.copy(
+                            alpha = if (isLightSurface) 0.7f else 0.5f,
+                        ),
+                    ),
                     tonalElevation = 0.dp,
-                    shadowElevation = 0.dp,
+                    shadowElevation = if (isLightSurface) 2.dp else 0.dp,
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 4.dp),
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.Bottom,
                     ) {
                         AttachmentMenuButton(
@@ -400,8 +418,8 @@ internal fun ComposerLayout(
                             sendEnabled = sendEnabled,
                             sending = state.sending,
                             stopping = stopping,
-                            // 空草稿时只保留弱化的发送图标；有草稿或运行中才形成高强调主操作。
-                            controlColor = Color.Transparent,
+                            // 悬浮输入胶囊右侧始终保留 40dp 圆形操作底座，通过容器色与动画状态明确传达可发送与运行状态。
+                            controlColor = actionColor,
                             sendColor = actionColor,
                             sendContentColor = actionContentColor,
                             onSend = onSend,

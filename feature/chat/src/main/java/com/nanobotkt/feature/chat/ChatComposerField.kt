@@ -1,5 +1,12 @@
 package com.nanobotkt.feature.chat
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -50,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
+import com.nanobotkt.core.designsystem.NanobotMotion
 
 /** Chat Composer 文本输入，保留现有光标、IME Send 和最多五行的内部滚动行为。 */
 @Composable
@@ -184,16 +192,24 @@ internal fun AttachmentMenuButton(
             enabled = enabled,
             modifier = Modifier.size(48.dp),
             shape = CircleShape,
-            // “+”只是输入胶囊内的次级入口，不再绘制独立圆底，避免和发送按钮争夺层级。
             color = Color.Transparent,
         ) {
+            // 外层维持 48dp 触控热区，内层使用 36dp 柔和圆底提升输入胶囊左侧按钮的触感。
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Icon(
-                    Icons.Rounded.Add,
-                    contentDescription = stringResource(R.string.add_attachment),
-                    modifier = Modifier.size(20.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Surface(
+                    modifier = Modifier.size(36.dp),
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                ) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Icon(
+                            Icons.Rounded.Add,
+                            contentDescription = stringResource(R.string.add_attachment),
+                            modifier = Modifier.size(20.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
             }
         }
 
@@ -294,7 +310,13 @@ internal data class AttachmentMenuPositionProvider(
     }
 }
 
-/** 输入框右侧只负责发送或停止，发送中使用进度指示并禁止重复点击。 */
+private enum class ComposerActionVisualState {
+    Spinner,
+    Stop,
+    Send,
+}
+
+/** 输入框右侧只负责发送或停止，通过平滑颜色与状态切换传达当前交互状态。 */
 @Composable
 internal fun ComposerPrimaryActionButton(
     showSendAction: Boolean,
@@ -311,6 +333,16 @@ internal fun ComposerPrimaryActionButton(
     // 停止请求一旦进入 pending，按钮立即禁用并显示进度，防止连续点击产生多条 `/stop`。
     val enabled = (stopButton && !stopping) || (showSendAction && sendEnabled)
     val actionDescription = stringResource(if (stopButton) R.string.stop else R.string.send)
+    val targetColor by animateColorAsState(
+        targetValue = if (showSendAction || stopButton) sendColor else controlColor,
+        animationSpec = NanobotMotion.effectsFast(),
+        label = "composer-action-bg",
+    )
+    val visualState = when {
+        sending || stopping -> ComposerActionVisualState.Spinner
+        stopButton -> ComposerActionVisualState.Stop
+        else -> ComposerActionVisualState.Send
+    }
     Surface(
         onClick = {
             when {
@@ -331,31 +363,45 @@ internal fun ComposerPrimaryActionButton(
             Surface(
                 modifier = Modifier.size(40.dp),
                 shape = CircleShape,
-                color = if (showSendAction || stopButton) sendColor else controlColor,
+                color = targetColor,
             ) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    when {
-                        sending || stopping ->
-                            CircularProgressIndicator(
-                                Modifier.size(18.dp),
-                                strokeWidth = 2.dp,
-                                color = sendContentColor,
-                            )
-                        stopButton ->
-                            Icon(
-                                Icons.Rounded.Stop,
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp),
-                                tint = sendContentColor,
-                            )
-                        else ->
-                            // 纸飞机和“回到底部”的下箭头具有不同轮廓，降低两个右侧动作的导航歧义。
-                            Icon(
-                                Icons.AutoMirrored.Rounded.Send,
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp),
-                                tint = sendContentColor,
-                            )
+                    AnimatedContent(
+                        targetState = visualState,
+                        transitionSpec = {
+                            (fadeIn(NanobotMotion.effectsFast()) + scaleIn(
+                                animationSpec = NanobotMotion.spatialFast(),
+                                initialScale = 0.78f,
+                            )) togetherWith (fadeOut(NanobotMotion.effectsFast()) + scaleOut(
+                                animationSpec = NanobotMotion.spatialFast(),
+                                targetScale = 0.78f,
+                            ))
+                        },
+                        label = "composer-action-icon",
+                    ) { target ->
+                        when (target) {
+                            ComposerActionVisualState.Spinner ->
+                                CircularProgressIndicator(
+                                    Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = sendContentColor,
+                                )
+                            ComposerActionVisualState.Stop ->
+                                Icon(
+                                    Icons.Rounded.Stop,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(20.dp),
+                                    tint = sendContentColor,
+                                )
+                            ComposerActionVisualState.Send ->
+                                // 纸飞机和“回到底部”的下箭头具有不同轮廓，降低两个右侧动作的导航歧义。
+                                Icon(
+                                    Icons.AutoMirrored.Rounded.Send,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(20.dp),
+                                    tint = sendContentColor,
+                                )
+                        }
                     }
                 }
             }

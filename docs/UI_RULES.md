@@ -1,6 +1,6 @@
 # NanobotKT UI Rules
 
-> 状态：v0.2（2026-12-03）
+> 状态：v0.3（2026-12-06）
 
 ## 1. 规范边界
 
@@ -20,9 +20,9 @@ NanobotKT 采用 **Quiet Technical（安静的技术型 AI 助手）** 方向：
 
 ### M3 Expressive 验收
 
-- **排版和间距**。用标题、正文和元数据的字阶、字重、行高与留白建立优先级。聊天按问答轮次组织阅读节奏，宽窗控制行长，大字体允许换行，并保持主要操作可见。
-- **色彩和形状**。通过 Material 色彩角色区分页面、侧栏、选中态、输入与主要操作。用形状对比表达操作分组和状态，保持相同语义的形状一致。浅色、深色及可选动态色下均检查对比度。
-- **组件和反馈**。按任务选择标准 Material 3 组件及其可用的 Expressive 变体，也检查项目实际解析的依赖版本和 API 稳定性。验证按下、聚焦、选中、处理中、失败与恢复反馈；动效用于说明状态或空间变化，并尊重系统动画设置。
+- **排版和间距**。用标题、正文和元数据的字阶、字重（Display/Headline/Title/LabelLarge 使用 SemiBold）、行高与留白建立优先级。聊天按问答轮次组织阅读节奏，宽窗限制阅读列宽（`720.dp`），大字体允许换行，并保持主要操作可见。
+- **色彩和形状**。通过五级 Surface Container 色阶区分导航底板（`surfaceContainerLow`）、阅读画布（`surface`）、分组卡片（`surfaceContainerLowest`）与输入/交互胶囊。用形状对比表达操作分组和状态（分组卡 `24.dp`、胶囊 `CircleShape`/`28.dp`、用户气泡非对称尾角）。浅色、深色及可选动态色下均检查对比度。
+- **组件和反馈**。按任务选择标准 Material 3 组件及其 Expressive 动效，使用 `NanobotMotion` 统一弹簧物理（Spatial 允许轻微过冲，Effects 临界阻尼无闪烁）。验证按下、聚焦、选中、处理中、失败与恢复反馈，并尊重系统动画设置。
 - **自适应和无障碍**。同一任务在窄窗和宽窗保持操作路径清楚，覆盖键盘弹出、滚动、系统返回、窗口切换和草稿保留。检查 48dp 触控目标、TalkBack 标签和选中态、焦点顺序与大字体内容可达性。
 - **按页面验收**。评审页面的主要任务及其加载、空态、成功与失败路径，记录实际截图、操作步骤和未验证项。使用 Material 3 组件只是实现基础，验收还需核对整页层级和交互。
 
@@ -30,9 +30,9 @@ NanobotKT 采用 **Quiet Technical（安静的技术型 AI 助手）** 方向：
 
 - 默认使用 NanobotKT 固定品牌 Color Scheme，保证不同设备上的产品辨识度和视觉验证稳定性。
 - Dynamic Color 保留为显式可选能力，不作为默认值。
-- 品牌强调采用克制的深靛蓝；页面 Canvas 和普通 Surface 使用低彩度冷中性色。
-- 品牌色用于主要操作、当前选中和运行态，不承担成功、警告、错误等全部业务语义。
-- Shape 使用 Material 3 形状角色，结合组件分组与状态建立对比；大圆角主要用于 Bottom Sheet、Dialog、大型独立容器或标准组件既定形状。
+- 品牌强调采用克制的冷钴蓝（Light `#2B5BB8` / Dark `#ADC6FF`）；页面 Canvas 和普通 Surface 使用冷中性色阶。
+- 品牌色用于主要操作、分组标题强调、当前选中和运行态，不承担成功、警告、错误等全部业务语义。
+- Shape 使用 Material 3 Expressive 形状角色（含 `28.dp` `extraLarge`、分组面板 `24.dp`、普通卡片 `12.dp–16.dp`），结合组件分组与状态建立对比。
 - 正文使用系统无衬线字体；中文正文降低不必要的字距，长回答通过行高和段落间距组织。
 
 ## 4. 业务状态映射
@@ -59,6 +59,7 @@ Button、IconButton、TextField、Checkbox、Switch、Dialog、Snackbar、TopApp
 以下重复模式由 `core:designsystem` 提供统一组合：
 
 - Section Header
+- Grouped Surface
 - Navigation Row
 - Status Label
 - Summary Surface
@@ -74,24 +75,24 @@ Chat Composer、User Message、Assistant Message、Agent Activity、Conversation
 
 ### Settings
 
-- 宽窗使用设置分类与详情双栏，分别滚动，返回时退出设置。窄窗保留首页进入详情的单栏路径。
-- 设置顶部和两栏共用页面底色，分隔线、排版与局部选中态体现层级。用浅色、深色和窄窗大字体的整页截图验收。
-- Gateway 使用紧凑状态摘要，不作为 Hero Banner。
-- 普通入口使用平面 Navigation Row；Section 默认依赖留白和 Divider，不为每组内容建立大圆角 Card。
+- 宽窗使用设置分类与详情双栏，分别滚动，返回时退出设置；左栏导航直接落在 `surfaceContainerLow` 上并用圆角胶囊选中态区分，右栏内容使用 `NanobotGroupedSurface`（`surfaceContainerLowest`、`24.dp` 圆角）形成 Android 16 Expressive 分组层次，移除生硬的垂直分割线。
+- 窄窗保留首页进入详情的单栏路径，同样使用 `surfaceContainerLow` 画布 + `NanobotGroupedSurface` 分组容器。用浅色、深色和窄窗大字体的整页截图验收。
+- Gateway 使用紧凑状态摘要容器（`24.dp` 圆角、`surfaceContainerLowest`），不作为 Hero Banner。
+- 普通入口使用平面 Navigation Row；不嵌套多层带色卡片，也不为每行普通图标添加彩色方形底框。
 - “管理”是主要入口；“重新连接”是低频恢复操作，正常连接时保持较低强调。
-- 普通入口图标默认不带彩色方形容器。
 
 ### Conversation Sheet
 
-- 搜索和标题区域保持紧凑，列表承担主要高度。
-- 会话摘要默认一行；选中态使用 inset tonal surface/指示语义，不使用满宽高强调填充。
+- 搜索和标题区域保持紧凑，搜索栏使用高亮圆形胶囊悬浮在 `surfaceContainerLow` 侧栏上，列表承担主要高度。
+- 会话摘要默认一行，Workspace 标签使用轻量胶囊元数据区分；选中态使用 `20.dp` 圆角 `secondaryContainer` 胶囊，宽窗双栏通过侧栏 `surfaceContainerLow` 与聊天区圆角 `surface` 自然分界。
 - 置顶、运行、未读和更多操作使用轻量元数据，不挤压标题。
 
 ### Chat
 
-- Assistant 内容保持平面阅读流；用户内容允许使用 tonal bubble。
-- Markdown 标题属于消息内容，不得强于页面标题。
-- Agent Activity 完成后降低视觉权重，与正式回答保持清晰区分。
+- Assistant 内容保持平面阅读流（`720.dp` 最大阅读列宽）；用户内容使用 `primaryContainer` 非对称圆角气泡（`20/20/20/6dp`）。
+- 输入区采用悬浮圆角胶囊（`28.dp`）与可动画切换的主操作按钮。
+- Markdown 标题属于消息内容，不得强于页面标题；代码块使用 `16.dp` 圆角 `surfaceContainerLow` 容器与轻描边。
+- Agent Activity 完成后降低视觉权重，与正式回答保持清晰区分，展开/收起使用平滑弹簧动效。
 
 ### Capability Pages
 
@@ -123,7 +124,7 @@ Chat Composer、User Message、Assistant Message、Agent Activity、Conversation
 
 | 产品模式 | 当前落地 |
 | --- | --- |
-| Settings Section | `SettingsGroup` 使用 Section Header + 平面内容组 |
+| Settings Section | `SettingsGroup` 使用 Section Header + `NanobotGroupedSurface`（宽窗左栏导航除外） |
 | Settings Entry | `SettingsRow` 复用 Navigation Row；Provider 标识保留 Feature 扩展 |
 | Gateway Summary | 保留为 Settings 专属紧凑摘要，不再使用 Hero Card |
 | Conversation Row | 保留为 Chat 专属紧凑 Selectable Row |

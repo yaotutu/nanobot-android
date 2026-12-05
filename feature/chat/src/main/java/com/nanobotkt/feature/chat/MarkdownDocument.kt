@@ -2,6 +2,7 @@ package com.nanobotkt.feature.chat
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -366,8 +367,13 @@ private fun MarkdownCodeBlock(block: MarkdownBlock.Code) {
                         menuOpen = true
                     },
                 ),
-            color = MaterialTheme.colorScheme.surfaceContainer,
-            shape = MaterialTheme.shapes.medium,
+            // 代码块采用 surfaceContainerLow + 细描边与 16dp 圆角，在正文中形成清晰的阅读边界。
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            shape = RoundedCornerShape(16.dp),
+            border = BorderStroke(
+                1.dp,
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+            ),
         ) {
             Column {
                 Row(

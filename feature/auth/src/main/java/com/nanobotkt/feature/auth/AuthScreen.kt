@@ -1,13 +1,17 @@
 package com.nanobotkt.feature.auth
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -16,12 +20,11 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -35,7 +38,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.nanobotkt.core.designsystem.nanobotElevatedGroupColor
 import com.nanobotkt.core.network.GatewayServerAddressError
 import com.nanobotkt.core.network.GatewayServerAddressResult
 import com.nanobotkt.core.network.normalizeGatewayServerAddress
@@ -65,38 +70,53 @@ fun AuthScreen(
         }
     }
 
-    // 键盘缩小可用高度后仍可滚动到提交按钮，平板限制表单行长。
+    // 键盘缩小可用高度后仍可滚动到提交按钮，平板限制表单行长；底板与居中卡片拉开层次。
     Box(
-        modifier = modifier.fillMaxSize().imePadding(),
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .imePadding(),
         contentAlignment = Alignment.Center,
     ) {
-        Card(
+        Surface(
             modifier = Modifier
                 .verticalScroll(rememberScrollState())
                 .padding(24.dp)
-                .widthIn(max = 480.dp)
+                .widthIn(max = 460.dp)
                 .fillMaxWidth(),
-            shape = MaterialTheme.shapes.extraLarge,
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+            shape = RoundedCornerShape(28.dp),
+            color = nanobotElevatedGroupColor(),
         ) {
             Column(
                 modifier = Modifier.padding(28.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                // 与设置页的 Gateway 项使用同一个服务器图标。标题已说明用途，
-                // 因此图标作为视觉提示即可，避免读屏重复播报。
-                Icon(
-                    imageVector = Icons.Outlined.Dns,
-                    contentDescription = null,
-                    modifier = Modifier.size(32.dp),
-                    tint = MaterialTheme.colorScheme.primary,
+                // 使用主色调容器徽章锚定登录页焦点；标题已说明用途，图标保持无障碍隐藏。
+                Surface(
+                    modifier = Modifier.size(56.dp),
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Outlined.Dns,
+                            contentDescription = null,
+                            modifier = Modifier.size(28.dp),
+                        )
+                    }
+                }
+                Text(
+                    text = stringResource(R.string.auth_title),
+                    style = MaterialTheme.typography.headlineSmall,
+                    textAlign = TextAlign.Center,
                 )
-                Text(stringResource(R.string.auth_title), style = MaterialTheme.typography.headlineSmall)
                 Text(
                     text = stringResource(R.string.auth_description),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
                 )
 
                 val addressError = (normalizedAddress as? GatewayServerAddressResult.Invalid)
@@ -115,6 +135,7 @@ fun AuthScreen(
                     },
                     isError = addressError != null,
                     singleLine = true,
+                    shape = MaterialTheme.shapes.medium,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -128,6 +149,7 @@ fun AuthScreen(
                     label = { Text(stringResource(R.string.bootstrap_secret)) },
                     visualTransformation = PasswordVisualTransformation(),
                     singleLine = true,
+                    shape = MaterialTheme.shapes.medium,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Go),
                     keyboardActions = KeyboardActions(onGo = { submit() }),
                     modifier = Modifier.fillMaxWidth(),
@@ -145,10 +167,15 @@ fun AuthScreen(
                 Button(
                     onClick = submit,
                     enabled = canSubmit,
-                    modifier = Modifier.fillMaxWidth(),
+                    shape = CircleShape,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
                 ) {
                     if (state.submitting) {
-                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            strokeWidth = 2.dp,
+                            color = androidx.compose.material3.LocalContentColor.current,
+                        )
                     } else {
                         Text(stringResource(R.string.connect))
                     }

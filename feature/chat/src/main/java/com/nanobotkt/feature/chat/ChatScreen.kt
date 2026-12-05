@@ -6,6 +6,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
@@ -21,13 +24,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -46,14 +50,22 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nanobotkt.core.designsystem.NanobotEmptyState
 import com.nanobotkt.core.designsystem.NanobotErrorState
+import com.nanobotkt.core.designsystem.NanobotMotion
 import com.nanobotkt.core.designsystem.NanobotThemeDefaults
+import com.nanobotkt.core.designsystem.R as DesignR
 import com.nanobotkt.core.model.UiMessage
 import com.nanobotkt.core.model.displayName
 import com.nanobotkt.core.transport.TransportStatus
@@ -66,9 +78,9 @@ import kotlinx.coroutines.launch
  */
 private val DRAWER_OPEN_DRAG_THRESHOLD = 48.dp
 
-// 消息、辅助操作和输入栏共用阅读宽度；窄屏用可用宽度，避免压缩长文本和附件。
-// 消息和输入区共享阅读宽度，限制宽窗中短问答之间的横向视线距离。
-private val CHAT_COLUMN_MAX_WIDTH = 496.dp
+// 宽屏阅读列宽上限设为 720dp，在平板双栏下既避免文字无界拉长，也为代码与表格保留充足视宽；
+// 窄屏仍使用全部可用宽度，避免压缩长文本和附件。
+private val CHAT_COLUMN_MAX_WIDTH = 720.dp
 
 /** Chat 页面组合入口与顶部状态区域。复杂消息和输入组件按职责放在同包文件中。 */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -554,10 +566,17 @@ private fun JumpToLatestMessagesVisibility(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // 组合 M3E 淡入缩放与快速弹簧，使悬浮“回到底部”入口出现和退场更自然轻盈。
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn(),
-        exit = fadeOut(),
+        enter = fadeIn(NanobotMotion.effectsFast()) + scaleIn(
+            animationSpec = NanobotMotion.spatialFast(),
+            initialScale = 0.82f,
+        ),
+        exit = fadeOut(NanobotMotion.effectsFast()) + scaleOut(
+            animationSpec = NanobotMotion.spatialFast(),
+            targetScale = 0.82f,
+        ),
         modifier = modifier,
     ) {
         JumpToLatestMessagesButton(unreadCount = unreadCount, onClick = onClick)
@@ -567,8 +586,8 @@ private fun JumpToLatestMessagesVisibility(
 /**
  * 显示紧凑的“回到最新消息”悬浮入口。
  *
- * 普通离底状态只显示向下箭头；确实有新 assistant turn 时才叠加数字 Badge。这样“滚动到底部”
- * 与“收到新消息”共享同一入口，但不会用常驻大胶囊遮挡正文或误导用户。
+ * 使用高对比 tonal 圆形表面与轻描边、轻阴影浮在时间轴之上；确实有新 assistant turn 时
+ * 才叠加数字 Badge。保留 48dp 标准触控面积与完整读屏语义。
  */
 @Composable
 private fun JumpToLatestMessagesButton(
@@ -576,26 +595,38 @@ private fun JumpToLatestMessagesButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val contentDescription =
+    val description =
         if (unreadCount > 0) {
             stringResource(R.string.jump_to_latest_messages_with_count, unreadCount)
         } else {
             stringResource(R.string.jump_to_latest_messages)
         }
     Box(modifier = modifier.size(52.dp)) {
-        FilledTonalIconButton(
+        Surface(
             onClick = onClick,
             modifier =
                 Modifier.align(Alignment.BottomStart)
-                    // FilledTonalIconButton 保留 Material 规定的 48dp 触控面积；视觉上仍只是紧凑
-                    // 圆形按钮，不再像旧胶囊一样把时间轴向上推开一整行。
-                    .size(48.dp),
+                    .size(48.dp)
+                    .semantics {
+                        role = Role.Button
+                        contentDescription = description
+                    },
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            shadowElevation = 3.dp,
+            border = BorderStroke(
+                1.dp,
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+            ),
         ) {
-            Icon(
-                imageVector = Icons.Rounded.KeyboardArrowDown,
-                contentDescription = contentDescription,
-                modifier = Modifier.size(22.dp),
-            )
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                    contentDescription = null,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
         }
 
         if (unreadCount > 0) {
@@ -658,28 +689,28 @@ private fun ChatTimelineLoadingSkeleton(modifier: Modifier = Modifier) {
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         Surface(
-            modifier = Modifier.align(Alignment.End).fillMaxWidth(0.68f).height(74.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
-            shape = MaterialTheme.shapes.extraLarge,
+            modifier = Modifier.align(Alignment.End).fillMaxWidth(0.62f).height(70.dp),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 6.dp),
         ) {}
         Surface(
             modifier = Modifier.fillMaxWidth(0.42f).height(14.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
             shape = MaterialTheme.shapes.small,
         ) {}
         Surface(
             modifier = Modifier.fillMaxWidth().height(18.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
             shape = MaterialTheme.shapes.small,
         ) {}
         Surface(
             modifier = Modifier.fillMaxWidth(0.88f).height(18.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
             shape = MaterialTheme.shapes.small,
         ) {}
         Surface(
             modifier = Modifier.fillMaxWidth(0.72f).height(18.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
             shape = MaterialTheme.shapes.small,
         ) {}
     }
@@ -705,12 +736,19 @@ private fun ChatLoadFailure(
 
 @Composable
 internal fun EmptyChat(modifier: Modifier = Modifier) {
-    // 空会话只是时间轴尚无内容，不应抢过输入框成为视觉主角。标题下补充一行低强调说明，
-    // 让用户明确这是可开始输入的新会话，而不是加载失败或数据缺失。
+    // 新主题空会话展示品牌徽章与清晰欢迎提示，让空白视图成为有温度的起点而非冷冰冰的空页。
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
         NanobotEmptyState(
             title = stringResource(R.string.empty_title),
             description = stringResource(R.string.empty_body),
+            icon = {
+                Icon(
+                    painter = painterResource(DesignR.drawable.nanobot_mark),
+                    contentDescription = null,
+                    modifier = Modifier.size(36.dp),
+                    tint = Color.Unspecified,
+                )
+            },
         )
     }
 }

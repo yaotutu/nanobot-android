@@ -1,6 +1,9 @@
 package com.nanobotkt.feature.chat
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -9,11 +12,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Psychology
@@ -35,6 +38,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.pluralStringResource
@@ -42,6 +46,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.nanobotkt.core.designsystem.NanobotMotion
 import com.nanobotkt.core.designsystem.NanobotThemeDefaults
 import com.nanobotkt.core.model.ToolProgressEvent
 import com.nanobotkt.core.model.UiCliAppAttachment
@@ -235,10 +240,28 @@ internal fun AgentActivityCluster(
                 }
         }
 
+    // 展开箭头使用快速空间弹簧平滑旋转 180°，避免在两个静态图标之间生硬跳变。
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = NanobotMotion.spatialFast(),
+        label = "activity-chevron-rotation",
+    )
+    val activityBorder = if (emphasized || compactExpanded) {
+        BorderStroke(
+            1.dp,
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+        )
+    } else {
+        null
+    }
+
     Surface(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .animateContentSize(animationSpec = NanobotMotion.spatialFast()),
         color = containerColor,
-        shape = if (emphasized) MaterialTheme.shapes.large else MaterialTheme.shapes.small,
+        shape = RoundedCornerShape(16.dp),
+        border = activityBorder,
         tonalElevation = 0.dp,
         shadowElevation = 0.dp,
     ) {
@@ -254,7 +277,7 @@ internal fun AgentActivityCluster(
                             horizontal =
                                 when {
                                     emphasized -> 12.dp
-                                    compactExpanded -> 8.dp
+                                    compactExpanded -> 10.dp
                                     else -> 2.dp
                                 },
                             vertical = if (emphasized) 8.dp else 2.dp,
@@ -276,12 +299,12 @@ internal fun AgentActivityCluster(
                     fontWeight = if (emphasized) FontWeight.Medium else FontWeight.Normal,
                 )
                 Icon(
-                    imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    imageVector = Icons.Rounded.ExpandMore,
                     contentDescription =
                         stringResource(
                             if (expanded) R.string.activity_collapse else R.string.activity_expand
                         ),
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.size(20.dp).rotate(chevronRotation),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }

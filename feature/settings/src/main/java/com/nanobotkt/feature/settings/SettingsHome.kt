@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Logout
@@ -14,12 +16,11 @@ import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -37,6 +38,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nanobotkt.core.designsystem.NanobotStatusLabel
 import com.nanobotkt.core.designsystem.NanobotStatusTone
+import com.nanobotkt.core.designsystem.NanobotThemeDefaults
+import com.nanobotkt.core.designsystem.nanobotElevatedGroupColor
 
 /**
  * 首页只接收手机端常用操作，避免把服务端管理页重新接入首页；
@@ -73,17 +76,20 @@ internal fun SettingsHomePage(
         onManage = onManageGateway,
     )
 
+    // 宽窗左栏直接落在 surfaceContainerLow 导航底板上，使用 grouped = false 配合胶囊选中态；
+    // 单栏手机端使用 grouped = true 的亮白圆角分组容器。
+    val grouped = selectedSection == null
     GroupSpacer(16.dp)
-    SettingsGroup(stringResource(R.string.settings_group_general)) {
+    SettingsGroup(stringResource(R.string.settings_group_general), grouped = grouped) {
         SettingsRow(
             icon = Icons.Outlined.Palette,
             title = stringResource(R.string.settings_appearance),
             subtitle = stringResource(R.string.settings_appearance_summary),
             selected = selectedSection == SETTINGS_SECTION_APPEARANCE,
-            showChevron = selectedSection == null,
+            showChevron = grouped,
             onClick = onOpenAppearance,
         )
-        if (selectedSection == null) CardDivider()
+        if (grouped) CardDivider()
         // App 更新是客户端自身能力，必须与既有 Gateway 版本检查分开，避免新增入口时
         // 意外移除服务端版本信息和更新检查功能。
         SettingsRow(
@@ -95,13 +101,13 @@ internal fun SettingsHomePage(
                     appUpdateState.current.versionName,
                     appUpdateState.current.channel.displayName,
                 ),
-            showChevron = selectedSection == null,
+            showChevron = grouped,
             onClick = onOpenAppUpdate,
         )
     }
 
     GroupSpacer(16.dp)
-    SettingsGroup(stringResource(R.string.settings_group_account)) {
+    SettingsGroup(stringResource(R.string.settings_group_account), grouped = grouped) {
         // 退出仍是账户操作，沿用普通行的点击语义，视觉层级与日常导航一致。
         SettingsRow(
             icon = Icons.AutoMirrored.Rounded.Logout,
@@ -168,7 +174,7 @@ internal fun gatewayEndpointLabel(
     emptyLabel: String,
 ): String = gatewayEndpoint.trim().trimEnd('/').ifBlank { emptyLabel }
 
-/** Settings 首页顶部只展示用户做判断所需的连接摘要。 */
+/** Settings 首页顶部只展示用户做判断所需的连接摘要，并按状态映射图标圆底色调。 */
 @Composable
 private fun GatewaySummaryCard(
     connectionStatus: String,
@@ -181,69 +187,83 @@ private fun GatewaySummaryCard(
         emptyLabel = stringResource(R.string.settings_gateway_endpoint_unavailable),
     )
     val statusPresentation = gatewayConnectionPresentation(connectionStatus)
+    val statusColors = NanobotThemeDefaults.statusColors
+    val (iconBg, iconTint) = when (statusPresentation.second) {
+        NanobotStatusTone.Success -> statusColors.successContainer to statusColors.onSuccessContainer
+        NanobotStatusTone.Warning -> statusColors.warningContainer to statusColors.onWarningContainer
+        NanobotStatusTone.Error -> MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
+        NanobotStatusTone.Active -> MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
+        NanobotStatusTone.Neutral -> MaterialTheme.colorScheme.surfaceContainerHigh to MaterialTheme.colorScheme.onSurfaceVariant
+    }
 
     val canReconnect = statusPresentation.second == NanobotStatusTone.Error ||
         statusPresentation.second == NanobotStatusTone.Neutral
-    OutlinedCard(
+    Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        shape = RoundedCornerShape(24.dp),
+        color = nanobotElevatedGroupColor(),
+        contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
-        // 摘要整行进入管理页，地址和连接状态在同一阅读列。恢复操作另占独立触控区域，
-        // 避免点重连时误进管理页；健康状态不预留一整行操作空白。
-        ListItem(
-            modifier = Modifier.clickable(
-                role = Role.Button,
-                onClickLabel = stringResource(R.string.settings_manage),
-                onClick = onManage,
-            ),
-            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-            leadingContent = {
-                Surface(
-                    shape = MaterialTheme.shapes.medium,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                ) {
-                    Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Outlined.Dns, contentDescription = null, modifier = Modifier.size(20.dp))
+        Column {
+            // 摘要整行进入管理页，地址和连接状态在同一阅读列。恢复操作另占独立触控区域，
+            // 避免点重连时误进管理页；健康状态不预留一整行操作空白。
+            ListItem(
+                modifier = Modifier.clickable(
+                    role = Role.Button,
+                    onClickLabel = stringResource(R.string.settings_manage),
+                    onClick = onManage,
+                ),
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                leadingContent = {
+                    Surface(
+                        modifier = Modifier.size(44.dp),
+                        shape = CircleShape,
+                        color = iconBg,
+                        contentColor = iconTint,
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(Icons.Outlined.Dns, contentDescription = null, modifier = Modifier.size(22.dp))
+                        }
                     }
-                }
-            },
-            headlineContent = {
-                Text(
-                    stringResource(R.string.settings_gateway_connection),
-                    style = MaterialTheme.typography.titleMedium,
-                )
-            },
-            supportingContent = {
-                Column(
-                    Modifier.padding(top = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
+                },
+                headlineContent = {
                     Text(
-                        text = gateway,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
+                        stringResource(R.string.settings_gateway_connection),
+                        style = MaterialTheme.typography.titleMedium,
                     )
-                    NanobotStatusLabel(label = statusPresentation.first, tone = statusPresentation.second)
+                },
+                supportingContent = {
+                    Column(
+                        Modifier.padding(top = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = gateway,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        NanobotStatusLabel(label = statusPresentation.first, tone = statusPresentation.second)
+                    }
+                },
+                trailingContent = {
+                    Icon(
+                        Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                },
+            )
+            if (canReconnect) {
+                CardDivider()
+                FilledTonalButton(
+                    onClick = onReconnect,
+                    shape = CircleShape,
+                    modifier = Modifier.align(Alignment.End).padding(horizontal = 16.dp, vertical = 10.dp),
+                ) {
+                    Text(stringResource(R.string.settings_reconnect))
                 }
-            },
-            trailingContent = {
-                Icon(
-                    Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            },
-        )
-        if (canReconnect) {
-            CardDivider()
-            TextButton(
-                onClick = onReconnect,
-                modifier = Modifier.align(Alignment.End).padding(horizontal = 12.dp, vertical = 2.dp),
-            ) {
-                Text(stringResource(R.string.settings_reconnect))
             }
         }
     }

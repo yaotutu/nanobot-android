@@ -1,6 +1,8 @@
 package com.nanobotkt.feature.settings
 
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
+import com.nanobotkt.core.designsystem.NanobotGroupedSurface
 import com.nanobotkt.core.designsystem.NanobotStatusLabel
 import com.nanobotkt.core.designsystem.NanobotStatusTone
 import androidx.compose.foundation.layout.Column
@@ -64,11 +66,20 @@ internal fun OpenSectionPage(
 }
 
 @Composable
-internal fun SettingsGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
-    // Settings 分组只通过标题、留白和行分隔线建立层级；不再为每组内容额外创建大圆角 Card。
-    // 复杂表单仍可在自身组件中使用 Surface，但不能让整页退化成重复的卡片堆叠。
+internal fun SettingsGroup(
+    title: String,
+    grouped: Boolean = true,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    // 常规设置与详情页使用 Android 16 Expressive 分组容器（surfaceContainerLowest + 24dp 圆角），
+    // 在 surfaceContainerLow 页面底色上形成清晰的分组区块；宽屏左栏导航传 grouped = false，
+    // 直接落在导航底板上配合药丸选中态使用。
     NanobotSectionHeader(text = title)
-    Column(modifier = Modifier.fillMaxWidth(), content = content)
+    if (grouped) {
+        NanobotGroupedSurface(content = content)
+    } else {
+        Column(modifier = Modifier.fillMaxWidth(), content = content)
+    }
 }
 
 @Composable
@@ -90,9 +101,9 @@ internal fun SettingsRow(
     NanobotNavigationRow(
         headline = title,
         headlineMaxLines = 2,
-        // 已选中的导航项需要同时有视觉和读屏反馈。
+        // 选中导航项使用 M3 Expressive 28dp 圆角药丸形状，并向读屏暴露 selected 语义。
         modifier = if (selected) {
-            Modifier.clip(MaterialTheme.shapes.large).semantics { this.selected = true }
+            Modifier.clip(RoundedCornerShape(28.dp)).semantics { this.selected = true }
         } else Modifier,
         supportingText = subtitle,
         supportingContent = supportingStatus?.let { (label, tone) ->
@@ -109,12 +120,16 @@ internal fun SettingsRow(
                     fallbackIcon = icon,
                 )
             } else {
-                // 普通 Settings 图标保持裸图标，避免每一行都出现同权重的彩色方块。
+                // 普通 Settings 图标保持裸图标，选中时切换为 onSecondaryContainer 以保持对比。
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
                     modifier = Modifier.size(24.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = if (selected) {
+                        MaterialTheme.colorScheme.onSecondaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
                 )
             }
         },

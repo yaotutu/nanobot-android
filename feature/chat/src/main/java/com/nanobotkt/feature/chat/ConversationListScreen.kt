@@ -1,17 +1,16 @@
 package com.nanobotkt.feature.chat
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -28,6 +27,7 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
@@ -45,6 +45,7 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -59,12 +60,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.nanobotkt.core.designsystem.NanobotMotion
 import com.nanobotkt.core.designsystem.NanobotNavigationRow
 import com.nanobotkt.core.designsystem.NanobotSectionHeader
 import com.nanobotkt.core.designsystem.NanobotSearchBar
@@ -171,24 +174,27 @@ fun ConversationListDrawerContent(
             },
             actions = {
                 if (archivedMode) return@TopAppBar
-                // 标签保持入口清楚，低强调容器让输入区的发送操作拥有更鲜明的主色。
+                // 新建会话使用 Expressive 的 primaryContainer 圆形胶囊，成为侧栏清晰的首要操作。
                 FilledTonalButton(
                     onClick = onNewTopic,
+                    shape = CircleShape,
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                     colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                        contentColor = MaterialTheme.colorScheme.primary,
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                     ),
                 ) {
                     Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Text(
                         text = stringResource(R.string.conversation_new_topic),
-                        modifier = Modifier.padding(start = 4.dp),
+                        modifier = Modifier.padding(start = 6.dp),
                     )
                 }
                 IconButton(onClick = onOpenSettings) {
                     Icon(
                         imageVector = Icons.Outlined.Settings,
                         contentDescription = stringResource(R.string.system_settings),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             },
@@ -199,8 +205,6 @@ fun ConversationListDrawerContent(
             windowInsets = WindowInsets(0, 0, 0, 0),
         )
 
-        // 入口固定放在列表外，搜索无结果或最近会话很长时也能直接打开归档。
-        if (!archivedMode) ArchivedConversationsEntry(archivedItems.size) { archivedMode = true }
         ConversationListContent(
             items = if (archivedMode) archivedItems else items,
             selectedKey = selectedKey,
@@ -214,6 +218,12 @@ fun ConversationListDrawerContent(
             showHeader = false,
             archivedMode = archivedMode,
             queryState = if (archivedMode) archiveQuery else queryState,
+            // 搜索栏紧贴标题栏，归档入口作为工具行跟在搜索栏下方，让高频检索优先触达。
+            belowSearchContent = if (!archivedMode) {
+                { ArchivedConversationsEntry(archivedItems.size) { archivedMode = true } }
+            } else {
+                null
+            },
             // 导航容器从标题贯穿到列表底部，独立会话页仍沿用自己的页面背景。
             containerColor = containerColor,
             modifier = Modifier
@@ -239,6 +249,7 @@ private fun ConversationListContent(
     showHeader: Boolean,
     archivedMode: Boolean = false,
     queryState: TextFieldState = rememberTextFieldState(),
+    belowSearchContent: (@Composable () -> Unit)? = null,
     containerColor: Color = MaterialTheme.colorScheme.background,
 ) {
     val query = queryState.text.toString()
@@ -284,14 +295,24 @@ private fun ConversationListContent(
             )
         }
 
+        // 浅色下让搜索栏使用纯白 surfaceContainerLowest 浮在侧栏底色上；深色下使用高亮容器保持可见边界。
+        val isLightSurface = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+        val searchContainerColor = if (isLightSurface) {
+            MaterialTheme.colorScheme.surfaceContainerLowest
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        }
         NanobotSearchBar(
             state = queryState,
             placeholder = stringResource(R.string.conversation_search_hint),
             clearContentDescription = stringResource(R.string.clear_search),
+            containerColor = searchContainerColor,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 4.dp),
+                .padding(horizontal = 12.dp, vertical = 6.dp),
         )
+
+        belowSearchContent?.invoke()
 
         LazyColumn(
             modifier = Modifier.fillMaxWidth().weight(1f),
@@ -372,14 +393,25 @@ private fun ArchivedConversationsEntry(
     count: Int,
     onClick: () -> Unit,
 ) {
-    // 归档入口是会话导航的一部分，复用统一平面导航行；数量作为低强调尾部元数据。
+    // 归档入口是会话导航的一部分，复用统一平面导航行；数量用圆形药丸承载以保持清晰层次。
     NanobotNavigationRow(
         headline = stringResource(R.string.conversation_archived_title),
-        // 数量单独放在尾部，给会话列表留出首屏空间。
         trailingContent = {
-            Text(count.toString(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            ) {
+                Text(
+                    text = count.toString(),
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         },
-        modifier = Modifier.padding(horizontal = 8.dp),
+        modifier = Modifier
+            .padding(horizontal = 10.dp, vertical = 2.dp)
+            .clip(RoundedCornerShape(16.dp)),
         onClick = onClick,
         leadingContent = {
             Icon(
@@ -421,24 +453,41 @@ private fun ConversationRow(
         action()
     }
 
-    // 列表以标题为扫描起点；选中容器和行间距提供层次，尾部菜单仍拥有独立触控区域。
+    val containerColor by animateColorAsState(
+        targetValue = if (selected) {
+            MaterialTheme.colorScheme.secondaryContainer
+        } else {
+            Color.Transparent
+        },
+        animationSpec = NanobotMotion.effectsFast(),
+        label = "conversation-row-container",
+    )
+    val headlineColor = if (selected) {
+        MaterialTheme.colorScheme.onSecondaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
+    val secondaryTextColor = if (selected) {
+        MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.78f)
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    // 列表以标题为扫描起点；20dp 圆角胶囊选中态与工作区标签提供层次，同时严格保持固定行高。
     val unreadLabel = stringResource(R.string.conversation_unread)
     ListItem(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 2.dp)
-            .clip(MaterialTheme.shapes.medium)
+            .padding(horizontal = 10.dp, vertical = 2.dp)
+            .clip(RoundedCornerShape(20.dp))
             // 同一个列表项播报未读，装饰圆点不单独占用读屏焦点。
             .then(if (item.unread) Modifier.semantics { stateDescription = unreadLabel } else Modifier)
             // 已归档会话需要先明确恢复再打开，避免点击后被 Root 的选择校验切回其他会话。
             .then(if (onClick == null) Modifier else Modifier.selectable(selected = selected, onClick = onClick)),
         colors = ListItemDefaults.colors(
-            containerColor = if (selected) {
-                MaterialTheme.colorScheme.secondaryContainer
-            } else {
-                // 未选中行继承所在列表的底色，侧栏滚动时保持连续底色。
-                Color.Transparent
-            },
+            containerColor = containerColor,
+            headlineColor = headlineColor,
+            supportingColor = secondaryTextColor,
         ),
         headlineContent = {
             Row(
@@ -459,30 +508,43 @@ private fun ConversationRow(
             }
         },
         supportingContent = {
-            // 始终保留一行摘要槽。两段文字共用字阶与基线，避免被 ListItem 判作三行；
-            // 空摘要仍按同一字阶保留空间，大字体时由文字测量自然撑开整行。
+            // 始终保留一行摘要槽；工作区药丸使用 labelSmall（与 bodySmall 同为 16sp 行高）
+            // 加上 0dp 纵向内边距，确保无论是否显示工作区标签，整行高度都完全一致。
             val workspaceName = item.workspaceName.orEmpty()
             val showWorkspaceBesidePreview = item.preview.isNotBlank() && workspaceName.isNotBlank()
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 val metadataStyle = MaterialTheme.typography.bodySmall
-                val metadataColor = MaterialTheme.colorScheme.onSurfaceVariant
                 Text(
                     text = item.preview.ifBlank { workspaceName },
-                    modifier = Modifier.weight(1f).alignByBaseline(),
+                    modifier = Modifier.weight(1f),
                     style = metadataStyle,
-                    color = metadataColor,
+                    color = secondaryTextColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (showWorkspaceBesidePreview) {
-                    Text(
-                        text = workspaceName,
-                        modifier = Modifier.widthIn(max = 96.dp).alignByBaseline(),
-                        style = metadataStyle,
-                        color = metadataColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Surface(
+                        shape = CircleShape,
+                        color = if (selected) {
+                            MaterialTheme.colorScheme.surface.copy(alpha = 0.65f)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHigh
+                        },
+                    ) {
+                        Text(
+                            text = workspaceName,
+                            modifier = Modifier
+                                .widthIn(max = 96.dp)
+                                .padding(horizontal = 7.dp, vertical = 0.dp),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = secondaryTextColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
         },

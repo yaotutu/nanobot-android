@@ -1,10 +1,12 @@
 package com.nanobotkt.feature.settings
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Code
@@ -15,7 +17,10 @@ import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.ViewAgenda
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -26,6 +31,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -164,17 +171,25 @@ private fun AppearanceChoice(
             text = {
                 // 语言列表与较大的字体都可能超过弹窗高度，整组选项保持可滚动。
                 Column(Modifier.verticalScroll(rememberScrollState()).selectableGroup()) {
-                    Text(description)
+                    Text(
+                        text = description,
+                        modifier = Modifier.padding(bottom = 8.dp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
                     choices.forEachIndexed { index, choice ->
                         val selected = index == selectedIndex
                         ListItem(
                             headlineContent = { Text(choice) },
                             leadingContent = { RadioButton(selected = selected, onClick = null) },
-                            modifier = Modifier.selectable(selected = selected, role = Role.RadioButton) {
-                                // 先关闭弹窗再提交，语言切换所需的 Activity 重建不会重新打开它。
-                                open = false
-                                onSelect(index)
-                            },
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(14.dp))
+                                .selectable(selected = selected, role = Role.RadioButton) {
+                                    // 先关闭弹窗再提交，语言切换所需的 Activity 重建不会重新打开它。
+                                    open = false
+                                    onSelect(index)
+                                },
                         )
                     }
                 }
@@ -196,12 +211,19 @@ private fun AppearanceToggle(
     checked: Boolean,
     onChange: (Boolean) -> Unit,
 ) {
-    // 整行拥有单一开关语义和点击区域，末尾 Switch 负责反馈当前状态。
+    // 透明容器色继承外层 NanobotGroupedSurface 的纯白/深阶分组底色，避免绘制出突兀矩形块。
     ListItem(
         headlineContent = { Text(title) },
         supportingContent = { Text(description) },
-        leadingContent = { androidx.compose.material3.Icon(icon, contentDescription = null) },
+        leadingContent = {
+            Icon(
+                icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        },
         trailingContent = { Switch(checked = checked, onCheckedChange = null) },
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         modifier = Modifier.toggleable(value = checked, role = Role.Switch, onValueChange = onChange),
     )
 }

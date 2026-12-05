@@ -2,6 +2,7 @@ package com.nanobotkt
 
 import com.nanobotkt.core.designsystem.supportsNanobotPanes
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,10 +10,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -35,7 +39,6 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -50,11 +53,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
@@ -64,6 +70,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.nanobotkt.core.designsystem.NanobotTheme
+import com.nanobotkt.core.designsystem.nanobotElevatedGroupColor
 import com.nanobotkt.core.model.ChatSummary
 import com.nanobotkt.core.model.displayName
 import com.nanobotkt.core.model.SidebarSortMode
@@ -132,17 +139,35 @@ fun NanobotRoot(appViewModel: AppViewModel) {
 
 @Composable
 private fun LoadingScreen() {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            // 猫脸承接系统启动画面，连接状态由下方进度和文字表达。
-            Icon(
-                painter = painterResource(DesignR.drawable.nanobot_mark),
-                contentDescription = null,
-                modifier = Modifier.size(56.dp),
-                tint = Color.Unspecified,
+    // 启动过渡使用低饱和冷底色 + 品牌徽章容器，与 Auth/Settings 保持同一视觉起点。
+    Box(
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerLow),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+        ) {
+            Surface(
+                modifier = Modifier.size(72.dp),
+                shape = RoundedCornerShape(24.dp),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        painter = painterResource(DesignR.drawable.nanobot_mark),
+                        contentDescription = null,
+                        modifier = Modifier.size(44.dp),
+                        tint = Color.Unspecified,
+                    )
+                }
+            }
+            CircularProgressIndicator(strokeWidth = 3.dp)
+            Text(
+                text = stringResource(R.string.connecting_gateway),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            CircularProgressIndicator()
-            Text(stringResource(R.string.connecting_gateway), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -154,44 +179,81 @@ internal fun UnreachableScreen(
     onRetry: () -> Unit,
     onLoginAgain: () -> Unit,
 ) {
-    Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+    // 不可达恢复页与认证页共用 surfaceContainerLow 底板和 28dp 居中容器，避免在平板上散成整屏孤立文字。
+    Box(
+        Modifier.fillMaxSize()
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .padding(24.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Surface(
+            modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth(),
+            shape = RoundedCornerShape(28.dp),
+            color = nanobotElevatedGroupColor(),
         ) {
-            // 品牌标记保持固定配色，错误信息由标题和下方正文表达。
-            Icon(
-                painter = painterResource(DesignR.drawable.nanobot_mark),
-                contentDescription = null,
-                modifier = Modifier.size(56.dp),
-                tint = Color.Unspecified,
-            )
-            Text(stringResource(R.string.gateway_unreachable), style = MaterialTheme.typography.headlineSmall)
-            // 临时故障保留完整配置，因此明确展示当前重试目标，并同时提供“重试当前”
-            // 和“重新登录”两个出口；地址或引导密钥错误时，用户不必对同一个错误无限重试。
-            Text(serverUrl, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(
-                gatewayConfigurationErrorMessage(error),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            // 两个恢复动作并排呈现：左侧主按钮继续使用当前地址重试，右侧次按钮进入
-            // 完整登录配置。固定使用 weight 而不是固定宽度，窄屏与横屏都能平分可用空间。
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            Column(
+                modifier = Modifier.padding(28.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                Button(
-                    modifier = Modifier.weight(1f),
-                    onClick = onRetry,
+                Surface(
+                    modifier = Modifier.size(64.dp),
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.errorContainer,
                 ) {
-                    Icon(Icons.Rounded.Refresh, contentDescription = null)
-                    Text(stringResource(R.string.retry), Modifier.padding(start = 8.dp))
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            painter = painterResource(DesignR.drawable.nanobot_mark),
+                            contentDescription = null,
+                            modifier = Modifier.size(40.dp),
+                            tint = Color.Unspecified,
+                        )
+                    }
                 }
-                OutlinedButton(
-                    modifier = Modifier.weight(1f),
-                    onClick = onLoginAgain,
+                Text(
+                    text = stringResource(R.string.gateway_unreachable),
+                    style = MaterialTheme.typography.headlineSmall,
+                    textAlign = TextAlign.Center,
+                )
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
                 ) {
-                    Text(stringResource(R.string.login_again))
+                    Text(
+                        text = serverUrl,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+                Text(
+                    text = gatewayConfigurationErrorMessage(error),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+                // 两个恢复动作并排呈现：左侧主按钮继续使用当前地址重试，右侧次按钮进入
+                // 完整登录配置。固定使用 weight 和 48dp 最小高度，窄屏与横屏都能舒适触控。
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Button(
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                        shape = CircleShape,
+                        onClick = onRetry,
+                    ) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Text(stringResource(R.string.retry), Modifier.padding(start = 8.dp))
+                    }
+                    OutlinedButton(
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                        shape = CircleShape,
+                        onClick = onLoginAgain,
+                    ) {
+                        Text(stringResource(R.string.login_again))
+                    }
                 }
             }
         }
@@ -433,9 +495,9 @@ private fun ReadyRoot(
     }
 
     // 两种容器共用查询、列表快照和回调；窗口变化不触碰当前会话、草稿或 Repository。
-    // 双栏是一张连续的页面，靠分隔线和选中态区分导航；窄窗抽屉沿用独立容器色。
-    val conversationPaneColor = if (wideChat) MaterialTheme.colorScheme.surface
-        else MaterialTheme.colorScheme.surfaceContainer
+    // 侧栏与抽屉统一使用 `surfaceContainerLow` 作为导航底板，宽窗下聊天阅读区通过左缘 28dp 圆角
+    // 的 `surface` 画布自然浮现，取代生硬的 1px 垂直分隔线。
+    val conversationPaneColor = MaterialTheme.colorScheme.surfaceContainerLow
     val conversationPane: @Composable () -> Unit = {
         ConversationListDrawerContent(
             items = conversationItems,
@@ -478,7 +540,7 @@ private fun ReadyRoot(
             if (canUseDrawer) {
                 ModalDrawerSheet(
                     modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth(0.9f),
-                    drawerContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                     drawerContentColor = MaterialTheme.colorScheme.onSurface,
                     content = { conversationPane() },
                 )
@@ -487,7 +549,9 @@ private fun ReadyRoot(
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             when (destination) {
-                AppDestination.CHAT -> Row(Modifier.fillMaxSize()) {
+                AppDestination.CHAT -> Row(
+                    Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerLow),
+                ) {
                     if (wideChat) {
                         Surface(
                             modifier = Modifier.width(320.dp).fillMaxHeight(),
@@ -504,11 +568,18 @@ private fun ReadyRoot(
                                 conversationPane()
                             }
                         }
-                        VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     }
-                    // 聊天内容保持在同一个组合位置，窗口宽度变化不会重建滚动和编辑状态。
+                    // 聊天内容保持在同一个组合位置，窗口宽度变化不会重建滚动和编辑状态；
+                    // 宽窗下为聊天主画布赋予左侧 28dp 圆角，与导航栏形成 M3 Expressive 层次分离。
+                    val chatPaneShape = if (wideChat) {
+                        RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp)
+                    } else {
+                        RectangleShape
+                    }
                     ChatScreen(
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(chatPaneShape),
                         viewModel = chatViewModel,
                         title = selected?.displayTitle(sidebar) ?: stringResource(R.string.new_topic),
                         onOpenDrawer = openDrawer.takeIf { canUseDrawer },

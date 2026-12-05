@@ -1,6 +1,8 @@
 package com.nanobotkt.core.designsystem
 
 import android.os.Build
+import androidx.compose.animation.core.SpringSpec
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
@@ -18,45 +20,47 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * NanobotKT 的固定浅色角色。
+ * NanobotKT 的固定浅色角色（Google Pixel / M3 Expressive 冷钴蓝与冷灰阶梯）。
  *
- * Material 3 已经定义颜色角色如何被组件消费，这里只做产品级选择：以低彩度靛蓝作为品牌强调，
- * 以冷中性色作为阅读背景。固定 scheme 可以避免壁纸动态色让 Gateway 状态、会话选中态等业务语义
- * 在不同设备上发生漂移；动态色仍作为主题入口的显式可选项保留。
+ * 相比旧版几乎全白无层次的灰色调，这里显式拉开 `surface` / `surfaceContainerLow` /
+ * `surfaceContainerLowest` 与 `primaryContainer` 的明度与色相步进：
+ * - 页面主画布或侧栏使用 `surfaceContainerLow`，分组内容容器使用纯白 `surfaceContainerLowest`，
+ *   即使不使用阴影和重描边也能一眼看清信息分组。
+ * - 固定 scheme 避免壁纸动态色让 Gateway 状态、选中态等业务语义在不同设备上发生漂移。
  */
 val NanobotLightColorScheme: ColorScheme = lightColorScheme(
-    primary = Color(0xFF415F91),
+    primary = Color(0xFF2B5BB8),
     onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFD6E3FF),
-    onPrimaryContainer = Color(0xFF001B3E),
-    inversePrimary = Color(0xFFAAC7FF),
-    secondary = Color(0xFF565F71),
+    primaryContainer = Color(0xFFD8E2FF),
+    onPrimaryContainer = Color(0xFF001A43),
+    inversePrimary = Color(0xFFADC6FF),
+    secondary = Color(0xFF525E7A),
     onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFDCE7F4),
-    onSecondaryContainer = Color(0xFF172334),
-    tertiary = Color(0xFF705575),
+    secondaryContainer = Color(0xFFDCE3F9),
+    onSecondaryContainer = Color(0xFF101C33),
+    tertiary = Color(0xFF65558F),
     onTertiary = Color(0xFFFFFFFF),
-    tertiaryContainer = Color(0xFFFAD8FD),
-    onTertiaryContainer = Color(0xFF28132D),
-    background = Color(0xFFF9FAFB),
-    onBackground = Color(0xFF1A1C1E),
-    surface = Color(0xFFF9FAFB),
-    // 容器显式沿用背景的中性色阶，搜索、输入和导航不会混入 Compose 默认色调。
-    surfaceDim = Color(0xFFDADFE4),
+    tertiaryContainer = Color(0xFFEADDFF),
+    onTertiaryContainer = Color(0xFF211047),
+    background = Color(0xFFF8F9FE),
+    onBackground = Color(0xFF181B22),
+    surface = Color(0xFFF8F9FE),
+    // 五级容器严格沿冷色调渐进，确保设置卡片、侧边栏、输入框与对话框各自有明确的 tonal 位置。
+    surfaceDim = Color(0xFFD7DCE8),
     surfaceBright = Color(0xFFFFFFFF),
     surfaceContainerLowest = Color(0xFFFFFFFF),
-    surfaceContainerLow = Color(0xFFF4F6F8),
-    surfaceContainer = Color(0xFFEDF1F4),
-    surfaceContainerHigh = Color(0xFFE6EBEF),
-    surfaceContainerHighest = Color(0xFFDEE4EA),
-    onSurface = Color(0xFF1A1C1E),
-    surfaceVariant = Color(0xFFDEE3E8),
-    onSurfaceVariant = Color(0xFF444950),
-    surfaceTint = Color(0xFF415F91),
-    inverseSurface = Color(0xFF2E3036),
-    inverseOnSurface = Color(0xFFF0F0F7),
-    outline = Color(0xFF707780),
-    outlineVariant = Color(0xFFC5CAD0),
+    surfaceContainerLow = Color(0xFFF1F4FB),
+    surfaceContainer = Color(0xFFEAF0F8),
+    surfaceContainerHigh = Color(0xFFE3E9F4),
+    surfaceContainerHighest = Color(0xFFDCE3F0),
+    onSurface = Color(0xFF181B22),
+    surfaceVariant = Color(0xFFE0E5F0),
+    onSurfaceVariant = Color(0xFF444A58),
+    surfaceTint = Color(0xFF2B5BB8),
+    inverseSurface = Color(0xFF2D3038),
+    inverseOnSurface = Color(0xFFEFF1F9),
+    outline = Color(0xFF737A89),
+    outlineVariant = Color(0xFFC4CAD8),
     error = Color(0xFFBA1A1A),
     onError = Color(0xFFFFFFFF),
     errorContainer = Color(0xFFFFDAD6),
@@ -67,42 +71,42 @@ val NanobotLightColorScheme: ColorScheme = lightColorScheme(
 /**
  * NanobotKT 的固定深色角色。
  *
- * 深色方案使用独立 tonal roles，而不是对浅色方案做机械反相。这样低强调 Surface、选中态容器和
- * 错误状态在暗色 Canvas 上仍能保持稳定对比，也避免所有容器都退化成同一层灰色。
+ * 深色方案采用独立 tonal roles，而不是机械反相：暗色下 `surfaceContainerLowest`（深渊黑灰）与
+ * `surfaceContainerLow` / `surfaceContainerHigh` 保持稳健反差，避免夜间模式下卡片边界塌陷。
  */
 val NanobotDarkColorScheme: ColorScheme = darkColorScheme(
-    primary = Color(0xFFAAC7FF),
-    onPrimary = Color(0xFF0A305F),
-    primaryContainer = Color(0xFF294777),
-    onPrimaryContainer = Color(0xFFD6E3FF),
-    inversePrimary = Color(0xFF415F91),
-    secondary = Color(0xFFBEC6DC),
-    onSecondary = Color(0xFF283141),
-    secondaryContainer = Color(0xFF2D3C50),
-    onSecondaryContainer = Color(0xFFDCE7F4),
-    tertiary = Color(0xFFDDBCE0),
-    onTertiary = Color(0xFF3F2844),
-    tertiaryContainer = Color(0xFF573E5C),
-    onTertiaryContainer = Color(0xFFFAD8FD),
-    background = Color(0xFF151719),
-    onBackground = Color(0xFFE4E7EA),
-    surface = Color(0xFF151719),
-    // 容器显式沿用背景的中性色阶，搜索、输入和导航不会混入 Compose 默认色调。
-    surfaceDim = Color(0xFF151719),
-    surfaceBright = Color(0xFF393F45),
-    surfaceContainerLowest = Color(0xFF101214),
-    surfaceContainerLow = Color(0xFF191C1F),
-    surfaceContainer = Color(0xFF202428),
-    surfaceContainerHigh = Color(0xFF272C31),
-    surfaceContainerHighest = Color(0xFF2F353B),
-    onSurface = Color(0xFFE4E7EA),
-    surfaceVariant = Color(0xFF444950),
-    onSurfaceVariant = Color(0xFFC5CAD0),
-    surfaceTint = Color(0xFFAAC7FF),
-    inverseSurface = Color(0xFFE4E7EA),
-    inverseOnSurface = Color(0xFF2E3036),
-    outline = Color(0xFF8E9099),
-    outlineVariant = Color(0xFF444950),
+    primary = Color(0xFFADC6FF),
+    onPrimary = Color(0xFF002E6E),
+    primaryContainer = Color(0xFF1A438E),
+    onPrimaryContainer = Color(0xFFD8E2FF),
+    inversePrimary = Color(0xFF2B5BB8),
+    secondary = Color(0xFFBAC6E3),
+    onSecondary = Color(0xFF243049),
+    secondaryContainer = Color(0xFF394662),
+    onSecondaryContainer = Color(0xFFDCE3F9),
+    tertiary = Color(0xFFD0BCFF),
+    onTertiary = Color(0xFF36275D),
+    tertiaryContainer = Color(0xFF4D3D75),
+    onTertiaryContainer = Color(0xFFEADDFF),
+    background = Color(0xFF111319),
+    onBackground = Color(0xFFE2E6F0),
+    surface = Color(0xFF111319),
+    // 深色容器保持冷灰阶梯，输入胶囊与弹层自然浮于阅读画布之上。
+    surfaceDim = Color(0xFF111319),
+    surfaceBright = Color(0xFF363C4B),
+    surfaceContainerLowest = Color(0xFF0B0E14),
+    surfaceContainerLow = Color(0xFF181C24),
+    surfaceContainer = Color(0xFF1E232D),
+    surfaceContainerHigh = Color(0xFF262C38),
+    surfaceContainerHighest = Color(0xFF303746),
+    onSurface = Color(0xFFE2E6F0),
+    surfaceVariant = Color(0xFF434857),
+    onSurfaceVariant = Color(0xFFC3C9D7),
+    surfaceTint = Color(0xFFADC6FF),
+    inverseSurface = Color(0xFFE2E6F0),
+    inverseOnSurface = Color(0xFF2D3038),
+    outline = Color(0xFF8D93A2),
+    outlineVariant = Color(0xFF434857),
     error = Color(0xFFFFB4AB),
     onError = Color(0xFF690005),
     errorContainer = Color(0xFF93000A),
@@ -191,6 +195,19 @@ object NanobotThemeDefaults {
     /** Material 3 未覆盖的 Success / Warning 产品状态颜色。 */
     val statusColors: NanobotStatusColors
         @Composable get() = LocalNanobotStatusColors.current
+}
+
+/**
+ * M3 Expressive 共享弹簧动效参数。
+ *
+ * Spatial 规格用于位移、尺寸展开与图标旋转，允许轻微自然过冲；
+ * Effects 规格用于颜色与透明度过渡，保持临界阻尼（1.0f）以避免闪烁噪点。
+ * 统一从此处取用 spec，防止不同屏幕各自写死 tween 时长导致同屏节奏冲突。
+ */
+object NanobotMotion {
+    fun <T> spatialDefault(): SpringSpec<T> = spring(dampingRatio = 0.8f, stiffness = 380f)
+    fun <T> spatialFast(): SpringSpec<T> = spring(dampingRatio = 0.8f, stiffness = 650f)
+    fun <T> effectsFast(): SpringSpec<T> = spring(dampingRatio = 1.0f, stiffness = 1600f)
 }
 
 /**

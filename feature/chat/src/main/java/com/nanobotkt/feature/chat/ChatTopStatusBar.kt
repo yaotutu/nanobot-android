@@ -1,8 +1,10 @@
 package com.nanobotkt.feature.chat
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.rounded.Menu
@@ -13,15 +15,19 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.nanobotkt.core.designsystem.NanobotThemeDefaults
 import com.nanobotkt.core.transport.TransportStatus
 
 /**
@@ -38,33 +44,55 @@ internal fun ChatTopStatusBar(
     onOpenSessionInfo: () -> Unit,
 ) {
     CenterAlignedTopAppBar(
+        colors = TopAppBarDefaults.topAppBarColors(
+            containerColor = MaterialTheme.colorScheme.surface,
+            scrolledContainerColor = MaterialTheme.colorScheme.surface,
+        ),
         title = {
-            Column {
+            // 居中对齐标题与连接异常状态药丸，修复旧版副标题相对主标题左偏的问题。
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
                 // 标题只显示名称；长标题截断时，右侧详情按钮仍保持独立触控区域。
                 Text(
                     text = title.ifBlank { stringResource(R.string.conversation_list_title) },
                     modifier = Modifier.padding(horizontal = 8.dp),
-                    style = MaterialTheme.typography.titleLarge,
+                    style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 val connection = resolveConnectionStatus(transportStatus)
-                // 异常状态用可读文字表示，并通过礼貌播报提示变化；不再持续播放闪烁动画。
+                // 异常状态使用语义药丸标识并启用礼貌播报，同时避免常驻闪烁。
                 if (connection == ChatConnectionStatus.CONNECTING || connection == ChatConnectionStatus.DISCONNECTED) {
-                    Text(
-                        text = connectionStatusLabel(transportStatus),
-                        modifier = Modifier.padding(horizontal = 8.dp)
-                            .semantics { liveRegion = LiveRegionMode.Polite },
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (connection == ChatConnectionStatus.DISCONNECTED) {
-                            MaterialTheme.colorScheme.error
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    val statusColors = NanobotThemeDefaults.statusColors
+                    val containerColor = if (connection == ChatConnectionStatus.DISCONNECTED) {
+                        MaterialTheme.colorScheme.errorContainer
+                    } else {
+                        statusColors.warningContainer
+                    }
+                    val contentColor = if (connection == ChatConnectionStatus.DISCONNECTED) {
+                        MaterialTheme.colorScheme.onErrorContainer
+                    } else {
+                        statusColors.onWarningContainer
+                    }
+                    Surface(
+                        shape = CircleShape,
+                        color = containerColor,
+                        contentColor = contentColor,
+                    ) {
+                        Text(
+                            text = connectionStatusLabel(transportStatus),
+                            modifier = Modifier
+                                .padding(horizontal = 8.dp, vertical = 1.dp)
+                                .semantics { liveRegion = LiveRegionMode.Polite },
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
         },

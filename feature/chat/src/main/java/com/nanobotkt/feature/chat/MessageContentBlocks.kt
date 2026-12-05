@@ -3,7 +3,6 @@ package com.nanobotkt.feature.chat
 import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
@@ -17,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.FormatQuote
@@ -44,6 +44,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.nanobotkt.core.designsystem.NanobotMotion
 import com.nanobotkt.core.model.UiMessage
 
 // 用户气泡只用于区分说话方，不应强制铺满时间轴；短消息仍由内容自然决定宽度。上限放宽到 84%，
@@ -52,6 +53,14 @@ import com.nanobotkt.core.model.UiMessage
 private const val USER_BUBBLE_MAX_WIDTH_FRACTION = 0.84f
 private const val COLLAPSIBLE_USER_MESSAGE_CHARS = 900
 private const val COLLAPSIBLE_USER_MESSAGE_LINES = 14
+
+// 非对称尾角气泡形状（右下角 6dp 指向用户侧），在纯平面时间轴中直观标出对话方向。
+private val UserBubbleShape = RoundedCornerShape(
+    topStart = 20.dp,
+    topEnd = 20.dp,
+    bottomStart = 20.dp,
+    bottomEnd = 6.dp,
+)
 
 internal data class StructuredTimelineError(val detail: String)
 
@@ -108,18 +117,12 @@ internal fun UserTimelineMessage(
                 hasContent = hasText,
             )
         }
-    // Prompt 导航落点需要明显但短暂。仅切换相近容器色在动态主题下可能难以辨认，
-    // 因此同时动画过渡背景并增加 primary 描边；状态结束后恢复普通用户气泡，不改变布局。
+    // 用户气泡默认采用温和的 primaryContainer，使问答双方视觉分工明确；
+    // Prompt 跳转高亮时叠加 primary 描边与轻阴影，落点更醒目且不改变布局。
     val bubbleColor by
         animateColorAsState(
-            targetValue =
-                if (highlighted) {
-                    MaterialTheme.colorScheme.primaryContainer
-                } else {
-                    // 常态消息使用中性容器，保留有色选中态给会话导航。
-                    MaterialTheme.colorScheme.surfaceContainer
-                },
-            animationSpec = tween(durationMillis = 180),
+            targetValue = MaterialTheme.colorScheme.primaryContainer,
+            animationSpec = NanobotMotion.effectsFast(),
             label = "user-message-highlight",
         )
 
@@ -153,7 +156,7 @@ internal fun UserTimelineMessage(
                                     if (highlighted) Modifier.border(
                                         width = 2.dp,
                                         color = MaterialTheme.colorScheme.primary,
-                                        shape = MaterialTheme.shapes.large,
+                                        shape = UserBubbleShape,
                                     ) else Modifier
                                 )
                                 .let(menuAnchor::track)
@@ -167,19 +170,19 @@ internal fun UserTimelineMessage(
                                         }
                                     },
                                 ),
-                        shape = MaterialTheme.shapes.large,
+                        shape = UserBubbleShape,
                         color = bubbleColor,
                         tonalElevation = 0.dp,
-                        shadowElevation = 0.dp,
+                        shadowElevation = if (highlighted) 2.dp else 0.dp,
                     ) {
                         Column(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             parsed.quotedContext?.takeIf(String::isNotBlank)?.let { quote ->
                                 Surface(
-                                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
-                                    shape = MaterialTheme.shapes.medium,
+                                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.65f),
+                                    shape = RoundedCornerShape(12.dp),
                                 ) {
                                     Row(
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
@@ -205,9 +208,8 @@ internal fun UserTimelineMessage(
                             if (parsed.content.isNotBlank()) {
                                 Text(
                                     text = parsed.content,
-                                    // 临时高亮仍按品牌容器配对前景色，正常消息使用中性正文色。
-                                    color = if (highlighted) MaterialTheme.colorScheme.onPrimaryContainer
-                                        else MaterialTheme.colorScheme.onSurface,
+                                    // 与 primaryContainer 成对使用 onPrimaryContainer，保障浅深色高对比度。
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
                                     style = MaterialTheme.typography.bodyLarge,
                                     maxLines =
                                         if (shouldCollapse && !expanded) COLLAPSIBLE_USER_MESSAGE_LINES

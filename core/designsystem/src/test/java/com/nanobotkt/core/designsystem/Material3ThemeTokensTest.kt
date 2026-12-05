@@ -17,16 +17,16 @@ import org.junit.Test
 class Material3ThemeTokensTest {
     @Test
     fun colorSchemesUseTheNanobotBrandRoles() {
-        // 品牌主色使用低彩度靛蓝，浅色与深色分别使用同一 tonal palette 的不同角色。
-        assertEquals(Color(0xFF415F91), NanobotLightColorScheme.primary)
-        assertEquals(Color(0xFFAAC7FF), NanobotDarkColorScheme.primary)
+        // 品牌主色使用冷钴蓝，浅色与深色分别使用同一 tonal palette 的不同角色并拉开 Surface 层次。
+        assertEquals(Color(0xFF2B5BB8), NanobotLightColorScheme.primary)
+        assertEquals(Color(0xFFADC6FF), NanobotDarkColorScheme.primary)
         // 同时锁定背景和实际用于侧栏、搜索与输入的容器，避免后者退回模板默认色。
-        assertEquals(Color(0xFFF9FAFB), NanobotLightColorScheme.background)
-        assertEquals(Color(0xFFEDF1F4), NanobotLightColorScheme.surfaceContainer)
-        assertEquals(Color(0xFFE6EBEF), NanobotLightColorScheme.surfaceContainerHigh)
-        assertEquals(Color(0xFF151719), NanobotDarkColorScheme.background)
-        assertEquals(Color(0xFF202428), NanobotDarkColorScheme.surfaceContainer)
-        assertEquals(Color(0xFF272C31), NanobotDarkColorScheme.surfaceContainerHigh)
+        assertEquals(Color(0xFFF8F9FE), NanobotLightColorScheme.background)
+        assertEquals(Color(0xFFEAF0F8), NanobotLightColorScheme.surfaceContainer)
+        assertEquals(Color(0xFFE3E9F4), NanobotLightColorScheme.surfaceContainerHigh)
+        assertEquals(Color(0xFF111319), NanobotDarkColorScheme.background)
+        assertEquals(Color(0xFF1E232D), NanobotDarkColorScheme.surfaceContainer)
+        assertEquals(Color(0xFF262C38), NanobotDarkColorScheme.surfaceContainerHigh)
 
         // Material 模板紫色和旧版 Nanobot 橙色都不应重新成为全局强调角色。
         assertNotEquals(Color(0xFF6750A4), NanobotLightColorScheme.primary)
