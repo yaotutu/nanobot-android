@@ -290,4 +290,5 @@
     <string name="copy_entire_message">Copy full message</string>
     <string name="view_full_message">Read full message</string>
     <string name="message_reader_selection_hint">Touch and hold text to select and copy.</string>
+    <string name="conversation_unread">Unread</string>
 </resources>

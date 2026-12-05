@@ -520,6 +520,16 @@ class SidebarRepositoryTest {
         awaitSidebarState(repository) { "other-chat" !in it.runningChatIds }
         assertFalse("other-chat" in repository.state.value.unreadChatIds)
 
+        // 离开可见聊天后，同一个会话的完成事件应重新点亮未读。
+        repository.markRead(null)
+        events.emit(InboundEvent.TurnEnd(chatId = "other-chat", turnId = "turn-3"))
+        awaitSidebarState(repository) { "other-chat" in it.unreadChatIds }
+        events.emit(InboundEvent.MessageAccepted(chatId = "other-chat", turnId = "turn-4"))
+        awaitSidebarState(repository) { "other-chat" in it.runningChatIds }
+        assertTrue("other-chat" in repository.state.value.unreadChatIds)
+        repository.markRead("other-chat")
+        assertFalse("other-chat" in repository.state.value.unreadChatIds)
+
         repository.reset()
         assertTrue(repository.state.value.runningChatIds.isEmpty())
         assertTrue(repository.state.value.unreadChatIds.isEmpty())

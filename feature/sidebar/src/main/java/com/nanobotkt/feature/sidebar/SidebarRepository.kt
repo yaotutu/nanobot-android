@@ -131,8 +131,8 @@ class DefaultSidebarRepository private constructor(
     private val stateLock = Any()
     private val mutableState = MutableStateFlow(SidebarUiState())
     override val state: StateFlow<SidebarUiState> = mutableState.asStateFlow()
-    /** 仅在 [stateLock] 内读写，确保“选择会话并清未读”与 turn_end 判定不可交错。 */
-    private var selectedChatId: String? = null
+    /** 仅在 [stateLock] 内读写，确保“会话变为可见并清未读”与 turn_end 判定不可交错。 */
+    private var visibleChatId: String? = null
     private var activityRefreshJob: Job? = null
     /** 仅在 stateLock 内读写；用于比较远端规范快照，避免相等数据触发列表对象替换和滚动跳动。 */
     private var visibleSnapshot: SidebarStartupSnapshot? = null
@@ -420,7 +420,7 @@ class DefaultSidebarRepository private constructor(
             activityGeneration.incrementAndGet()
             activityRefreshJob?.cancel()
             activityRefreshJob = null
-            selectedChatId = null
+            visibleChatId = null
             pendingActivityOverrides.clear()
             activeProfileId = null
             visibleSnapshot = null
@@ -541,7 +541,7 @@ class DefaultSidebarRepository private constructor(
 
     override fun markRead(chatId: String?) {
         synchronized(stateLock) {
-            selectedChatId = chatId
+            visibleChatId = chatId
             if (chatId != null) {
                 mutableState.value = mutableState.value.copy(
                     unreadChatIds = mutableState.value.unreadChatIds - chatId,
@@ -587,9 +587,9 @@ class DefaultSidebarRepository private constructor(
             val current = mutableState.value
             val runningIds = if (running) current.runningChatIds + chatId else current.runningChatIds - chatId
             val unreadIds = when {
-                running -> current.unreadChatIds - chatId
-                completed && selectedChatId != chatId -> current.unreadChatIds + chatId
-                else -> current.unreadChatIds - chatId
+                completed && visibleChatId != chatId -> current.unreadChatIds + chatId
+                // 新一轮开始时保留之前未读的结果，只有真正打开会话才消除提示。
+                else -> current.unreadChatIds
             }
             mutableState.value = current.copy(
                 runningChatIds = runningIds,

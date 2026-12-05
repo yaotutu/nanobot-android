@@ -349,9 +349,28 @@ private fun ReadyRoot(
         appViewModel.beginNewTopic()
         chatViewModel.startNewTopic()
     }
-    LaunchedEffect(selected?.chatId) {
-        // Sidebar 自己维护全局活动状态；Root 只把当前选择作为最小边界传入，选中即读。
-        sidebarViewModel.markRead(selected?.chatId)
+    val visibleConversationChatId = selected?.chatId?.takeIf {
+        destination == AppDestination.CHAT &&
+            drawerState.isClosed && drawerState.targetValue == DrawerValue.Closed
+    }
+    DisposableEffect(lifecycleOwner, visibleConversationChatId, sidebarViewModel) {
+        // 只有前台真正露出的聊天才清未读。打开抽屉、设置页或切到后台后，
+        // 保留选择，但从 Sidebar 的已读判定中移除它。
+        fun updateVisibleConversation() {
+            sidebarViewModel.markRead(
+                visibleConversationChatId.takeIf {
+                    lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+                },
+            )
+        }
+
+        val observer = LifecycleEventObserver { _, _ -> updateVisibleConversation() }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        updateVisibleConversation()
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            sidebarViewModel.markRead(null)
+        }
     }
     // 会话栏需要活跃和归档两种展示集合。两者都来自同一份 Sidebar
     // 快照，归档只是客户端过滤，不改变服务端返回的数据或会话选择算法。

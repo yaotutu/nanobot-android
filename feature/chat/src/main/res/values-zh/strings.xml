@@ -248,4 +248,5 @@
     <string name="copy_entire_message">複製整則</string>
     <string name="view_full_message">查看全文</string>
     <string name="message_reader_selection_hint">按住正文即可選取及複製。</string>
+    <string name="conversation_unread">未讀</string>
 </resources>

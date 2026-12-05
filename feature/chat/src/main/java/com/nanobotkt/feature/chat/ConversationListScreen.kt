@@ -60,6 +60,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -420,11 +422,14 @@ private fun ConversationRow(
     }
 
     // 列表以标题为扫描起点；选中容器和行间距提供层次，尾部菜单仍拥有独立触控区域。
+    val unreadLabel = stringResource(R.string.conversation_unread)
     ListItem(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 8.dp, vertical = 2.dp)
             .clip(MaterialTheme.shapes.medium)
+            // 同一个列表项播报未读，装饰圆点不单独占用读屏焦点。
+            .then(if (item.unread) Modifier.semantics { stateDescription = unreadLabel } else Modifier)
             // 已归档会话需要先明确恢复再打开，避免点击后被 Root 的选择校验切回其他会话。
             .then(if (onClick == null) Modifier else Modifier.selectable(selected = selected, onClick = onClick)),
         colors = ListItemDefaults.colors(
@@ -436,13 +441,22 @@ private fun ConversationRow(
             },
         ),
         headlineContent = {
-            Text(
-                text = item.title,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                // 放在标题旁，状态随标题一起扫到，且运行提示和尾部菜单不会遮掉未读。
+                if (item.unread) {
+                    Box(Modifier.size(8.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
+                }
+                Text(
+                    text = item.title,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = if (selected || item.unread) FontWeight.SemiBold else FontWeight.Normal,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         },
         supportingContent = {
             // 始终保留一行摘要槽。两段文字共用字阶与基线，避免被 ListItem 判作三行；
@@ -490,13 +504,6 @@ private fun ConversationRow(
                     item.pending || item.running -> CircularProgressIndicator(
                         modifier = Modifier.size(18.dp),
                         strokeWidth = 2.dp,
-                    )
-                    item.unread -> Box(
-                        modifier =
-                            Modifier.size(9.dp)
-                                // 未读点属于需要用户继续处理的 Active 元数据，统一使用 primary，
-                                // 不把 tertiary 装饰色解释为业务状态。
-                                .background(MaterialTheme.colorScheme.primary, CircleShape),
                     )
                 }
                 ConversationActionsMenu(

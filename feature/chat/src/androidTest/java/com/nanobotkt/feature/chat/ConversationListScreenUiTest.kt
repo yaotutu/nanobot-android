@@ -4,6 +4,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
@@ -33,6 +36,42 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class ConversationListScreenUiTest {
     @get:Rule val composeRule = createComposeRule()
+
+    @Test
+    fun unreadStateIsExposedEvenWhileAnotherTurnIsRunning() {
+        val resources = InstrumentationRegistry.getInstrumentation().targetContext.resources
+        var unread by mutableStateOf(true)
+        composeRule.setContent {
+            NanobotTheme(darkTheme = false, dynamicColor = false) {
+                ConversationListScreen(
+                    items = listOf(ConversationListItem(
+                        key = "fixture",
+                        title = "Synthetic conversation",
+                        preview = "",
+                        pinned = false,
+                        running = true,
+                        unread = unread,
+                    )),
+                    selectedKey = null,
+                    onBack = {},
+                    onSelect = { unread = false },
+                    onNewTopic = {},
+                    onTogglePinned = {},
+                    onRename = { _, _ -> },
+                    onArchive = {},
+                    onDelete = {},
+                )
+            }
+        }
+        val row = composeRule.onNodeWithText("Synthetic conversation")
+        val unreadStatus = SemanticsMatcher.expectValue(
+            SemanticsProperties.StateDescription,
+            resources.getString(R.string.conversation_unread),
+        )
+        // 运行指示出现时同一个列表项仍播报未读，打开会话后语义同步清除。
+        row.assert(unreadStatus).performClick()
+        row.assert(!unreadStatus)
+    }
 
     @Test
     fun drawerShowsNewConversationAndSettingsActions() {
