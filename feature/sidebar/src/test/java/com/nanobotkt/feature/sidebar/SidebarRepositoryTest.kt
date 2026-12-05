@@ -176,6 +176,24 @@ class SidebarRepositoryTest {
     }
 
     @Test
+    fun firstRenameSendsAndKeepsTitleOverride() = runBlocking {
+        val key = "websocket:rename-test"
+        val repository = newRepository(mutationRequest = { action, payload ->
+            assertEquals("sidebar.update", action)
+            val proposed = requireNotNull(payload["state"])
+            val state = json.decodeFromJsonElement(SidebarStatePayload.serializer(), proposed)
+            // 首次改名没有旧 override；新标题仍须进入 Gateway 请求，不能在本地被删掉。
+            assertEquals(mapOf(key to "测试标题"), state.titleOverrides)
+            proposed
+        })
+
+        repository.renameSession(key, " 测试标题 ")
+
+        assertEquals("测试标题", repository.state.value.sidebar.titleOverrides[key])
+        assertTrue(repository.state.value.pendingKeys.isEmpty())
+    }
+
+    @Test
     fun mutationFailureClearsPendingKeyAndExposesError() = runBlocking {
         val key = "webui:folder /中文"
         val requests = mutableListOf<Pair<String, JsonObject>>()

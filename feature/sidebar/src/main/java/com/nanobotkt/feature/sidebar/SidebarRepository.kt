@@ -287,8 +287,10 @@ class DefaultSidebarRepository private constructor(
     }
 
     override suspend fun renameSession(key: String, title: String) = mutate(key) { current ->
+        val normalizedTitle = title.trim()
         current.copy(titleOverrides = current.titleOverrides.toMutableMap().apply {
-            title.trim().takeIf(String::isNotEmpty)?.let { put(key, it) } ?: remove(key)
+            // put 返回的是旧值；第一次改名没有旧值，仍须保留新写入的标题。
+            if (normalizedTitle.isEmpty()) remove(key) else put(key, normalizedTitle)
         })
     }
 
