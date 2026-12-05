@@ -7,25 +7,20 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.FormatQuote
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -36,7 +31,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -44,13 +38,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -101,10 +91,8 @@ internal fun UserTimelineMessage(
     val hasText = parsed.content.isNotBlank() || !parsed.quotedContext.isNullOrBlank()
     val hasMedia = !message.images.isNullOrEmpty() || !message.media.isNullOrEmpty()
     val haptics = LocalHapticFeedback.current
-    val density = LocalDensity.current
     var actionsExpanded by rememberSaveable(message.id) { mutableStateOf(false) }
     var detailOpen by rememberSaveable(message.id) { mutableStateOf(false) }
-    var messageTopPx by remember(message.id) { mutableFloatStateOf(Float.MAX_VALUE) }
     var expanded by rememberSaveable(message.id) { mutableStateOf(false) }
     val shouldCollapse =
         parsed.content.length > COLLAPSIBLE_USER_MESSAGE_CHARS ||
@@ -138,7 +126,6 @@ internal fun UserTimelineMessage(
 
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
         val maxBubbleWidth = maxWidth * USER_BUBBLE_MAX_WIDTH_FRACTION
-        val placeMenuBelow = with(density) { messageTopPx < 112.dp.toPx() }
         Column(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.End,
@@ -168,9 +155,6 @@ internal fun UserTimelineMessage(
                                         shape = MaterialTheme.shapes.large,
                                     ) else Modifier
                                 )
-                                .onGloballyPositioned { coordinates ->
-                                    messageTopPx = coordinates.boundsInWindow().top
-                                }
                                 .combinedClickable(
                                     onClick = {},
                                     onLongClick = {
@@ -248,10 +232,9 @@ internal fun UserTimelineMessage(
                             }
                         }
                     }
-                    MessageFloatingActionMenu(
+                    MessageActionsMenu(
                         expanded = actionsExpanded,
                         actions = actions,
-                        placeBelow = placeMenuBelow,
                         onDismiss = { actionsExpanded = false },
                         onAction = { action ->
                             actionsExpanded = false
@@ -287,7 +270,7 @@ internal fun UserTimelineMessage(
     }
 
     if (detailOpen) {
-        MessageDetailDialog(
+        MessageReader(
             title = stringResource(R.string.user_message_detail),
             content = message.content,
             onDismiss = { detailOpen = false },
@@ -310,10 +293,8 @@ internal fun AssistantTimelineMessage(
 ) {
     val copyText = rememberClipboardCopy()
     val haptics = LocalHapticFeedback.current
-    val density = LocalDensity.current
     var actionsExpanded by rememberSaveable(message.id) { mutableStateOf(false) }
     var detailOpen by rememberSaveable(message.id) { mutableStateOf(false) }
-    var messageTopPx by remember(message.id) { mutableFloatStateOf(Float.MAX_VALUE) }
     val hasContent = message.content.isNotBlank()
     val structuredError = remember(message.content) { parseStructuredTimelineError(message.content) }
     val hasMedia = !message.images.isNullOrEmpty() || !message.media.isNullOrEmpty()
@@ -329,12 +310,7 @@ internal fun AssistantTimelineMessage(
 
     LaunchedEffect(menuDismissSignal) { actionsExpanded = false }
 
-    Box(
-        modifier =
-            modifier.fillMaxWidth().onGloballyPositioned { coordinates ->
-                messageTopPx = coordinates.boundsInWindow().top
-            }
-    ) {
+    Box(modifier = modifier.fillMaxWidth()) {
         Column(
             modifier =
                 Modifier.fillMaxWidth().combinedClickable(
@@ -379,10 +355,9 @@ internal fun AssistantTimelineMessage(
             }
         }
 
-        MessageFloatingActionMenu(
+        MessageActionsMenu(
             expanded = actionsExpanded,
             actions = actions,
-            placeBelow = with(density) { messageTopPx < 112.dp.toPx() },
             onDismiss = { actionsExpanded = false },
             onAction = { action ->
                 actionsExpanded = false
@@ -397,7 +372,7 @@ internal fun AssistantTimelineMessage(
     }
 
     if (detailOpen) {
-        MessageDetailDialog(
+        MessageReader(
             title = stringResource(R.string.assistant_message_detail),
             content = message.content,
             onDismiss = { detailOpen = false },
@@ -449,37 +424,6 @@ private fun TimelineErrorBlock(error: StructuredTimelineError) {
             }
         }
     }
-}
-
-@Composable
-internal fun MessageDetailDialog(
-    title: String,
-    content: String,
-    onDismiss: () -> Unit,
-    isCode: Boolean = false,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
-            // 查看弹窗独占文本选择手势，时间线上的长按菜单继续只处理整条消息。
-            // 代码允许横向滚动查看长行，普通文本按窗口换行，两种全文都可垂直浏览。
-            SelectionContainer {
-                val contentModifier = Modifier.fillMaxWidth().heightIn(max = 480.dp)
-                    .verticalScroll(rememberScrollState())
-                Text(
-                    text = content,
-                    modifier = if (isCode) contentModifier.horizontalScroll(rememberScrollState()) else contentModifier,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontFamily = if (isCode) FontFamily.Monospace else null,
-                    softWrap = !isCode,
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.close)) }
-        },
-    )
 }
 
 /** Clipboard 获取集中在 UI 边界；异常只影响复制结果，不能中断消息渲染。 */

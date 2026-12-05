@@ -161,8 +161,8 @@
     <string name="quote_action">引用</string>
     <string name="view_message">查看</string>
     <string name="message_failed">发送失败</string>
-    <string name="user_message_detail">消息</string>
-    <string name="assistant_message_detail">回复</string>
+    <string name="user_message_detail">消息全文</string>
+    <string name="assistant_message_detail">回复全文</string>
     <string name="markdown_code">代码</string>
     <string name="markdown_streaming_code">正在生成…</string>
     <string name="expand">展开</string>
@@ -239,4 +239,7 @@
     <string name="workspace_open_directory">打开路径</string>
     <string name="workspace_locations">快捷位置</string>
     <string name="workspace_filter_directories">筛选目录</string>
+    <string name="copy_entire_message">复制整条</string>
+    <string name="view_full_message">查看全文</string>
+    <string name="message_reader_selection_hint">长按正文可选择并复制。</string>
 </resources>

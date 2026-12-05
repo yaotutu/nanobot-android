@@ -440,10 +440,9 @@ private fun MarkdownCodeBlock(block: MarkdownBlock.Code) {
                 }
             }
         }
-        MessageFloatingActionMenu(
+        MessageActionsMenu(
             expanded = menuOpen,
             actions = listOf(MessageAction.COPY, MessageAction.VIEW),
-            placeBelow = false,
             onDismiss = { menuOpen = false },
             onAction = { action ->
                 menuOpen = false
@@ -461,7 +460,7 @@ private fun MarkdownCodeBlock(block: MarkdownBlock.Code) {
 
     if (detailOpen) {
         // 代码全文与消息全文共用原生选区，使用原始代码内容，复制时不会带上行号。
-        MessageDetailDialog(
+        MessageReader(
             title = block.language ?: stringResource(R.string.markdown_code),
             content = block.content,
             onDismiss = { detailOpen = false },

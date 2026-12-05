@@ -222,8 +222,8 @@
     <string name="quote_action">Quote</string>
     <string name="view_message">View</string>
     <string name="message_failed">Failed to send</string>
-    <string name="user_message_detail">Message</string>
-    <string name="assistant_message_detail">Response</string>
+    <string name="user_message_detail">Full message</string>
+    <string name="assistant_message_detail">Full reply</string>
     <string name="markdown_code">Code</string>
     <string name="markdown_streaming_code">Streaming…</string>
     <string name="expand">Show more</string>
@@ -287,4 +287,7 @@
     <string name="workspace_locations">Locations</string>
     <string name="workspace_filter_directories">Filter directories</string>
     <string name="conversation_archive_empty">No archived conversations</string>
+    <string name="copy_entire_message">Copy full message</string>
+    <string name="view_full_message">Read full message</string>
+    <string name="message_reader_selection_hint">Touch and hold text to select and copy.</string>
 </resources>
