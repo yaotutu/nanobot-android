@@ -24,7 +24,6 @@ import androidx.compose.material.icons.rounded.CheckBox
 import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -461,19 +460,12 @@ private fun MarkdownCodeBlock(block: MarkdownBlock.Code) {
     }
 
     if (detailOpen) {
-        AlertDialog(
-            onDismissRequest = { detailOpen = false },
-            title = { Text(block.language ?: stringResource(R.string.markdown_code)) },
-            text = {
-                Text(
-                    text = block.content,
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    fontFamily = FontFamily.Monospace,
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = { detailOpen = false }) { Text(stringResource(R.string.close)) }
-            },
+        // 代码全文与消息全文共用原生选区，使用原始代码内容，复制时不会带上行号。
+        MessageDetailDialog(
+            title = block.language ?: stringResource(R.string.markdown_code),
+            content = block.content,
+            onDismiss = { detailOpen = false },
+            isCode = true,
         )
     }
 }

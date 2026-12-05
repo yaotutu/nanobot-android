@@ -7,6 +7,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.FormatQuote
@@ -48,6 +50,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -449,20 +452,29 @@ private fun TimelineErrorBlock(error: StructuredTimelineError) {
 }
 
 @Composable
-private fun MessageDetailDialog(
+internal fun MessageDetailDialog(
     title: String,
     content: String,
     onDismiss: () -> Unit,
+    isCode: Boolean = false,
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
-            Text(
-                text = content,
-                modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp).verticalScroll(rememberScrollState()),
-                style = MaterialTheme.typography.bodyMedium,
-            )
+            // 查看弹窗独占文本选择手势，时间线上的长按菜单继续只处理整条消息。
+            // 代码允许横向滚动查看长行，普通文本按窗口换行，两种全文都可垂直浏览。
+            SelectionContainer {
+                val contentModifier = Modifier.fillMaxWidth().heightIn(max = 480.dp)
+                    .verticalScroll(rememberScrollState())
+                Text(
+                    text = content,
+                    modifier = if (isCode) contentModifier.horizontalScroll(rememberScrollState()) else contentModifier,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontFamily = if (isCode) FontFamily.Monospace else null,
+                    softWrap = !isCode,
+                )
+            }
         },
         confirmButton = {
             TextButton(onClick = onDismiss) { Text(stringResource(R.string.close)) }
