@@ -1,5 +1,6 @@
 package com.nanobotkt.feature.chat
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,7 +12,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -36,8 +36,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.CircularProgressIndicator
@@ -93,8 +91,7 @@ data class ConversationListItem(
 /**
  * 兼容旧导航 destination 的独立会话页。
  *
- * 第一阶段保留这个入口，避免影响深链或恢复中的 destination；主聊天流程使用下面的
- * ConversationListSheet。两者共享同一套列表内容与操作回调，不复制任何业务状态。
+ * 主聊天流程使用会话抽屉或常驻栏，两者都复用这里的列表内容与操作回调。
  */
 @Composable
 fun ConversationListScreen(
@@ -125,111 +122,6 @@ fun ConversationListScreen(
 }
 
 /**
- * 聊天页内的会话 Bottom Sheet。
- *
- * 这里只改变 UI 容器和临时展示模式；会话选择、置顶、重命名、归档、删除仍通过父级
- * 传入的回调进入原有 ViewModel，因此不触碰 Gateway API、WebSocket 或服务端协议。
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun ConversationListSheet(
-    items: List<ConversationListItem>,
-    archivedItems: List<ConversationListItem>,
-    selectedKey: String?,
-    visible: Boolean,
-    onDismiss: () -> Unit,
-    onSelect: (ConversationListItem) -> Unit,
-    onNewTopic: () -> Unit,
-    onTogglePinned: (String) -> Unit,
-    onRename: (ConversationListItem, String) -> Unit,
-    onArchive: (String) -> Unit,
-    onDelete: (ConversationListItem) -> Unit,
-) {
-    if (!visible) return
-
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var archivedMode by rememberSaveable { mutableStateOf(false) }
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        // 使用 ModalBottomSheet 默认的 Material 3 形状、容器色、scrim 与 elevation，
-        // 避免会话 Sheet 维护一套与主题升级脱节的局部 token。
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 320.dp, max = 680.dp)
-                .navigationBarsPadding(),
-        ) {
-            // Sheet 内也复用标准 TopAppBar，避免普通页面与归档子页各自维护标题排版、返回按钮
-            // 和触控目标。BottomSheet 的拖拽手柄仍由 ModalBottomSheet 自己负责。
-            TopAppBar(
-                title = {
-                    Text(
-                        stringResource(
-                            if (archivedMode) {
-                                R.string.conversation_archived_title
-                            } else {
-                                R.string.conversation_list_title
-                            },
-                        ),
-                    )
-                },
-                navigationIcon = {
-                    if (archivedMode) {
-                        IconButton(onClick = { archivedMode = false }) {
-                            Icon(
-                                Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = stringResource(R.string.conversation_back),
-                            )
-                        }
-                    }
-                },
-                actions = {
-                    if (!archivedMode) {
-                        // 全局设置已经由聊天主页顶部的常驻入口承载；会话列表只保留与会话导航
-                        // 直接相关的新建操作，避免同一个 Settings 动作在两个层级重复出现。
-                        IconButton(onClick = onNewTopic) {
-                            Icon(
-                                Icons.Rounded.Add,
-                                contentDescription = stringResource(R.string.conversation_new_topic),
-                            )
-                        }
-                    }
-                },
-                // ModalBottomSheet 已经决定了内容起点；清空 TopAppBar 的系统栏 inset，避免
-                // 在 Sheet 内再次叠加状态栏高度，同时保留标准组件的排版和交互语义。
-                windowInsets = WindowInsets(0, 0, 0, 0),
-            )
-
-            ConversationListContent(
-                items = if (archivedMode) archivedItems else items,
-                selectedKey = selectedKey,
-                onBack = onDismiss,
-                onSelect = { item ->
-                    // 选择回调内部由父级统一关闭 Sheet；这里不重复触发 dismiss，避免
-                    // 新建/切换动作与 ModalBottomSheet 的动画状态发生竞争。
-                    onSelect(item)
-                },
-                onNewTopic = onNewTopic,
-                onTogglePinned = onTogglePinned,
-                onRename = onRename,
-                onArchive = onArchive,
-                onDelete = onDelete,
-                showHeader = false,
-                showArchivedEntry = !archivedMode && archivedItems.isNotEmpty(),
-                archivedCount = archivedItems.size,
-                onShowArchived = { archivedMode = true },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-            )
-        }
-    }
-}
-
-/**
  * 左侧 Drawer 的会话列表内容。
  *
  * 复用现有 ConversationListContent，只替换容器形态；不引入第二套会话状态。
@@ -239,6 +131,8 @@ fun ConversationListSheet(
 fun ConversationListDrawerContent(
     items: List<ConversationListItem>,
     selectedKey: String?,
+    archivedItems: List<ConversationListItem> = emptyList(),
+    paneVisible: Boolean = true,
     onSelect: (ConversationListItem) -> Unit,
     onNewTopic: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -249,12 +143,32 @@ fun ConversationListDrawerContent(
     queryState: TextFieldState = rememberTextFieldState(),
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainer,
 ) {
+    // 归档是会话导航的子页。两种列表分别保存搜索词，避免切换时继承隐藏结果的筛选。
+    var archivedMode by rememberSaveable { mutableStateOf(false) }
+    val archiveQuery = rememberTextFieldState()
+    fun closeArchive() {
+        archivedMode = false
+    }
+    BackHandler(enabled = paneVisible && archivedMode, onBack = ::closeArchive)
     Column(modifier = Modifier.fillMaxSize()) {
         // Drawer 不是 BottomSheet，不能依赖聊天页底部已经移除的会话入口。
         // 会话抽屉和宽屏会话栏共用标题栏，统一承载新建会话及全局设置入口。
         TopAppBar(
-            title = { Text(stringResource(R.string.conversation_list_title)) },
+            title = {
+                Text(stringResource(
+                    if (archivedMode) R.string.conversation_archived_title else R.string.conversation_list_title,
+                ))
+            },
+            navigationIcon = {
+                if (archivedMode) IconButton(onClick = ::closeArchive) {
+                    Icon(
+                        Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = stringResource(R.string.conversation_archive_back),
+                    )
+                }
+            },
             actions = {
+                if (archivedMode) return@TopAppBar
                 // 标签保持入口清楚，低强调容器让输入区的发送操作拥有更鲜明的主色。
                 FilledTonalButton(
                     onClick = onNewTopic,
@@ -283,8 +197,10 @@ fun ConversationListDrawerContent(
             windowInsets = WindowInsets(0, 0, 0, 0),
         )
 
+        // 入口固定放在列表外，搜索无结果或最近会话很长时也能直接打开归档。
+        if (!archivedMode) ArchivedConversationsEntry(archivedItems.size) { archivedMode = true }
         ConversationListContent(
-            items = items,
+            items = if (archivedMode) archivedItems else items,
             selectedKey = selectedKey,
             onBack = {},
             onSelect = onSelect,
@@ -294,7 +210,8 @@ fun ConversationListDrawerContent(
             onArchive = onArchive,
             onDelete = onDelete,
             showHeader = false,
-            queryState = queryState,
+            archivedMode = archivedMode,
+            queryState = if (archivedMode) archiveQuery else queryState,
             // 导航容器从标题贯穿到列表底部，独立会话页仍沿用自己的页面背景。
             containerColor = containerColor,
             modifier = Modifier
@@ -318,9 +235,7 @@ private fun ConversationListContent(
     onDelete: (ConversationListItem) -> Unit,
     modifier: Modifier = Modifier,
     showHeader: Boolean,
-    showArchivedEntry: Boolean = false,
-    archivedCount: Int = 0,
-    onShowArchived: () -> Unit = {},
+    archivedMode: Boolean = false,
     queryState: TextFieldState = rememberTextFieldState(),
     containerColor: Color = MaterialTheme.colorScheme.background,
 ) {
@@ -384,6 +299,7 @@ private fun ConversationListContent(
                 item {
                     EmptyConversationResult(
                         hasQuery = normalizedQuery.isNotBlank(),
+                        archivedMode = archivedMode,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 24.dp, vertical = 56.dp),
@@ -396,7 +312,7 @@ private fun ConversationListContent(
                         ConversationRow(
                             item = item,
                             selected = item.key == selectedKey,
-                            onClick = { onSelect(item) },
+                            onClick = if (archivedMode) null else ({ onSelect(item) }),
                             onTogglePinned = { onTogglePinned(item.key) },
                             onRename = { renameTarget = item },
                             onArchive = { onArchive(item.key) },
@@ -405,7 +321,7 @@ private fun ConversationListContent(
                     }
                 }
                 if (recent.isNotEmpty()) {
-                    item {
+                    if (!archivedMode) item {
                         ConversationSectionHeader(
                             text = stringResource(R.string.conversation_recent_section),
                             modifier = Modifier.padding(top = if (pinned.isNotEmpty()) 12.dp else 0.dp),
@@ -415,7 +331,7 @@ private fun ConversationListContent(
                         ConversationRow(
                             item = item,
                             selected = item.key == selectedKey,
-                            onClick = { onSelect(item) },
+                            onClick = if (archivedMode) null else ({ onSelect(item) }),
                             onTogglePinned = { onTogglePinned(item.key) },
                             onRename = { renameTarget = item },
                             onArchive = { onArchive(item.key) },
@@ -423,9 +339,6 @@ private fun ConversationListContent(
                         )
                     }
                 }
-            }
-            if (showArchivedEntry) {
-                item { ArchivedConversationsEntry(archivedCount, onShowArchived) }
             }
         }
     }
@@ -460,7 +373,10 @@ private fun ArchivedConversationsEntry(
     // 归档入口是会话导航的一部分，复用统一平面导航行；数量作为低强调尾部元数据。
     NanobotNavigationRow(
         headline = stringResource(R.string.conversation_archived_title),
-        supportingText = count.toString(),
+        // 数量单独放在尾部，给会话列表留出首屏空间。
+        trailingContent = {
+            Text(count.toString(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        },
         modifier = Modifier.padding(horizontal = 8.dp),
         onClick = onClick,
         leadingContent = {
@@ -485,7 +401,7 @@ private fun ConversationSectionHeader(
 private fun ConversationRow(
     item: ConversationListItem,
     selected: Boolean,
-    onClick: () -> Unit,
+    onClick: (() -> Unit)?,
     onTogglePinned: () -> Unit,
     onRename: () -> Unit,
     onArchive: () -> Unit,
@@ -509,8 +425,8 @@ private fun ConversationRow(
             .fillMaxWidth()
             .padding(horizontal = 8.dp, vertical = 2.dp)
             .clip(MaterialTheme.shapes.medium)
-            // 不只靠颜色标出当前会话，也向 TalkBack 暴露选中状态。
-            .selectable(selected = selected, onClick = onClick),
+            // 已归档会话需要先明确恢复再打开，避免点击后被 Root 的选择校验切回其他会话。
+            .then(if (onClick == null) Modifier else Modifier.selectable(selected = selected, onClick = onClick)),
         colors = ListItemDefaults.colors(
             containerColor = if (selected) {
                 MaterialTheme.colorScheme.secondaryContainer
@@ -750,6 +666,7 @@ private fun DeleteConversationDialog(
 @Composable
 private fun EmptyConversationResult(
     hasQuery: Boolean,
+    archivedMode: Boolean,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -765,7 +682,11 @@ private fun EmptyConversationResult(
         )
         Text(
             text = stringResource(
-                if (hasQuery) R.string.conversation_no_results else R.string.conversation_empty,
+                when {
+                    hasQuery -> R.string.conversation_no_results
+                    archivedMode -> R.string.conversation_archive_empty
+                    else -> R.string.conversation_empty
+                },
             ),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

@@ -273,4 +273,6 @@
     <string name="settings_gateway_connection">Server connection</string>
     <string name="settings_receive_dev_updates">Receive test builds</string>
     <string name="settings_receive_dev_updates_summary">Check both channels and choose the newest build.</string>
+    <string name="settings_log_out_confirmation">You will be disconnected and local drafts will be cleared from this device.</string>
+    <string name="settings_gateway_loading">Loading service status…</string>
 </resources>

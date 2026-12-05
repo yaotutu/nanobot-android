@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
 import com.nanobotkt.core.persistence.DensityPreference
 import com.nanobotkt.core.persistence.FileEditDisplay
 import com.nanobotkt.core.persistence.ThemePreference
@@ -79,7 +80,8 @@ internal fun AppearancePage(preferences: UserPreferences, viewModel: SettingsVie
         )
     }
 
-    GroupSpacer()
+    // 分组标题已有独立留白，避免大字体下再叠加整段空白。
+    GroupSpacer(8.dp)
     // 聊天显示偏好放在独立分组，方便查找并核对刚保存的值。
     SettingsGroup(stringResource(R.string.settings_group_chat_display)) {
         AppearanceChoice(

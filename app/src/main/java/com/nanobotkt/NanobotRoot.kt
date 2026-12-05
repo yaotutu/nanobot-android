@@ -1,5 +1,6 @@
 package com.nanobotkt
 
+import com.nanobotkt.core.designsystem.supportsNanobotPanes
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -352,7 +353,7 @@ private fun ReadyRoot(
         // Sidebar 自己维护全局活动状态；Root 只把当前选择作为最小边界传入，选中即读。
         sidebarViewModel.markRead(selected?.chatId)
     }
-    // Sheet 需要同时拿到 active/archived 两种前端展示集合。两者都来自同一份 Sidebar
+    // 会话栏需要活跃和归档两种展示集合。两者都来自同一份 Sidebar
     // 快照，归档只是客户端过滤，不改变服务端返回的数据或会话选择算法。
     val conversationItems = remember(sortedSessions, sidebar) {
         sortedSessions
@@ -419,6 +420,8 @@ private fun ReadyRoot(
     val conversationPane: @Composable () -> Unit = {
         ConversationListDrawerContent(
             items = conversationItems,
+            archivedItems = archivedConversationItems,
+            paneVisible = wideChat || drawerState.isOpen,
             selectedKey = selectedKey,
             queryState = conversationQuery,
             containerColor = conversationPaneColor,
@@ -493,20 +496,11 @@ private fun ReadyRoot(
                         conversationItems = conversationItems,
                         archivedConversationItems = archivedConversationItems,
                         selectedConversationKey = selectedKey,
-                        onSelectConversation = { item ->
-                            appViewModel.selectSession(item.key)
-                        },
-                        onNewConversation = requestNewConversation,
-                        onToggleConversationPinned = sidebarViewModel::togglePinned,
                         onRenameConversation = { item, title ->
                             sidebarViewModel.rename(item.key, title)
                         },
                         conversationMutationError = sidebar.error,
                         onClearConversationMutationError = sidebarViewModel::clearError,
-                        onArchiveConversation = sidebarViewModel::toggleArchived,
-                        onDeleteConversation = { item ->
-                            sidebarViewModel.delete(item.key)
-                        },
                         onToggleTheme = appViewModel::toggleTheme,
                         onOpenModelSettings = {
                             // 模型快捷入口来源是 Chat，因此返回时不经过 Settings Home。
@@ -559,7 +553,7 @@ private fun ReadyRoot(
 }
 
 /** 宽窗可容纳 320dp 会话栏与独立阅读区；低矮窗口留下输入与键盘空间。 */
-internal fun showsConversationPane(width: Dp, height: Dp): Boolean = width >= 840.dp && height >= 480.dp
+internal fun showsConversationPane(width: Dp, height: Dp): Boolean = supportsNanobotPanes(width.value, height.value, minimumWidthDp = 840f)
 
 internal data class SessionSelection(
     val selectedKey: String?,

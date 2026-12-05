@@ -83,14 +83,9 @@ fun ChatScreen(
     conversationItems: List<ConversationListItem> = emptyList(),
     archivedConversationItems: List<ConversationListItem> = emptyList(),
     selectedConversationKey: String? = null,
-    onSelectConversation: (ConversationListItem) -> Unit = {},
-    onNewConversation: () -> Unit = {},
-    onToggleConversationPinned: (String) -> Unit = {},
     onRenameConversation: (ConversationListItem, String) -> Unit = { _, _ -> },
     conversationMutationError: String? = null,
     onClearConversationMutationError: () -> Unit = {},
-    onArchiveConversation: (String) -> Unit = {},
-    onDeleteConversation: (ConversationListItem) -> Unit = {},
     onSessionCreated: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -110,7 +105,6 @@ fun ChatScreen(
     var dismissedInlineErrorKey by remember(state.sessionKey) { mutableStateOf<String?>(null) }
     // 这是纯 UI 临时状态，不进入 AppViewModel/SavedStateHandle；会话业务选择仍由 Root
     // 的 SessionSelection 负责，避免把 Bottom Sheet 的动画生命周期混入会话竞态保护。
-    var conversationSheetOpen by rememberSaveable { mutableStateOf(false) }
     val imagePicker =
         rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(8)) {
             viewModel.addAttachments(it)
@@ -523,26 +517,6 @@ fun ChatScreen(
             accessDialogOpen = true
         },
         onClose = { sessionInfoOpen = false },
-    )
-
-    ConversationListSheet(
-        items = conversationItems,
-        archivedItems = archivedConversationItems,
-        selectedKey = selectedConversationKey,
-        visible = conversationSheetOpen,
-        onDismiss = { conversationSheetOpen = false },
-        onSelect = { item ->
-            conversationSheetOpen = false
-            onSelectConversation(item)
-        },
-        onNewTopic = {
-            conversationSheetOpen = false
-            onNewConversation()
-        },
-        onTogglePinned = onToggleConversationPinned,
-        onRename = onRenameConversation,
-        onArchive = onArchiveConversation,
-        onDelete = onDeleteConversation,
     )
 
     if (modelDialogOpen) {

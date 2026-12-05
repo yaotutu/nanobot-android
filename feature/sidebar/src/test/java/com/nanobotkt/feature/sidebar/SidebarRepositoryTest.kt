@@ -345,6 +345,24 @@ class SidebarRepositoryTest {
     }
 
     @Test
+    fun restoringLastArchiveSendsExplicitEmptyArchiveList() = runBlocking {
+        val key = "websocket:archive-test"
+        val updates = mutableListOf<JsonObject>()
+        val repository = newRepository(mutationRequest = { _, payload ->
+            val proposed = payload["state"] as JsonObject
+            updates.add(proposed)
+            proposed
+        })
+
+        repository.toggleArchived(key)
+        repository.toggleArchived(key)
+
+        // 省略字段和显式空集合对 Gateway 的更新语义不同，回归测试直接检查序列化载荷。
+        assertEquals(json.parseToJsonElement("[]"), updates.last()["archived_keys"])
+        assertTrue(repository.state.value.sidebar.archivedKeys.isEmpty())
+    }
+
+    @Test
     fun togglePinnedAndArchivedUsesOptimisticStateAndCanonicalResponseWithoutExtraRefresh() = runBlocking {
         val key = "webui:folder /中文"
         val requestStarted = CountDownLatch(1)

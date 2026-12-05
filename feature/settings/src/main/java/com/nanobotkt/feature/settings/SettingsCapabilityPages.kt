@@ -242,15 +242,22 @@ internal fun SystemPage(
 
     GroupSpacer()
     SettingsGroup(stringResource(R.string.settings_gateway_api_service)) {
+        // 刷新期间保留上次有效数据，首次查询和查询不可用分别提供反馈。
+        val loadingService = service == null && state.loading
         PreferenceBlock(
             title = stringResource(when (service?.running) {
                 true -> R.string.settings_gateway_api_running
                 false -> R.string.settings_gateway_api_stopped
-                null -> R.string.settings_connection_unknown
+                null -> if (loadingService) R.string.settings_gateway_loading else R.string.settings_connection_unknown
             }),
-            description = service?.endpoint?.takeIf { it.isNotBlank() }
+            description = if (loadingService) null else service?.endpoint?.takeIf { it.isNotBlank() }
                 ?: stringResource(R.string.settings_gateway_api_unavailable),
         ) {
+            if (service == null && !loadingService) {
+                TextButton(onClick = { viewModel.refresh() }) {
+                    Text(stringResource(R.string.settings_retry))
+                }
+            }
             if (service != null) SegmentedSetting(
                 options = listOf(
                     stringResource(R.string.settings_gateway_api_stop),

@@ -1,14 +1,25 @@
 package com.nanobotkt
 
+import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.nanobotkt.core.designsystem.NanobotTheme
+import com.nanobotkt.feature.auth.AuthScreen
+import com.nanobotkt.feature.auth.AuthState
 import com.nanobotkt.feature.auth.GatewayConfigurationError
+import com.nanobotkt.feature.auth.R as AuthResources
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -61,4 +72,26 @@ class NanobotRootUiTest {
             .performClick()
         composeRule.runOnIdle { assertEquals(1, loginAgainCount.get()) }
     }
+    @Test
+    fun loginFormScrollsToSubmitInShortWindowWithLargeText() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        composeRule.setContent {
+            val density = LocalDensity.current.density
+            // 模拟输入法缩小后剩余的窗口高度，不接触设备上的登录凭据。
+            CompositionLocalProvider(LocalDensity provides Density(density, fontScale = 1.5f)) {
+                NanobotTheme(darkTheme = true, dynamicColor = false) {
+                    AuthScreen(
+                        state = AuthState.Configuration("http://192.168.55.195:8765/"),
+                        onSubmit = { error("A missing secret must not submit") },
+                        modifier = Modifier.height(250.dp),
+                    )
+                }
+            }
+        }
+        composeRule.onNodeWithText(context.getString(AuthResources.string.connect))
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertIsNotEnabled()
+    }
+
 }

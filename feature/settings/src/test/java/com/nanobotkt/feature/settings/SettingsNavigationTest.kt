@@ -10,10 +10,12 @@ class SettingsNavigationTest {
     @Test
     fun twoPanesRequireEnoughRoomForNavigationTextAndDetail() {
         // 放大字体后，临界宽度退回单栏；足够宽的平板仍保持并列布局。
-        assertFalse(showsSettingsPanes(639f, 1f))
-        assertTrue(showsSettingsPanes(640f, 1f))
-        assertFalse(showsSettingsPanes(640f, 1.3f))
-        assertTrue(showsSettingsPanes(700f, 1.3f))
+        assertFalse(showsSettingsPanes(639f, 1f, 480f))
+        assertTrue(showsSettingsPanes(640f, 1f, 480f))
+        assertFalse(showsSettingsPanes(640f, 1.3f, 480f))
+        assertTrue(showsSettingsPanes(700f, 1.3f, 480f))
+        // 宽但过矮的窗口也应回到单栏，保留表单的可用高度。
+        assertFalse(showsSettingsPanes(960f, 1f, heightDp = 479f))
     }
 
     @Test

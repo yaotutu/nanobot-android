@@ -1,5 +1,8 @@
 package com.nanobotkt.feature.settings
 
+import androidx.compose.ui.draw.clip
+import com.nanobotkt.core.designsystem.NanobotStatusLabel
+import com.nanobotkt.core.designsystem.NanobotStatusTone
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -82,13 +85,19 @@ internal fun SettingsRow(
     onClick: (() -> Unit)? = null,
     /** 可选的尾部操作，避免为了增加编辑/排序按钮而改变整行点击语义。 */
     trailingContent: (@Composable () -> Unit)? = null,
+    supportingStatus: Pair<String, NanobotStatusTone>? = null,
 ) {
     NanobotNavigationRow(
         headline = title,
         headlineMaxLines = 2,
         // 已选中的导航项需要同时有视觉和读屏反馈。
-        modifier = if (selected) Modifier.semantics { this.selected = true } else Modifier,
+        modifier = if (selected) {
+            Modifier.clip(MaterialTheme.shapes.large).semantics { this.selected = true }
+        } else Modifier,
         supportingText = subtitle,
+        supportingContent = supportingStatus?.let { (label, tone) ->
+            { NanobotStatusLabel(label = label, tone = tone) }
+        },
         selected = selected,
         onClick = onClick,
         leadingContent = {
@@ -172,17 +181,20 @@ internal fun EmptySettingsRow(
 @Composable
 internal fun PreferenceBlock(
     title: String,
-    description: String,
+    description: String?,
     content: (@Composable () -> Unit)? = null,
 ) {
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 15.dp)) {
         Text(title, style = MaterialTheme.typography.titleMedium)
-        Spacer(Modifier.height(4.dp))
-        Text(
-            description,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.bodyMedium,
-        )
+        // 加载中的标题已说明状态，不再预留用于结果说明的空行。
+        if (description != null) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                description,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
         if (content != null) {
             Spacer(Modifier.height(14.dp))
             content()

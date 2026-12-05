@@ -13,6 +13,7 @@ import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.SystemUpdate
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
@@ -23,6 +24,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -49,13 +54,15 @@ internal fun SettingsHomePage(
     onLogout: () -> Unit,
     selectedSection: String? = null,
 ) {
+    var confirmLogout by rememberSaveable { mutableStateOf(false) }
     // 宽窗右栏已经展示地址和恢复操作，左栏只保留可扫描的导航与连接状态。
     if (selectedSection != null) {
         SettingsRow(
             icon = Icons.Outlined.Dns,
             title = stringResource(R.string.settings_gateway),
-            subtitle = gatewayConnectionPresentation(connectionStatus).first,
+            // 左栏保留健康状态，右栏继续展示当前地址和恢复操作。
             selected = selectedSection == SETTINGS_SECTION_SYSTEM,
+            supportingStatus = gatewayConnectionPresentation(connectionStatus),
             showChevron = false,
             onClick = onManageGateway,
         )
@@ -66,7 +73,7 @@ internal fun SettingsHomePage(
         onManage = onManageGateway,
     )
 
-    GroupSpacer()
+    GroupSpacer(16.dp)
     SettingsGroup(stringResource(R.string.settings_group_general)) {
         SettingsRow(
             icon = Icons.Outlined.Palette,
@@ -76,7 +83,7 @@ internal fun SettingsHomePage(
             showChevron = selectedSection == null,
             onClick = onOpenAppearance,
         )
-        CardDivider()
+        if (selectedSection == null) CardDivider()
         // App 更新是客户端自身能力，必须与既有 Gateway 版本检查分开，避免新增入口时
         // 意外移除服务端版本信息和更新检查功能。
         SettingsRow(
@@ -93,16 +100,35 @@ internal fun SettingsHomePage(
         )
     }
 
-    GroupSpacer()
+    GroupSpacer(16.dp)
     SettingsGroup(stringResource(R.string.settings_group_account)) {
         // 退出仍是账户操作，沿用普通行的点击语义，视觉层级与日常导航一致。
         SettingsRow(
             icon = Icons.AutoMirrored.Rounded.Logout,
             title = stringResource(R.string.settings_log_out),
             showChevron = false,
-            onClick = onLogout,
+            onClick = { confirmLogout = true },
         )
     }
+    // 退出会立即清理本地草稿和登录状态，取消或返回只关闭确认框。
+    if (confirmLogout) AlertDialog(
+        onDismissRequest = { confirmLogout = false },
+        title = { Text(stringResource(R.string.settings_log_out)) },
+        text = { Text(stringResource(R.string.settings_log_out_confirmation)) },
+        confirmButton = {
+            TextButton(onClick = {
+                confirmLogout = false
+                onLogout()
+            }) {
+                Text(stringResource(R.string.settings_log_out), color = MaterialTheme.colorScheme.error)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = { confirmLogout = false }) {
+                Text(stringResource(R.string.settings_cancel))
+            }
+        },
+    )
 }
 
 /**

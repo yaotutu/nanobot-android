@@ -1,5 +1,6 @@
 package com.nanobotkt.feature.settings
 
+import com.nanobotkt.core.designsystem.supportsNanobotPanes
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -108,9 +109,10 @@ fun SettingsScreen(
     val navigationState = rememberLazyListState()
     // 按可用宽度选择布局，保证左边能扫描入口，右边仍能排下完整表单。
     // 宽窗进入设置即展示连接详情，窄窗仍以原有首页为默认入口。
-    val width = LocalConfiguration.current.screenWidthDp.dp
+    val configuration = LocalConfiguration.current
+    val width = configuration.screenWidthDp.dp
     val fontScale = LocalDensity.current.fontScale
-    val twoPane = showsSettingsPanes(width.value, fontScale)
+    val twoPane = showsSettingsPanes(width.value, fontScale, configuration.screenHeightDp.toFloat())
     // 系统返回和标题栏遵循同一布局语义；窗口变窄时，仍可按原导航状态返回分类列表。
     val navigateBack = { onBack(twoPane) }
     BackHandler(onBack = navigateBack)
@@ -276,8 +278,8 @@ fun SettingsScreen(
 }
 
 /** 表单至少保留 440dp，放大字体时为分类标题额外留宽，再决定是否分栏。 */
-internal fun showsSettingsPanes(widthDp: Float, fontScale: Float): Boolean =
-    widthDp >= SETTINGS_DETAIL_MIN_WIDTH + settingsNavigationMinWidth(fontScale)
+internal fun showsSettingsPanes(widthDp: Float, fontScale: Float, heightDp: Float): Boolean =
+    supportsNanobotPanes(widthDp, heightDp, SETTINGS_DETAIL_MIN_WIDTH + settingsNavigationMinWidth(fontScale))
 
 private const val SETTINGS_DETAIL_MIN_WIDTH = 440f
 private fun settingsNavigationMinWidth(fontScale: Float): Float = 200f * fontScale.coerceAtLeast(1f)

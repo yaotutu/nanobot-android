@@ -142,6 +142,8 @@ fun NanobotNavigationRow(
     trailingContent: (@Composable () -> Unit)? = null,
     // 设置导航容许多行标题，其他使用者可保持原有的一行密度。
     headlineMaxLines: Int = 1,
+    // 允许状态明确使用语义颜色，普通导航仍用默认支持文字排版。
+    supportingContent: (@Composable () -> Unit)? = null,
 ) {
     val interactiveModifier = modifier
         .fillMaxWidth()
@@ -181,7 +183,7 @@ fun NanobotNavigationRow(
                 overflow = TextOverflow.Ellipsis,
             )
         },
-        supportingContent = supportingText?.takeIf(String::isNotBlank)?.let { text ->
+        supportingContent = supportingContent ?: supportingText?.takeIf(String::isNotBlank)?.let { text ->
             {
                 Text(
                     text = text,

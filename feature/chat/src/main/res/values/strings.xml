@@ -25,6 +25,7 @@
     <string name="conversation_button_label">Chats</string>
     <string name="conversation_archived_title">Archived</string>
     <string name="conversation_unarchive">Unarchive</string>
+    <string name="conversation_archive_back">Back to conversations</string>
     <string name="conversation_search_hint">Search conversations</string>
     <string name="clear_search">Clear search</string>
     <string name="conversation_pinned_section">Pinned</string>
@@ -285,4 +286,5 @@
     <string name="workspace_open_directory">Open path</string>
     <string name="workspace_locations">Locations</string>
     <string name="workspace_filter_directories">Filter directories</string>
+    <string name="conversation_archive_empty">No archived conversations</string>
 </resources>

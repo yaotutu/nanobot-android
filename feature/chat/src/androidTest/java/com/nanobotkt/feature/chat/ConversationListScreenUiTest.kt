@@ -210,37 +210,32 @@ class ConversationListScreenUiTest {
     }
 
     @Test
-    fun conversationSheetDoesNotDuplicateGlobalSettingsEntry() {
+    fun drawerExposesArchiveAndRestoresThroughTheExistingMutation() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val restored = AtomicReference<String>()
         composeRule.setContent {
             NanobotTheme(darkTheme = false, dynamicColor = false) {
-                ConversationListSheet(
+                ConversationListDrawerContent(
                     items = emptyList(),
-                    archivedItems = emptyList(),
+                    archivedItems = listOf(ConversationListItem("archived", "Archived sample", "", false, archived = true)),
                     selectedKey = null,
-                    visible = true,
-                    onDismiss = {},
                     onSelect = {},
                     onNewTopic = {},
+                    onOpenSettings = {},
                     onTogglePinned = {},
                     onRename = { _, _ -> },
-                    onArchive = {},
+                    onArchive = restored::set,
                     onDelete = {},
                 )
             }
         }
 
-        composeRule.onNodeWithText(context.getString(R.string.conversation_list_title))
-            .assertIsDisplayed()
-        composeRule.onNodeWithContentDescription(
-            context.getString(R.string.conversation_new_topic)
-        )
-            .assertIsDisplayed()
-            .assertHasClickAction()
-        // 旧会话 Sheet 仅保留会话操作；全局设置由聊天使用的抽屉与常驻栏共用入口。
-        composeRule.onAllNodesWithContentDescription(
-            context.getString(R.string.system_settings)
-        ).assertCountEquals(0)
+        // 空的活跃列表也必须显示归档入口，恢复走现有 Sidebar 回调。
+        composeRule.onNodeWithText(context.getString(R.string.conversation_archived_title)).performClick()
+        composeRule.onNodeWithText("Archived sample").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription(context.getString(R.string.topic_actions)).performClick()
+        composeRule.onNodeWithText(context.getString(R.string.conversation_unarchive)).performClick()
+        composeRule.runOnIdle { assertEquals("archived", restored.get()) }
     }
 
     @Test

@@ -29,9 +29,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
@@ -383,8 +386,12 @@ class DefaultSidebarRepository private constructor(
 
     /** Sidebar 的读快照仍走 HTTP，所有写入共用 Gateway 定义的对象载荷。 */
     private suspend fun updateSidebarState(state: SidebarStatePayload): SidebarStatePayload {
+        val encodedState = json.encodeToJsonElement(SidebarStatePayload.serializer(), state).jsonObject
+        // 取消最后一条归档会得到默认空集合，通用编码器会省略该字段。旧版 Gateway 将省略
+        // 解释为保留当前归档列表，因此需要在写入边界明确发送空数组。
+        val archiveKeys = JsonArray(state.archivedKeys.map(::JsonPrimitive))
         val response = mutationRequest("sidebar.update", buildJsonObject {
-            put("state", json.encodeToJsonElement(SidebarStatePayload.serializer(), state))
+            put("state", JsonObject(encodedState + ("archived_keys" to archiveKeys)))
         })
         return json.decodeFromJsonElement(SidebarStatePayload.serializer(), response)
     }

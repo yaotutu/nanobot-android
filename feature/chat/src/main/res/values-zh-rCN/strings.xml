@@ -17,6 +17,9 @@
     <string name="open_conversation_list">打开会话列表</string>
     <string name="conversation_list_title">会话</string>
     <string name="conversation_button_label">会话</string>
+    <string name="conversation_archived_title">已归档</string>
+    <string name="conversation_unarchive">取消归档</string>
+    <string name="conversation_archive_back">返回会话列表</string>
     <string name="conversation_search_hint">搜索会话</string>
     <string name="clear_search">清除搜索</string>
     <string name="conversation_pinned_section">置顶会话</string>
@@ -268,4 +271,5 @@
     <string name="workspace_open_directory">打开路径</string>
     <string name="workspace_locations">快捷位置</string>
     <string name="workspace_filter_directories">筛选目录</string>
+    <string name="conversation_archive_empty">没有已归档的会话</string>
 </resources>

@@ -14,6 +14,10 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -60,8 +64,17 @@ class SettingsMaterialComponentsTest {
             }
         }
         // 整行承载管理动作，地址和状态由同一行展示，重连接口仍独立。
-        listOf(R.string.settings_gateway_connection, R.string.settings_appearance, R.string.settings_check_app_update, R.string.settings_log_out)
+        listOf(R.string.settings_gateway_connection, R.string.settings_appearance, R.string.settings_check_app_update)
             .forEach { composeRule.onNodeWithText(resources.getString(it)).performClick() }
+        // 退出只能在确认后生效，取消会返回设置并保留原有登录状态。
+        val logoutLabel = resources.getString(R.string.settings_log_out)
+        val openLogout = composeRule.onNode(hasText(logoutLabel) and !hasAnyAncestor(isDialog()))
+        openLogout.performClick()
+        composeRule.onNodeWithText(resources.getString(R.string.settings_log_out_confirmation)).assertIsDisplayed()
+        composeRule.onNodeWithText(resources.getString(R.string.settings_cancel)).performClick()
+        composeRule.runOnIdle { assertEquals(listOf("gateway", "appearance", "update"), actions) }
+        openLogout.performClick()
+        composeRule.onNode(hasText(logoutLabel) and hasClickAction() and hasAnyAncestor(isDialog())).performClick()
         composeRule.runOnIdle { assertEquals(listOf("gateway", "appearance", "update", "logout"), actions) }
         listOf(R.string.settings_apps, R.string.settings_models_providers, R.string.settings_channels, R.string.settings_workspaces)
             .forEach { composeRule.onNodeWithText(resources.getString(it)).assertDoesNotExist() }

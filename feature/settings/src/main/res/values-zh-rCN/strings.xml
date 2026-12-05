@@ -273,4 +273,6 @@
     <string name="settings_gateway_connection">服务器连接</string>
     <string name="settings_receive_dev_updates">接收测试版</string>
     <string name="settings_receive_dev_updates_summary">同时检查正式版和测试版，并选择版本最高的安装包。</string>
+    <string name="settings_log_out_confirmation">退出后将断开连接，并清除此设备上的本地草稿。</string>
+    <string name="settings_gateway_loading">正在加载服务状态…</string>
 </resources>

@@ -1,5 +1,6 @@
 package com.nanobotkt.feature.chat
 
+import com.nanobotkt.core.designsystem.supportsNanobotPanes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -245,7 +246,9 @@ fun SessionInfoSheet(
             tonalElevation = 1.dp,
         ) {
             Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = NanobotThemeDefaults.spacing.md),
+                // 窄窗内键盘和大字体都会缩小可见区，滚动容器保留保存按钮和下方详情的访问。
+                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                    .padding(horizontal = NanobotThemeDefaults.spacing.md),
             ) {
                 titleEditor()
                 Spacer(Modifier.height(NanobotThemeDefaults.spacing.sm))
@@ -264,7 +267,7 @@ fun SessionInfoSheet(
 }
 
 internal fun usesExpandedSessionInfo(widthDp: Int, heightDp: Int): Boolean =
-    widthDp >= 600 && heightDp >= 480
+    supportsNanobotPanes(widthDp.toFloat(), heightDp.toFloat(), minimumWidthDp = 600f)
 
 internal const val SESSION_INFO_TABLET_TAG = "session_info_tablet"
 

@@ -1,5 +1,6 @@
 package com.nanobotkt.feature.chat
 
+import com.nanobotkt.core.designsystem.supportsNanobotPanes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Arrangement
@@ -408,7 +409,7 @@ private fun WorkspaceDirectoryRow(
 }
 
 internal fun usesExpandedWorkspacePicker(widthDp: Int, heightDp: Int): Boolean =
-    widthDp >= 600 && heightDp >= 480
+    supportsNanobotPanes(widthDp.toFloat(), heightDp.toFloat(), minimumWidthDp = 600f)
 
 internal const val WORKSPACE_LOCATIONS_PANE_TEST_TAG = "workspace_locations_pane"
 internal const val NEW_TOPIC_WORKSPACE_SELECTOR_TEST_TAG = "new_topic_workspace_selector"

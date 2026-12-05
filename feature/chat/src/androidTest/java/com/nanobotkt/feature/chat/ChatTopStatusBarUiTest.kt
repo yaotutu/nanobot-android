@@ -114,7 +114,7 @@ class ChatTopStatusBarUiTest {
     }
 
     @Test
-    fun connectingUsesAccessibleAnimatedStatusDotAndLongTitleKeepsActionsReachable() {
+    fun connectingUsesReadableStatusAndLongTitleKeepsActionsReachable() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val longTitle = "这是一个用于验证顶部栏在窄屏中仍然稳定显示操作入口的超长会话标题"
 
@@ -132,7 +132,7 @@ class ChatTopStatusBarUiTest {
         val titleNode = composeRule.onNodeWithText(longTitle)
         val menuNode = composeRule.onNodeWithContentDescription(context.getString(R.string.open_navigation))
         val connectionNode =
-            composeRule.onNodeWithContentDescription(context.getString(R.string.connection_status_connecting))
+            composeRule.onNodeWithText(context.getString(R.string.connection_status_connecting))
 
         titleNode.assertIsDisplayed()
         connectionNode.assertIsDisplayed()
@@ -142,10 +142,9 @@ class ChatTopStatusBarUiTest {
         val connectionBounds = connectionNode.fetchSemanticsNode().boundsInRoot
         val menuBounds = menuNode.fetchSemanticsNode().boundsInRoot
         val rootBounds = composeRule.onRoot().fetchSemanticsNode().boundsInRoot
-        // Badge 的语义边界应明显小于标准操作按钮，并附着在标题右侧，而不是成为独立 action。
-        // Menu 已迁移到左侧 navigationIcon，因此不能再沿用旧设置按钮位于右侧时的左右关系断言。
-        check(connectionBounds.width < menuBounds.width / 2f)
-        check(connectionBounds.center.x > titleBounds.center.x)
+        // 连接文字位于标题下方，并保留左侧菜单的触控空间。
+        check(connectionBounds.top >= titleBounds.bottom)
+        check(connectionBounds.left >= menuBounds.right)
         check(menuBounds.right < rootBounds.center.x)
         check(titleBounds.left >= rootBounds.left && titleBounds.right <= rootBounds.right)
     }
