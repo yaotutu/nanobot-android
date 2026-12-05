@@ -2,6 +2,7 @@ package com.nanobotkt.feature.chat
 
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -22,11 +23,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/**
- * 锁定新的顶部信息层级：标题进入会话详情，正常连接不显示状态，异常状态只作为标题 Badge；
- * 左侧 Menu 打开 Drawer，右侧 Settings 保持为应用级全局设置入口。测试只渲染本地 Compose 组件，
- * 不产生外部副作用。
- */
+/** 验证只读标题、独立详情入口以及连接状态角标的布局和无障碍语义。 */
 @RunWith(AndroidJUnit4::class)
 class ChatTopStatusBarUiTest {
     @get:Rule val composeRule = createComposeRule()
@@ -78,11 +75,10 @@ class ChatTopStatusBarUiTest {
     }
 
     @Test
-    fun titleOpensSessionInfoAndDrawerMenuIsDirectlyVisible() {
+    fun titleIsReadOnlyAndSeparateActionsOpenSessionInfoAndDrawer() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val titleClickCount = AtomicInteger(0)
+        val sessionInfoOpenCount = AtomicInteger(0)
         val drawerOpenCount = AtomicInteger(0)
-        val settingsOpenCount = AtomicInteger(0)
 
         composeRule.setContent {
             NanobotTheme(darkTheme = false, dynamicColor = false) {
@@ -90,22 +86,22 @@ class ChatTopStatusBarUiTest {
                     title = "Test conversation",
                     transportStatus = TransportStatus.OPEN,
                     onOpenDrawer = { drawerOpenCount.incrementAndGet() },
-                    onOpenSettings = { settingsOpenCount.incrementAndGet() },
-                    onOpenSessionInfo = { titleClickCount.incrementAndGet() },
+                    onOpenSessionInfo = { sessionInfoOpenCount.incrementAndGet() },
                 )
             }
         }
 
         val titleNode = composeRule.onNodeWithText("Test conversation")
         val menuNode = composeRule.onNodeWithContentDescription(context.getString(R.string.open_navigation))
-        val settingsNode = composeRule.onNodeWithContentDescription(context.getString(R.string.system_settings))
-        titleNode.assertIsDisplayed().assertHasClickAction().performClick()
+        val infoNode = composeRule.onNodeWithContentDescription(context.getString(R.string.session_info_title))
+        titleNode.assertIsDisplayed().assertHasNoClickAction()
         menuNode.assertIsDisplayed().assertHasClickAction().performClick()
-        settingsNode.assertIsDisplayed().assertHasClickAction().performClick()
+        infoNode.assertIsDisplayed().assertHasClickAction().performClick()
+        // 全局设置已移入会话抽屉，聊天标题栏不再暴露重复入口。
+        composeRule.onAllNodesWithContentDescription(context.getString(R.string.system_settings)).assertCountEquals(0)
         composeRule.runOnIdle {
-            assertEquals(1, titleClickCount.get())
+            assertEquals(1, sessionInfoOpenCount.get())
             assertEquals(1, drawerOpenCount.get())
-            assertEquals(1, settingsOpenCount.get())
         }
 
         // 正常连接属于无需用户处理的成功状态，顶部既不显示绿色标记，也不占据 actions 宽度。
@@ -128,7 +124,6 @@ class ChatTopStatusBarUiTest {
                     title = longTitle,
                     transportStatus = TransportStatus.RECONNECTING,
                     onOpenDrawer = {},
-                    onOpenSettings = {},
                     onOpenSessionInfo = {},
                 )
             }

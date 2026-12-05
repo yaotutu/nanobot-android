@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Delete
@@ -240,6 +241,7 @@ fun ConversationListDrawerContent(
     selectedKey: String?,
     onSelect: (ConversationListItem) -> Unit,
     onNewTopic: () -> Unit,
+    onOpenSettings: () -> Unit,
     onTogglePinned: (String) -> Unit,
     onRename: (ConversationListItem, String) -> Unit,
     onArchive: (String) -> Unit,
@@ -249,15 +251,13 @@ fun ConversationListDrawerContent(
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
         // Drawer 不是 BottomSheet，不能依赖聊天页底部已经移除的会话入口。
-        // 这里单独保留一个标准 TopAppBar，并把“新建会话”作为会话列表的直接操作放在标题栏右侧；
-        // 这样既不会把全局 Settings 混入会话菜单，也能确保 Drawer 打开后始终有明确的新建入口。
+        // 会话抽屉和宽屏会话栏共用标题栏，统一承载新建会话及全局设置入口。
         TopAppBar(
             title = { Text(stringResource(R.string.conversation_list_title)) },
             actions = {
                 // 标签保持入口清楚，低强调容器让输入区的发送操作拥有更鲜明的主色。
                 FilledTonalButton(
                     onClick = onNewTopic,
-                    modifier = Modifier.padding(end = 12.dp),
                     colors = ButtonDefaults.filledTonalButtonColors(
                         containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                         contentColor = MaterialTheme.colorScheme.primary,
@@ -267,6 +267,12 @@ fun ConversationListDrawerContent(
                     Text(
                         text = stringResource(R.string.conversation_new_topic),
                         modifier = Modifier.padding(start = 4.dp),
+                    )
+                }
+                IconButton(onClick = onOpenSettings) {
+                    Icon(
+                        imageVector = Icons.Outlined.Settings,
+                        contentDescription = stringResource(R.string.system_settings),
                     )
                 }
             },

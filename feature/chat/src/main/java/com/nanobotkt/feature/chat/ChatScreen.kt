@@ -77,7 +77,6 @@ fun ChatScreen(
     viewModel: ChatViewModel,
     title: String,
     onOpenDrawer: (() -> Unit)? = null,
-    onOpenSettings: () -> Unit = {},
     onOpenModelSettings: () -> Unit,
     onToggleTheme: () -> Unit = {},
     transportStatus: TransportStatus,
@@ -368,7 +367,6 @@ fun ChatScreen(
             title = title,
             transportStatus = transportStatus,
             onOpenDrawer = onOpenDrawer,
-            onOpenSettings = onOpenSettings,
             onOpenSessionInfo = { sessionInfoOpen = true },
         )
 

@@ -35,9 +35,10 @@ class ConversationListScreenUiTest {
     @get:Rule val composeRule = createComposeRule()
 
     @Test
-    fun drawerShowsNewConversationAction() {
+    fun drawerShowsNewConversationAndSettingsActions() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val newTopicRequested = AtomicReference(false)
+        val settingsRequested = AtomicReference(false)
 
         composeRule.setContent {
             NanobotTheme(darkTheme = false, dynamicColor = false) {
@@ -46,6 +47,7 @@ class ConversationListScreenUiTest {
                     selectedKey = null,
                     onSelect = {},
                     onNewTopic = { newTopicRequested.set(true) },
+                    onOpenSettings = { settingsRequested.set(true) },
                     onTogglePinned = {},
                     onRename = { _, _ -> },
                     onArchive = {},
@@ -61,7 +63,13 @@ class ConversationListScreenUiTest {
             .assertIsDisplayed()
             .assertHasClickAction()
             .performClick()
-        composeRule.runOnIdle { assertEquals(true, newTopicRequested.get()) }
+        // 设置和新建必须各自触发自己的回调，避免两个入口互相遮挡。
+        composeRule.onNodeWithContentDescription(context.getString(R.string.system_settings))
+            .assertIsDisplayed().assertHasClickAction().performClick()
+        composeRule.runOnIdle {
+            assertEquals(true, newTopicRequested.get())
+            assertEquals(true, settingsRequested.get())
+        }
     }
 
     @Test
@@ -78,6 +86,7 @@ class ConversationListScreenUiTest {
                     selectedKey = "with-workspace",
                     onSelect = {},
                     onNewTopic = {},
+                    onOpenSettings = {},
                     onTogglePinned = {},
                     onRename = { _, _ -> },
                     onArchive = {},
@@ -228,8 +237,7 @@ class ConversationListScreenUiTest {
         )
             .assertIsDisplayed()
             .assertHasClickAction()
-        // Settings 已经由聊天首页顶部入口承载；会话 Sheet 中不再渲染重复的全局设置按钮，
-        // 从而避免用户在两个层级看到同一个入口并误以为它们作用域不同。
+        // 旧会话 Sheet 仅保留会话操作；全局设置由聊天使用的抽屉与常驻栏共用入口。
         composeRule.onAllNodesWithContentDescription(
             context.getString(R.string.system_settings)
         ).assertCountEquals(0)

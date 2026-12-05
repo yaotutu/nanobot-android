@@ -41,6 +41,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -78,7 +79,6 @@ import com.nanobotkt.feature.chat.ChatViewModel
 import com.nanobotkt.feature.chat.ConversationListItem
 import com.nanobotkt.feature.chat.ConversationListDrawerContent
 import com.nanobotkt.feature.settings.SETTINGS_SECTION_MODELS
-import com.nanobotkt.feature.settings.SETTINGS_SECTION_OVERVIEW
 import com.nanobotkt.feature.settings.AppUpdateStatus
 import com.nanobotkt.feature.settings.SettingsScreen
 import com.nanobotkt.feature.settings.SettingsViewModel
@@ -259,16 +259,12 @@ private fun ReadyRoot(
         }
     }
 
-    // Drawer 是纯 UI 状态；不会写入 SavedStateHandle，也不会影响会话选择链路。
-    val drawerState = rememberDrawerState(DrawerValue.Closed)
+    val canUseDrawer = destination == AppDestination.CHAT && !wideChat
+    // 抽屉只属于窄屏聊天。离开该布局时丢弃旧锚点与展开状态，返回时重新从关闭状态开始。
+    val drawerState = key(canUseDrawer) { rememberDrawerState(DrawerValue.Closed) }
     val drawerScope = rememberCoroutineScope()
     val openDrawer: () -> Unit = { drawerScope.launch { drawerState.open() } }
     val closeDrawer: () -> Unit = { drawerScope.launch { drawerState.close() } }
-    val canUseDrawer = destination == AppDestination.CHAT && !wideChat
-    LaunchedEffect(canUseDrawer) {
-        // 缩放窗口或进入设置后，旧抽屉不能留下遮罩，也不应拦截返回键。
-        if (!canUseDrawer && drawerState.currentValue != DrawerValue.Closed) drawerState.close()
-    }
     BackHandler(enabled = canUseDrawer && drawerState.isOpen, onBack = closeDrawer)
 
     DisposableEffect(authState.sessionEpoch, chatViewModel) {
@@ -434,6 +430,17 @@ private fun ReadyRoot(
                 if (!wideChat) closeDrawer()
                 requestNewConversation()
             },
+            onOpenSettings = {
+                if (wideChat) {
+                    appViewModel.openSettings()
+                } else {
+                    // 等抽屉合上再切页。切页会移除 Drawer 的布局锚点，提前切换会让返回时恢复打开状态。
+                    drawerScope.launch {
+                        drawerState.close()
+                        appViewModel.openSettings()
+                    }
+                }
+            },
             onTogglePinned = sidebarViewModel::togglePinned,
             onRename = { item, title -> sidebarViewModel.rename(item.key, title) },
             onArchive = sidebarViewModel::toggleArchived,
@@ -501,11 +508,6 @@ private fun ReadyRoot(
                             sidebarViewModel.delete(item.key)
                         },
                         onToggleTheme = appViewModel::toggleTheme,
-                        onOpenSettings = {
-                            // 顶部右侧入口是应用级全局设置，始终从 Settings 总览开始，
-                            // 不携带当前会话的模型或 Workspace 局部上下文。
-                            appViewModel.openSettings(SETTINGS_SECTION_OVERVIEW)
-                        },
                         onOpenModelSettings = {
                             // 模型快捷入口来源是 Chat，因此返回时不经过 Settings Home。
                             appViewModel.openSettings(SETTINGS_SECTION_MODELS)

@@ -5,16 +5,12 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -27,10 +23,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -40,8 +34,7 @@ import com.nanobotkt.core.transport.TransportStatus
 
 /**
  * 聊天页顶部保留一个显式导航入口和当前会话信息。
- * Workspace、模型和自动化都属于低频会话信息，统一收纳到标题点击后的详情面板，避免顶部为
- * 一个纯展示字段额外占行，也避免三个点菜单同时承载两套不同层级的操作。连接正常时顶部完全
+ * Workspace、模型和自动化都属于低频会话信息，统一由右侧详情按钮打开，标题只展示名称。连接正常时顶部完全
  * 不渲染状态；只有连接中或断开时，才在标题右上角叠加不参与布局的轻量 Badge。
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -50,39 +43,20 @@ internal fun ChatTopStatusBar(
     title: String,
     transportStatus: TransportStatus,
     onOpenDrawer: (() -> Unit)?,
-    onOpenSettings: () -> Unit,
     onOpenSessionInfo: () -> Unit,
 ) {
     CenterAlignedTopAppBar(
         title = {
             Box {
-                // 整个标题与箭头共享触控区；截断长标题时仍保留箭头和详情操作语义。
-                Row(
-                    modifier = Modifier.heightIn(min = 48.dp)
-                        .clip(MaterialTheme.shapes.medium)
-                        .clickable(
-                            role = Role.Button,
-                            onClickLabel = stringResource(R.string.session_info_title),
-                            onClick = onOpenSessionInfo,
-                        )
-                        .padding(horizontal = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = title.ifBlank { stringResource(R.string.conversation_list_title) },
-                        modifier = Modifier.weight(1f, fill = false),
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Icon(
-                        imageVector = Icons.Rounded.ExpandMore,
-                        contentDescription = null,
-                        modifier = Modifier.padding(start = 4.dp).size(20.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                // 标题只显示名称；长标题截断时，右侧详情按钮仍保持独立触控区域。
+                Text(
+                    text = title.ifBlank { stringResource(R.string.conversation_list_title) },
+                    modifier = Modifier.padding(horizontal = 8.dp),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
                 ConnectionStatusBadge(
                     status = transportStatus,
                     modifier = Modifier
@@ -107,12 +81,11 @@ internal fun ChatTopStatusBar(
             }
         },
         actions = {
-            // 这里承载的是应用级全局设置，而不是当前会话或模型的局部设置；因此固定放在
-            // Chat 顶部右侧，并沿用 Settings 页面已有的统一入口。
-            IconButton(onClick = onOpenSettings) {
+            // 详情仍复用原来的会话面板，在宽窗和窄窗使用同一个入口。
+            IconButton(onClick = onOpenSessionInfo) {
                 Icon(
-                    imageVector = Icons.Outlined.Settings,
-                    contentDescription = stringResource(R.string.system_settings),
+                    imageVector = Icons.Outlined.Info,
+                    contentDescription = stringResource(R.string.session_info_title),
                     modifier = Modifier.size(22.dp),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -124,7 +97,7 @@ internal fun ChatTopStatusBar(
 /**
  * 标题 Badge 只提示需要关注的连接状态：连接中为闪烁橙点，断开或错误为红点。
  * 正常连接和初始空闲都直接不渲染，避免成功状态持续抢占注意力。Badge 不提供独立点击行为，
- * 用户仍通过标题打开详情，因此这里不需要 48dp 触控区域，也不会占据 TopAppBar actions 宽度。
+ * 用户可通过右侧按钮打开详情，因此这里不需要 48dp 触控区域，也不会占据 TopAppBar actions 宽度。
  */
 @Composable
 internal fun ConnectionStatusBadge(
