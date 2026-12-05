@@ -66,6 +66,9 @@ data class AppUpdateUiState(
     val current: AppUpdateBuildInfo,
     val status: AppUpdateStatus = AppUpdateStatus.Idle,
     val receiveDevUpdates: Boolean = current.channel == AppReleaseChannel.DEV,
+    // 只公开配置状态，避免凭据进入 Compose 状态快照。
+    val gitHubTokenConfigured: Boolean = false,
+    val gitHubTokenSaveFailed: Boolean = false,
 )
 
 /** ViewModel 交给 Compose 的一次性系统 Intent；Composable 只负责调用 Activity Result API。 */

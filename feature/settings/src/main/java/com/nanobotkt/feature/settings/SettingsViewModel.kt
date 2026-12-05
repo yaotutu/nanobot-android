@@ -107,6 +107,11 @@ class SettingsViewModel @Inject constructor(
     }
 
     // 由 Repository 在同一个锁内保存策略并刷新候选，避免和正在下载的版本交叉。
+    /** 清除或替换更新凭据只影响后续 GitHub 查询，交由仓库与在途检查串行处理。 */
+    fun setGitHubUpdateToken(token: String?) = viewModelScope.launch {
+        appUpdateRepository.setGitHubToken(token)
+    }
+
     fun setReceiveDevUpdates(enabled: Boolean) = viewModelScope.launch {
         appUpdateRepository.setReceiveDevUpdates(enabled)
     }

@@ -49,7 +49,7 @@ data class GitHubRelease(
 
 /** GitHub Release 查询与 APK 下载的最小网络契约，便于 feature 测试覆盖状态转换。 */
 interface GitHubReleaseService {
-    suspend fun fetchRelease(channel: GitHubReleaseChannel): GitHubRelease
+    suspend fun fetchRelease(channel: GitHubReleaseChannel, token: String? = null): GitHubRelease
 
     suspend fun downloadAsset(
         asset: GitHubReleaseAsset,
@@ -65,7 +65,11 @@ interface GitHubReleaseService {
  */
 sealed class GitHubReleaseException(message: String, cause: Throwable? = null) : Exception(message, cause) {
     class ReleaseNotFound : GitHubReleaseException("release_not_found")
-    class RateLimited : GitHubReleaseException("github_rate_limited")
+    class RateLimited(
+        val retryAfterSeconds: Long? = null,
+        val resetAtEpochSeconds: Long? = null,
+    ) : GitHubReleaseException("github_rate_limited")
+    class CredentialRejected : GitHubReleaseException("github_credential_rejected")
     class Http(val status: Int) : GitHubReleaseException("github_http_$status")
     class InvalidRelease(message: String, cause: Throwable? = null) : GitHubReleaseException(message, cause)
     class ApkNotFound : GitHubReleaseException("universal_apk_not_found")
@@ -197,7 +201,10 @@ class GitHubReleaseClient @Inject constructor(
         .readTimeout(60, TimeUnit.SECONDS)
         .build()
 
-    override suspend fun fetchRelease(channel: GitHubReleaseChannel): GitHubRelease = withContext(Dispatchers.IO) {
+    // 版本查询固定使用 GitHub API，不跟随重定向，避免凭据传递给其他端点。
+    private val releaseClient = client.newBuilder().followRedirects(false).followSslRedirects(false).build()
+
+    override suspend fun fetchRelease(channel: GitHubReleaseChannel, token: String?): GitHubRelease = withContext(Dispatchers.IO) {
         val url = when (channel) {
             GitHubReleaseChannel.DEV -> "$API_ROOT/releases/tags/${GitHubReleaseParser.DEV_TAG}"
             GitHubReleaseChannel.RELEASE -> "$API_ROOT/releases/latest"
@@ -207,13 +214,29 @@ class GitHubReleaseClient @Inject constructor(
             .header("Accept", "application/vnd.github+json")
             .header("X-GitHub-Api-Version", "2022-11-28")
             .header("User-Agent", "NanobotKT-App-Updater")
+            .apply { if (token != null) header("Authorization", "Bearer $token") }
             .build()
 
-        execute(request) { responseCode, responseBody ->
+        execute(request) { response ->
+            val responseCode = response.code
+            val responseBody = response.body?.string().orEmpty()
             when (responseCode) {
                 200 -> GitHubReleaseParser.parse(json, responseBody, channel)
                 404 -> throw GitHubReleaseException.ReleaseNotFound()
-                403, 429 -> throw GitHubReleaseException.RateLimited()
+                401 -> throw GitHubReleaseException.CredentialRejected()
+                403, 429 -> {
+                    // 403 同时用于权限错误，只有明确的限流信号才会进入退避。
+                    val exhausted = response.header("X-RateLimit-Remaining") == "0"
+                    val retryAfter = response.header("Retry-After")?.toLongOrNull()
+                    if (responseCode == 429 || exhausted || retryAfter != null ||
+                        responseBody.contains("rate limit", ignoreCase = true)
+                    ) {
+                        val reset = if (exhausted) response.header("X-RateLimit-Reset")?.toLongOrNull() else null
+                        throw GitHubReleaseException.RateLimited(retryAfter, reset)
+                    }
+                    if (token != null) throw GitHubReleaseException.CredentialRejected()
+                    throw GitHubReleaseException.Http(responseCode)
+                }
                 else -> throw GitHubReleaseException.Http(responseCode)
             }
         }
@@ -283,10 +306,10 @@ class GitHubReleaseClient @Inject constructor(
         }
     }
 
-    private suspend fun <T> execute(request: Request, transform: (Int, String) -> T): T {
+    private suspend fun <T> execute(request: Request, transform: (okhttp3.Response) -> T): T {
         try {
-            client.newCall(request).await().use { response ->
-                return transform(response.code, response.body?.string().orEmpty())
+            releaseClient.newCall(request).await().use { response ->
+                return transform(response)
             }
         } catch (error: CancellationException) {
             throw error

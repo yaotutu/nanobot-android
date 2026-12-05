@@ -124,6 +124,16 @@ class UserPreferencesRepository @Inject constructor(@param:ApplicationContext pr
 
     suspend fun writeReceiveDevUpdates(value: Boolean) = update(Keys.receiveDevUpdates, value)
 
+    // 只持久化设备密钥加密后的内容，更新凭据不进入 Gateway 配置或用户偏好模型。
+    internal suspend fun readUpdateCredential(): String? =
+        context.nanobotDataStore.data.map { it[Keys.updateCredential] }.firstValue()
+
+    internal suspend fun writeUpdateCredential(ciphertext: String?) {
+        context.nanobotDataStore.edit {
+            if (ciphertext == null) it.remove(Keys.updateCredential) else it[Keys.updateCredential] = ciphertext
+        }
+    }
+
     private suspend fun <T> update(key: Preferences.Key<T>, value: T) { context.nanobotDataStore.edit { it[key] = value } }
 
     private fun decode(values: Preferences): UserPreferences = UserPreferences(
@@ -137,6 +147,7 @@ class UserPreferencesRepository @Inject constructor(@param:ApplicationContext pr
     )
 
     private object Keys {
+        val updateCredential = stringPreferencesKey("app_update_credential_ciphertext")
         val theme = stringPreferencesKey("theme")
         val language = stringPreferencesKey("language")
         val density = stringPreferencesKey("density")

@@ -13,9 +13,15 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.Alignment
@@ -37,9 +43,13 @@ internal fun AppUpdateDialog(
     onCheck: () -> Unit,
     onDownload: () -> Unit,
     onReceiveDevUpdatesChange: (Boolean) -> Unit,
+    onGitHubTokenChange: (String?) -> Unit,
     onInstall: () -> Unit,
     onRetry: () -> Unit,
 ) {
+    var editingToken by remember { mutableStateOf(false) }
+    // 输入只保留在当前组合中，旋转、取消和保存时都不会把明文写入保存状态。
+    var token by remember { mutableStateOf("") }
     val status = state.status
     val busy = status == AppUpdateStatus.Checking ||
         status is AppUpdateStatus.Downloading ||
@@ -94,6 +104,52 @@ internal fun AppUpdateDialog(
                             )
                         },
                     )
+                }
+                item {
+                    Column {
+                        Text(stringResource(R.string.settings_update_github_token), style = MaterialTheme.typography.titleSmall)
+                        Text(stringResource(
+                            if (state.gitHubTokenConfigured) R.string.settings_update_token_configured
+                            else R.string.settings_update_token_optional,
+                        ))
+                        if (state.gitHubTokenSaveFailed) Text(
+                            stringResource(R.string.settings_update_token_save_failed),
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                        if (editingToken) {
+                            OutlinedTextField(
+                                value = token,
+                                onValueChange = { token = it },
+                                modifier = Modifier.fillMaxWidth(),
+                                label = { Text(stringResource(R.string.settings_update_github_token)) },
+                                visualTransformation = PasswordVisualTransformation(),
+                                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                    keyboardType = androidx.compose.ui.text.input.KeyboardType.Password,
+                                ),
+                                singleLine = true,
+                            )
+                            TextButton(
+                                enabled = !busy && token.isNotBlank(),
+                                onClick = {
+                                    onGitHubTokenChange(token)
+                                    token = ""
+                                    editingToken = false
+                                },
+                            ) { Text(stringResource(R.string.settings_save)) }
+                            TextButton(onClick = {
+                                token = ""
+                                editingToken = false
+                            }) { Text(stringResource(R.string.settings_cancel)) }
+                        } else {
+                            TextButton(enabled = !busy, onClick = { editingToken = true }) {
+                                Text(stringResource(R.string.settings_update_token_edit))
+                            }
+                            if (state.gitHubTokenConfigured) TextButton(
+                                enabled = !busy,
+                                onClick = { onGitHubTokenChange(null) },
+                            ) { Text(stringResource(R.string.settings_update_token_clear)) }
+                        }
+                    }
                 }
                 when (status) {
                     AppUpdateStatus.Idle -> item {

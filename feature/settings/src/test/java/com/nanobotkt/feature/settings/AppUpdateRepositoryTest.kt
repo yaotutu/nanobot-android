@@ -70,6 +70,30 @@ class AppUpdateRepositoryTest {
     }
 
     @Test
+    fun `credential replacement resets backoff and clearing restores anonymous queries`() = runBlocking {
+        var now = NOW_MILLIS
+        val service = FakeReleaseService().apply {
+            fetch = { throw GitHubReleaseException.RateLimited(retryAfterSeconds = 90) }
+        }
+        val repository = repository(service, nowMillis = { now })
+        repository.check(manual = true)
+        now += 89_000
+        // 手动检查仍须等待，避免用户连续点击造成额外请求。
+        repository.check(manual = true)
+        assertEquals(1, service.fetchCount)
+
+        service.fetch = { release("0.1.5") }
+        repository.setGitHubToken("synthetic-fixture")
+        assertTrue(repository.state.value.gitHubTokenConfigured)
+        repository.check(manual = true)
+        repository.setGitHubToken(null)
+        repository.check(manual = true)
+
+        assertEquals(listOf(null, "synthetic-fixture", null), service.queriedTokens)
+        assertEquals(false, repository.state.value.gitHubTokenConfigured)
+    }
+
+    @Test
     fun `stable defaults to only stable and test build picks the higher release code`() = runBlocking {
         val service = FakeReleaseService().apply {
             fetch = { channel ->
@@ -195,6 +219,7 @@ class AppUpdateRepositoryTest {
 
     private class FakeReleaseService : GitHubReleaseService {
         var fetchCount: Int = 0
+        val queriedTokens = mutableListOf<String?>()
         val queriedChannels = mutableListOf<GitHubReleaseChannel>()
         var fetch: suspend (GitHubReleaseChannel) -> GitHubRelease = { release("0.1.5") }
         var download: suspend (GitHubReleaseAsset, File, (Long, Long?) -> Unit) -> Unit =
@@ -204,9 +229,10 @@ class AppUpdateRepositoryTest {
                 onProgress(destination.length(), asset.sizeBytes)
             }
 
-        override suspend fun fetchRelease(channel: GitHubReleaseChannel): GitHubRelease {
+        override suspend fun fetchRelease(channel: GitHubReleaseChannel, token: String?): GitHubRelease {
             fetchCount += 1
             queriedChannels += channel
+            queriedTokens += token
             return fetch(channel)
         }
 
@@ -220,6 +246,11 @@ class AppUpdateRepositoryTest {
     }
 
     private class FakeCheckStore : AppUpdateCheckStore {
+        // 测试只保存内存中的合成值，不读取设备凭据。
+        private var token: String? = null
+        override suspend fun readGitHubToken(): String? = token
+        override suspend fun writeGitHubToken(token: String?) { this.token = token }
+        override suspend fun hasGitHubToken(): Boolean = token != null
         var lastCheckAtMillis: Long? = null
         var receiveDev: Boolean? = null
 

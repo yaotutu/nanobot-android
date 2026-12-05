@@ -275,4 +275,10 @@
     <string name="settings_receive_dev_updates_summary">同时检查正式版和测试版，并选择版本最高的安装包。</string>
     <string name="settings_log_out_confirmation">退出后将断开连接，并清除此设备上的本地草稿。</string>
     <string name="settings_gateway_loading">正在加载服务状态…</string>
+    <string name="settings_update_github_token">GitHub Token</string>
+    <string name="settings_update_token_configured">已在此设备配置</string>
+    <string name="settings_update_token_optional">可选。仅用于查询 GitHub 发布版本。</string>
+    <string name="settings_update_token_save_failed">无法保存 Token，请重试。</string>
+    <string name="settings_update_token_edit">配置 GitHub Token</string>
+    <string name="settings_update_token_clear">清除 Token</string>
 </resources>

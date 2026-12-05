@@ -271,6 +271,7 @@ fun SettingsScreen(
             onCheck = viewModel::checkAppUpdate,
             onDownload = viewModel::downloadAppUpdate,
             onReceiveDevUpdatesChange = viewModel::setReceiveDevUpdates,
+            onGitHubTokenChange = { viewModel.setGitHubUpdateToken(it) },
             onInstall = viewModel::installAppUpdate,
             onRetry = viewModel::retryAppUpdate,
         )

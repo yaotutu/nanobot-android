@@ -1,6 +1,11 @@
 package com.nanobotkt.core.network
 
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -10,6 +15,31 @@ class GitHubReleaseClientTest {
     private val json = Json {
         ignoreUnknownKeys = true
         explicitNulls = false
+    }
+
+    @Test
+    fun `credential is limited to release queries and retry metadata is preserved`() = runBlocking {
+        // 通过拦截器合成 GitHub 响应，不向网络发送测试值。
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            assertEquals("api.github.com", request.url.host)
+            assertEquals("Bearer synthetic-fixture", request.header("Authorization"))
+            Response.Builder()
+                .request(request)
+                .protocol(Protocol.HTTP_1_1)
+                .code(403)
+                .message("Forbidden")
+                .header("X-RateLimit-Remaining", "0")
+                .header("X-RateLimit-Reset", "1700000000")
+                .header("Retry-After", "90")
+                .body("".toResponseBody())
+                .build()
+        }.build()
+        val error = runCatching {
+            GitHubReleaseClient(client, json).fetchRelease(GitHubReleaseChannel.RELEASE, "synthetic-fixture")
+        }.exceptionOrNull() as GitHubReleaseException.RateLimited
+        assertEquals(90L, error.retryAfterSeconds)
+        assertEquals(1_700_000_000L, error.resetAtEpochSeconds)
     }
 
     @Test

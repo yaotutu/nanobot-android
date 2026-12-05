@@ -275,4 +275,10 @@
     <string name="settings_receive_dev_updates_summary">Check both channels and choose the newest build.</string>
     <string name="settings_log_out_confirmation">You will be disconnected and local drafts will be cleared from this device.</string>
     <string name="settings_gateway_loading">Loading service status…</string>
+    <string name="settings_update_github_token">GitHub Token</string>
+    <string name="settings_update_token_configured">Configured on this device</string>
+    <string name="settings_update_token_optional">Optional. Used only to check GitHub releases.</string>
+    <string name="settings_update_token_save_failed">Could not save the token. Try again.</string>
+    <string name="settings_update_token_edit">Set GitHub Token</string>
+    <string name="settings_update_token_clear">Clear Token</string>
 </resources>

@@ -12,6 +12,7 @@ import com.nanobotkt.core.network.GitHubReleaseChannel
 import com.nanobotkt.core.network.GitHubReleaseException
 import com.nanobotkt.core.network.GitHubReleaseService
 import com.nanobotkt.core.persistence.UserPreferencesRepository
+import com.nanobotkt.core.persistence.UpdateCredentialStore
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import javax.inject.Inject
@@ -28,6 +29,7 @@ interface AppUpdateRepository {
 
     suspend fun check(manual: Boolean)
     suspend fun download()
+    suspend fun setGitHubToken(token: String?)
     suspend fun setReceiveDevUpdates(enabled: Boolean)
     suspend fun requestInstall(): AppUpdateInstallRequest?
     fun onInstallerReturned()
@@ -35,6 +37,10 @@ interface AppUpdateRepository {
 
 /** 自动检查时间的最小持久化边界，测试无需构造 Android DataStore。 */
 interface AppUpdateCheckStore {
+    // 凭据只在仓库读取用于查询，界面只观察是否配置。
+    suspend fun readGitHubToken(): String?
+    suspend fun writeGitHubToken(token: String?)
+    suspend fun hasGitHubToken(): Boolean
     suspend fun readLastCheckAtMillis(): Long?
     suspend fun writeLastCheckAtMillis(value: Long)
     suspend fun readReceiveDevUpdates(): Boolean?
@@ -44,7 +50,12 @@ interface AppUpdateCheckStore {
 @Singleton
 class DataStoreAppUpdateCheckStore @Inject constructor(
     private val preferences: UserPreferencesRepository,
+    private val credentials: UpdateCredentialStore,
 ) : AppUpdateCheckStore {
+    override suspend fun readGitHubToken(): String? = credentials.read()
+    override suspend fun writeGitHubToken(token: String?) = credentials.write(token)
+    override suspend fun hasGitHubToken(): Boolean = credentials.isConfigured()
+
     override suspend fun readLastCheckAtMillis(): Long? = preferences.readLastAppUpdateCheckAtMillis()
 
     override suspend fun writeLastCheckAtMillis(value: Long) {
@@ -174,6 +185,7 @@ class DefaultAppUpdateRepository @Inject constructor(
     private val buildInfo: AppUpdateBuildInfo,
 ) : AppUpdateRepository {
     private val actionMutex = Mutex()
+    private var retryAtMillis = 0L
     private val mutable = MutableStateFlow(AppUpdateUiState(current = buildInfo))
     override val state: StateFlow<AppUpdateUiState> = mutable.asStateFlow()
 
@@ -182,7 +194,31 @@ class DefaultAppUpdateRepository @Inject constructor(
         checkStore.readReceiveDevUpdates()?.let { enabled ->
             mutable.value = mutable.value.copy(receiveDevUpdates = enabled)
         }
+        mutable.value = mutable.value.copy(gitHubTokenConfigured = checkStore.hasGitHubToken())
         checkLocked(manual)
+    }
+
+    override suspend fun setGitHubToken(token: String?) = actionMutex.withLock {
+        try {
+            // 和检查共享互斥锁，换 Token 后旧额度的等待状态不再影响下一次手动检查。
+            // 输入只允许可见 ASCII，避免非法请求头异常将凭据带入诊断信息。
+            val normalized = token?.trim()
+            require(normalized == null || (normalized.length in 1..512 && normalized.all { it in '!'..'~' }))
+            checkStore.writeGitHubToken(normalized)
+            retryAtMillis = 0L
+            val current = mutable.value
+            mutable.value = current.copy(
+                gitHubTokenConfigured = normalized != null,
+                gitHubTokenSaveFailed = false,
+                status = (current.status as? AppUpdateStatus.Error)
+                    ?.takeIf { it.retryAction == AppUpdateRetryAction.CHECK }
+                    ?.let { AppUpdateStatus.Idle } ?: current.status,
+            )
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            mutable.value = mutable.value.copy(gitHubTokenSaveFailed = true)
+        }
     }
 
     override suspend fun setReceiveDevUpdates(enabled: Boolean) = actionMutex.withLock {
@@ -203,6 +239,16 @@ class DefaultAppUpdateRepository @Inject constructor(
         }
 
         val now = timeSource.nowMillis()
+        // 手动重试也服从 GitHub 返回的恢复时间，期间保留已有候选包。
+        if (now < retryAtMillis) {
+            if (manual && mutable.value.status !is AppUpdateStatus.UpdateAvailable) {
+                mutable.value = mutable.value.copy(status = AppUpdateStatus.Error(
+                    message = GitHubReleaseException.RateLimited().toUserMessage(checking = true),
+                    retryAction = AppUpdateRetryAction.CHECK,
+                ))
+            }
+            return
+        }
         if (!manual) {
             val lastCheck = runCatching { checkStore.readLastCheckAtMillis() }.getOrNull()
             if (lastCheck != null && (now <= lastCheck || now - lastCheck < AUTO_CHECK_INTERVAL_MILLIS)) {
@@ -215,13 +261,14 @@ class DefaultAppUpdateRepository @Inject constructor(
         runCatching { checkStore.writeLastCheckAtMillis(now) }
         mutable.value = mutable.value.copy(status = AppUpdateStatus.Checking)
         try {
+            val token = checkStore.readGitHubToken()
             val channels = if (mutable.value.receiveDevUpdates) {
                 listOf(AppReleaseChannel.RELEASE, AppReleaseChannel.DEV)
             } else listOf(AppReleaseChannel.RELEASE)
             // 某渠道尚未发布属于正常空态。连接错误则重试，避免把未完整比较的结果称作最新版。
             val update = channels.mapNotNull { channel ->
                 val release = try {
-                    releaseService.fetchRelease(channel.toGitHubChannel())
+                    releaseService.fetchRelease(channel.toGitHubChannel(), token)
                 } catch (_: GitHubReleaseException.ReleaseNotFound) {
                     return@mapNotNull null
                 }
@@ -244,6 +291,12 @@ class DefaultAppUpdateRepository @Inject constructor(
             mutable.value = mutable.value.copy(status = previousStable)
             throw error
         } catch (error: Exception) {
+            if (error is GitHubReleaseException.RateLimited) {
+                val failedAt = timeSource.nowMillis()
+                val retryAfter = error.retryAfterSeconds?.coerceIn(0, Long.MAX_VALUE / 2_000)
+                val resetAt = error.resetAtEpochSeconds?.coerceIn(0, Long.MAX_VALUE / 1_000)?.times(1_000)
+                retryAtMillis = maxOf(failedAt + (retryAfter ?: 60) * 1_000, resetAt ?: 0L)
+            }
             // 自动检查失败只恢复原状态，不弹窗、不覆盖已有“发现新版本”提示。
             mutable.value = mutable.value.copy(
                 status = if (manual) {
@@ -395,6 +448,7 @@ class DefaultAppUpdateRepository @Inject constructor(
     private fun Exception.toUserMessage(checking: Boolean): String = when (this) {
         is GitHubReleaseException.ReleaseNotFound -> "未找到当前版本类型对应的 Release，请稍后重试。"
         is GitHubReleaseException.RateLimited -> "GitHub 请求过于频繁，请稍后重试。"
+        is GitHubReleaseException.CredentialRejected -> "GitHub Token 无效、已过期或权限不足，请在应用更新中替换或清除。"
         is GitHubReleaseException.Timeout -> "连接 GitHub 超时，请检查网络后重试。"
         is GitHubReleaseException.Network -> "无法连接网络，请检查网络后重试。"
         is GitHubReleaseException.ApkNotFound -> "Release 中找不到 universal APK。"
