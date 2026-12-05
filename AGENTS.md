@@ -42,7 +42,7 @@ Android 优先支持 Gateway 连接、对话收发、实时回复与 Agent Activ
 
 ### 3.2 Android UI
 
-- 修改前读 [UI 规则](docs/UI_RULES.md) 与 [Material 3 技能](.codex/skills/material-3/SKILL.md)，遇到导航专项再查 [Android 移动设计技能](.codex/skills/mobile-android-design/SKILL.md)。用原生 Compose 实现，以 Material 3 Expressive 验收。
+- 修改前读 [UI 规则](docs/UI_RULES.md) 与项目级 `.agents/skills/` UI 技能组：视觉设计与评审用 [Impeccable](.agents/skills/impeccable/SKILL.md)，Compose M3E 规范用 [M3E](.agents/skills/m3e/SKILL.md)，自适应与边缘/键盘适配用 [Adaptive](.agents/skills/adaptive/SKILL.md) 与 [Edge-to-Edge](.agents/skills/edge-to-edge/SKILL.md)，动效与组件 API 用 [Compose Animations](.agents/skills/compose-animations/SKILL.md) 与 [Compose Component Design](.agents/skills/compose-component-design/SKILL.md)；导航专项可参考 [Android 移动设计技能](.codex/skills/mobile-android-design/SKILL.md)。用原生 Compose 实现，以现代 Google 原生 Material 3 Expressive 质感验收。
 - 优先用标准 Material 3 组件。页面标题使用 TopAppBar 系列，系统栏 inset 交由 Scaffold 或所属容器；页面级搜索复用 `NanobotSearchBar`，局部筛选可用 OutlinedTextField。
 - 窄屏表单优先填满可用宽度，宽屏必要时限制行长。检查浅深色、大字体、窄宽屏，以及触控、焦点、滚动、系统栏和返回。
 - 用户可见静态文案和无障碍标签使用字符串资源，维护默认英文及仓库已有简体中文目录。服务端值、用户输入和调试文本按原语义处理。
