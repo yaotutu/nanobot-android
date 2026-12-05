@@ -91,7 +91,8 @@ internal fun UserTimelineMessage(
     val hasText = parsed.content.isNotBlank() || !parsed.quotedContext.isNullOrBlank()
     val hasMedia = !message.images.isNullOrEmpty() || !message.media.isNullOrEmpty()
     val haptics = LocalHapticFeedback.current
-    var actionsExpanded by rememberSaveable(message.id) { mutableStateOf(false) }
+    var actionsExpanded by remember(message.id) { mutableStateOf(false) }
+    val menuAnchor = remember(message.id) { MessageMenuAnchor() }
     var detailOpen by rememberSaveable(message.id) { mutableStateOf(false) }
     var expanded by rememberSaveable(message.id) { mutableStateOf(false) }
     val shouldCollapse =
@@ -155,11 +156,13 @@ internal fun UserTimelineMessage(
                                         shape = MaterialTheme.shapes.large,
                                     ) else Modifier
                                 )
+                                .let(menuAnchor::track)
                                 .combinedClickable(
                                     onClick = {},
                                     onLongClick = {
                                         if (actions.isNotEmpty()) {
                                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            menuAnchor.capture()
                                             actionsExpanded = true
                                         }
                                     },
@@ -234,6 +237,7 @@ internal fun UserTimelineMessage(
                     }
                     MessageActionsMenu(
                         expanded = actionsExpanded,
+                        anchor = menuAnchor,
                         actions = actions,
                         onDismiss = { actionsExpanded = false },
                         onAction = { action ->
@@ -293,7 +297,8 @@ internal fun AssistantTimelineMessage(
 ) {
     val copyText = rememberClipboardCopy()
     val haptics = LocalHapticFeedback.current
-    var actionsExpanded by rememberSaveable(message.id) { mutableStateOf(false) }
+    var actionsExpanded by remember(message.id) { mutableStateOf(false) }
+    val menuAnchor = remember(message.id) { MessageMenuAnchor() }
     var detailOpen by rememberSaveable(message.id) { mutableStateOf(false) }
     val hasContent = message.content.isNotBlank()
     val structuredError = remember(message.content) { parseStructuredTimelineError(message.content) }
@@ -313,11 +318,12 @@ internal fun AssistantTimelineMessage(
     Box(modifier = modifier.fillMaxWidth()) {
         Column(
             modifier =
-                Modifier.fillMaxWidth().combinedClickable(
+                Modifier.fillMaxWidth().let(menuAnchor::track).combinedClickable(
                     onClick = {},
                     onLongClick = {
                         if (actions.isNotEmpty()) {
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            menuAnchor.capture()
                             actionsExpanded = true
                         }
                     },
@@ -357,6 +363,7 @@ internal fun AssistantTimelineMessage(
 
         MessageActionsMenu(
             expanded = actionsExpanded,
+            anchor = menuAnchor,
             actions = actions,
             onDismiss = { actionsExpanded = false },
             onAction = { action ->

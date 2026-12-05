@@ -343,7 +343,8 @@ private fun MarkdownCodeBlock(block: MarkdownBlock.Code) {
     val clipboard = remember(context) { context.getSystemService(ClipboardManager::class.java) }
     val lines = remember(block.content) { block.content.lines() }
     var expanded by rememberSaveable(block.content) { mutableStateOf(lines.size <= 18) }
-    var menuOpen by rememberSaveable(block.content) { mutableStateOf(false) }
+    var menuOpen by remember(block.content) { mutableStateOf(false) }
+    val menuAnchor = remember(block.content) { MessageMenuAnchor() }
     var detailOpen by rememberSaveable(block.content) { mutableStateOf(false) }
     val visibleLines = if (expanded) lines else lines.take(18)
     val visibleContent = visibleLines.joinToString("\n")
@@ -358,9 +359,12 @@ private fun MarkdownCodeBlock(block: MarkdownBlock.Code) {
     Box {
         Surface(
             modifier =
-                Modifier.fillMaxWidth().combinedClickable(
+                Modifier.fillMaxWidth().let(menuAnchor::track).combinedClickable(
                     onClick = {},
-                    onLongClick = { menuOpen = true },
+                    onLongClick = {
+                        menuAnchor.capture()
+                        menuOpen = true
+                    },
                 ),
             color = MaterialTheme.colorScheme.surfaceContainer,
             shape = MaterialTheme.shapes.medium,
@@ -442,6 +446,7 @@ private fun MarkdownCodeBlock(block: MarkdownBlock.Code) {
         }
         MessageActionsMenu(
             expanded = menuOpen,
+            anchor = menuAnchor,
             actions = listOf(MessageAction.COPY, MessageAction.VIEW),
             onDismiss = { menuOpen = false },
             onAction = { action ->
