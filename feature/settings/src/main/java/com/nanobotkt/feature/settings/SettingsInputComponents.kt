@@ -11,10 +11,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ArrowCircleUp
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material.icons.outlined.Visibility
@@ -22,15 +24,17 @@ import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedIconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -61,42 +65,59 @@ internal fun VersionCheckRow(
     checking: Boolean,
     onCheckVersion: () -> Unit,
 ) {
-    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp)) {
-        Text(text = stringResource(R.string.settings_version), style = MaterialTheme.typography.titleSmall)
-        Text(
-            text = if (version == "nanobot") version else "v$version",
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.bodyMedium,
-        )
-        Spacer(Modifier.size(12.dp))
-        OutlinedButton(onClick = onCheckVersion, enabled = !checking) {
-            Icon(imageVector = Icons.Outlined.ArrowCircleUp, contentDescription = null)
-            Spacer(Modifier.width(8.dp))
+    val status = updateText ?: if (checked) stringResource(R.string.settings_you_are_up_to_date) else null
+    // 左侧展示版本号与检查结果，右侧紧跟“检查更新”操作按钮，避免在宽屏上上下堆叠浪费空间。
+    SettingsActionRow(
+        leadingIcon = Icons.Outlined.Info,
+        minHorizontalWidth = 300.dp,
+        infoContent = {
+            Text(text = stringResource(R.string.settings_version), style = MaterialTheme.typography.titleMedium)
             Text(
+                text = if (version == "nanobot") version else "v$version",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            if (status != null) {
+                Text(
+                    text = status,
+                    color =
+                        if (updateText != null) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            // “已是最新版本”是成功结果，使用统一 Success 状态色；有可用更新时
+                            // 仍保留 primary，表示一个可继续执行的产品动作。
+                            NanobotThemeDefaults.statusColors.success
+                        },
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        },
+        actionContent = {
+            FilledTonalButton(
+                onClick = onCheckVersion,
+                enabled = !checking,
+                shape = CircleShape,
+            ) {
                 if (checking) {
-                    stringResource(R.string.settings_checking_ellipsis)
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = LocalContentColor.current,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.settings_checking_ellipsis))
                 } else {
-                    stringResource(R.string.settings_check_for_updates)
+                    Icon(
+                        imageVector = Icons.Outlined.ArrowCircleUp,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.settings_check_for_updates))
                 }
-            )
-        }
-        val status = updateText ?: if (checked) stringResource(R.string.settings_you_are_up_to_date) else null
-        if (status != null) {
-            Spacer(Modifier.size(8.dp))
-            Text(
-                text = status,
-                color =
-                    if (updateText != null) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        // “已是最新版本”是成功结果，使用统一 Success 状态色；有可用更新时
-                        // 仍保留 primary，表示一个可继续执行的产品动作。
-                        NanobotThemeDefaults.statusColors.success
-                    },
-                style = MaterialTheme.typography.bodySmall,
-            )
-        }
-    }
+            }
+        },
+    )
 }
 
 /**

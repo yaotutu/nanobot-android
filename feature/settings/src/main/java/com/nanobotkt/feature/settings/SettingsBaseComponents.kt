@@ -5,6 +5,9 @@ import androidx.compose.ui.draw.clip
 import com.nanobotkt.core.designsystem.NanobotGroupedSurface
 import com.nanobotkt.core.designsystem.NanobotStatusLabel
 import com.nanobotkt.core.designsystem.NanobotStatusTone
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -36,11 +39,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.nanobotkt.core.designsystem.NanobotNavigationRow
 import com.nanobotkt.core.designsystem.NanobotSectionHeader
@@ -213,6 +218,83 @@ internal fun PreferenceBlock(
         if (content != null) {
             Spacer(Modifier.height(14.dp))
             content()
+        }
+    }
+}
+
+/**
+ * 左右分栏自适应设置操作行。
+ *
+ * 在常规宽度与正常字阶下，将“标题/状态说明（左侧）”和“单行操作按钮/开关/分段控件（右侧）”
+ * 水平排布在同一行，消除大块空白浪费；仅当容器过窄或用户开启超大字体时才自动折行为上下排布，
+ * 避免长按钮文案被截断或挤压左侧阅读区。
+ */
+@Composable
+internal fun SettingsActionRow(
+    modifier: Modifier = Modifier,
+    leadingIcon: ImageVector? = null,
+    minHorizontalWidth: Dp = 360.dp,
+    infoContent: @Composable ColumnScope.() -> Unit,
+    actionContent: (@Composable () -> Unit)? = null,
+) {
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+    ) {
+        val fontScale = LocalDensity.current.fontScale
+        val inline = actionContent != null && maxWidth >= minHorizontalWidth && fontScale < 1.35f
+        if (inline) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                leadingIcon?.let { icon ->
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        modifier = Modifier.size(24.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    content = infoContent,
+                )
+                actionContent()
+            }
+        } else {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    leadingIcon?.let { icon ->
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            modifier = Modifier.size(24.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        content = infoContent,
+                    )
+                }
+                actionContent?.let { action ->
+                    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                        action()
+                    }
+                }
+            }
         }
     }
 }

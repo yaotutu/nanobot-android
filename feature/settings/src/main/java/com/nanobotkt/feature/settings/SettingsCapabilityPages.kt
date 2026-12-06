@@ -8,12 +8,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -33,6 +36,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.text.KeyboardOptions
 import com.nanobotkt.core.designsystem.NanobotStatusLabel
@@ -112,58 +116,84 @@ internal fun SystemPage(
 
     val (connectionLabel, connectionTone) = gatewayConnectionPresentation(connectionStatus)
     SettingsGroup(stringResource(R.string.settings_gateway_connection)) {
-        // 状态、地址和操作各自占一行，避免长地址与状态文字争抢列表尾部的空间。
-        SettingsRow(
-            icon = Icons.Outlined.Dns,
-            title = gatewayEndpointLabel(
-                gatewayEndpoint = gatewayEndpoint,
-                emptyLabel = stringResource(R.string.settings_gateway_endpoint_unavailable),
-            ),
-            subtitle = connectionLabel,
-            showChevron = false,
-        )
         if (editingGateway || reconfigurationInProgress) {
-            PreferenceBlock(
-                title = stringResource(R.string.settings_gateway_replace),
-                description = stringResource(R.string.settings_gateway_replace_hint),
+            SettingsRow(
+                icon = Icons.Outlined.Dns,
+                title = gatewayEndpointLabel(
+                    gatewayEndpoint = gatewayEndpoint,
+                    emptyLabel = stringResource(R.string.settings_gateway_endpoint_unavailable),
+                ),
+                supportingStatus = connectionLabel to connectionTone,
+                showChevron = false,
+            )
+            CardDivider()
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(
-                        value = serverUrl,
-                        onValueChange = {
-                            serverUrl = it
+                Text(
+                    text = stringResource(R.string.settings_gateway_replace),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Text(
+                    text = stringResource(R.string.settings_gateway_replace_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedTextField(
+                    value = serverUrl,
+                    onValueChange = {
+                        serverUrl = it
+                        editedSinceFailure = true
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = !reconfigurationInProgress,
+                    shape = MaterialTheme.shapes.medium,
+                    label = { Text(stringResource(R.string.settings_gateway_address)) },
+                    supportingText = addressError?.let { error ->
+                        { Text(gatewayAddressErrorLabel(error)) }
+                    },
+                    isError = addressError != null,
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                )
+                OutlinedTextField(
+                    value = bootstrapSecret,
+                    onValueChange = {
+                        bootstrapSecret = it
+                        editedSinceFailure = true
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = !reconfigurationInProgress,
+                    shape = MaterialTheme.shapes.medium,
+                    label = { Text(stringResource(R.string.settings_gateway_secret)) },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                )
+                if (reconfigurationError != null && !editedSinceFailure) {
+                    Text(
+                        text = reconfigurationError,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                // 编辑操作与常规对话框保持一致：取消在左、确认提交在右，避免全宽按钮上下堆叠。
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(
+                        onClick = {
+                            // 取消只清理未提交的值，保留已生效连接，并丢弃内存中的凭据。
+                            editingGateway = false
+                            serverUrl = gatewayEndpoint
+                            bootstrapSecret = ""
                             editedSinceFailure = true
                         },
-                        modifier = Modifier.fillMaxWidth(),
                         enabled = !reconfigurationInProgress,
-                        label = { Text(stringResource(R.string.settings_gateway_address)) },
-                        supportingText = addressError?.let { error ->
-                            { Text(gatewayAddressErrorLabel(error)) }
-                        },
-                        isError = addressError != null,
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                    )
-                    OutlinedTextField(
-                        value = bootstrapSecret,
-                        onValueChange = {
-                            bootstrapSecret = it
-                            editedSinceFailure = true
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        enabled = !reconfigurationInProgress,
-                        label = { Text(stringResource(R.string.settings_gateway_secret)) },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    )
-                    if (reconfigurationError != null && !editedSinceFailure) {
-                        Text(
-                            text = reconfigurationError,
-                            color = MaterialTheme.colorScheme.error,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
+                    ) { Text(stringResource(R.string.settings_cancel)) }
                     Button(
                         onClick = {
                             val valid = normalizedAddress as? GatewayServerAddressResult.Valid
@@ -174,7 +204,7 @@ internal fun SystemPage(
                             }
                         },
                         enabled = canSubmit,
-                        modifier = Modifier.fillMaxWidth(),
+                        shape = CircleShape,
                     ) {
                         if (reconfigurationInProgress) {
                             CircularProgressIndicator(
@@ -190,43 +220,57 @@ internal fun SystemPage(
                             ),
                         )
                     }
-                    TextButton(
-                        onClick = {
-                            // 取消只清理未提交的值，保留已生效连接，并丢弃内存中的凭据。
-                            editingGateway = false
-                            serverUrl = gatewayEndpoint
-                            bootstrapSecret = ""
-                            editedSinceFailure = true
-                        },
-                        enabled = !reconfigurationInProgress,
-                    ) { Text(stringResource(R.string.settings_cancel)) }
                 }
             }
         } else {
-            Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                if (reconfigurationSuccessGeneration > 0L) {
+            // 非编辑态将地址/状态（左）与操作按钮（右）放在同一行，充分利用右侧空间。
+            SettingsActionRow(
+                leadingIcon = Icons.Outlined.Dns,
+                minHorizontalWidth = 360.dp,
+                infoContent = {
                     Text(
-                        text = stringResource(R.string.settings_gateway_reconfigured),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(bottom = 8.dp),
+                        text = gatewayEndpointLabel(
+                            gatewayEndpoint = gatewayEndpoint,
+                            emptyLabel = stringResource(R.string.settings_gateway_endpoint_unavailable),
+                        ),
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
-                }
-                OutlinedButton(onClick = { editingGateway = true }) {
-                    Text(stringResource(R.string.settings_gateway_replace))
-                }
-                if (connectionTone == NanobotStatusTone.Error ||
-                    connectionTone == NanobotStatusTone.Neutral
-                ) {
-                    TextButton(onClick = onReconnect) {
-                        Text(stringResource(R.string.settings_reconnect_current))
+                    NanobotStatusLabel(label = connectionLabel, tone = connectionTone)
+                    if (reconfigurationSuccessGeneration > 0L) {
+                        Text(
+                            text = stringResource(R.string.settings_gateway_reconfigured),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
-                }
-            }
+                },
+                actionContent = {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (connectionTone == NanobotStatusTone.Error ||
+                            connectionTone == NanobotStatusTone.Neutral
+                        ) {
+                            TextButton(onClick = onReconnect) {
+                                Text(stringResource(R.string.settings_reconnect))
+                            }
+                        }
+                        FilledTonalButton(
+                            onClick = { editingGateway = true },
+                            shape = CircleShape,
+                        ) {
+                            Text(stringResource(R.string.settings_gateway_replace))
+                        }
+                    }
+                },
+            )
         }
     }
 
-    GroupSpacer()
+    GroupSpacer(8.dp)
     SettingsGroup(stringResource(R.string.settings_gateway_runtime)) {
         SettingsRow(
             icon = Icons.Outlined.FolderOpen,
@@ -240,40 +284,67 @@ internal fun SystemPage(
         )
     }
 
-    GroupSpacer()
+    GroupSpacer(8.dp)
     SettingsGroup(stringResource(R.string.settings_gateway_api_service)) {
-        // 刷新期间保留上次有效数据，首次查询和查询不可用分别提供反馈。
+        // 刷新期间保留上次有效数据，首次查询和查询不可用分别提供反馈；状态与操作左右对齐在同一行。
         val loadingService = service == null && state.loading
-        PreferenceBlock(
-            title = stringResource(when (service?.running) {
-                true -> R.string.settings_gateway_api_running
-                false -> R.string.settings_gateway_api_stopped
-                null -> if (loadingService) R.string.settings_gateway_loading else R.string.settings_connection_unknown
-            }),
-            description = if (loadingService) null else service?.endpoint?.takeIf { it.isNotBlank() }
-                ?: stringResource(R.string.settings_gateway_api_unavailable),
-        ) {
-            if (service == null && !loadingService) {
-                TextButton(onClick = { viewModel.refresh() }) {
-                    Text(stringResource(R.string.settings_retry))
+        val showRetry = service == null && !loadingService
+        SettingsActionRow(
+            leadingIcon = Icons.Outlined.Terminal,
+            minHorizontalWidth = 340.dp,
+            infoContent = {
+                Text(
+                    text = stringResource(when (service?.running) {
+                        true -> R.string.settings_gateway_api_running
+                        false -> R.string.settings_gateway_api_stopped
+                        null -> if (loadingService) R.string.settings_gateway_loading else R.string.settings_connection_unknown
+                    }),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                if (!loadingService) {
+                    Text(
+                        text = service?.endpoint?.takeIf { it.isNotBlank() }
+                            ?: stringResource(R.string.settings_gateway_api_unavailable),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
-            }
-            if (service != null) SegmentedSetting(
-                options = listOf(
-                    stringResource(R.string.settings_gateway_api_stop),
-                    stringResource(R.string.settings_gateway_api_start),
-                ),
-                selectedIndex = if (service?.running == true) 1 else 0,
-                onSelected = { index ->
-                    if (index == 1 && service?.running != true) viewModel.apiService(true)
-                    if (index == 0 && service?.running == true) viewModel.apiService(false)
-                },
-            )
-        }
+            },
+            actionContent = when {
+                showRetry -> {
+                    {
+                        FilledTonalButton(
+                            onClick = { viewModel.refresh() },
+                            shape = CircleShape,
+                        ) {
+                            Text(stringResource(R.string.settings_retry))
+                        }
+                    }
+                }
+                service != null -> {
+                    {
+                        SegmentedSetting(
+                            options = listOf(
+                                stringResource(R.string.settings_gateway_api_stop),
+                                stringResource(R.string.settings_gateway_api_start),
+                            ),
+                            selectedIndex = if (service.running) 1 else 0,
+                            onSelected = { index ->
+                                if (index == 1 && !service.running) viewModel.apiService(true)
+                                if (index == 0 && service.running) viewModel.apiService(false)
+                            },
+                        )
+                    }
+                }
+                else -> null
+            },
+        )
     }
 
     // Gateway 版本检查从首页移到管理页；这与检查 Android 应用更新是两条独立路径。
-    GroupSpacer()
+    GroupSpacer(8.dp)
     SettingsGroup(stringResource(R.string.settings_about)) {
         val checkedVersion = state.versionCheck?.updateAvailable
         val version =
@@ -307,33 +378,50 @@ internal fun SecurityPage(state: SettingsUiState, viewModel: SettingsViewModel) 
     val nativeSurface = payload?.runtimeSurface == RuntimeSurface.NATIVE
 
     SettingsGroup(if (nativeSurface) "App safety" else "Web safety") {
-        PreferenceBlock(
-            title = "Local Service Access",
-            description =
-                if (nativeSurface) {
-                    "Allow Full Access shell commands to reach services on this device."
-                } else {
-                    "Allow Full Access shell commands to reach localhost services."
-                },
-        ) {
-            ToggleSetting(checked = localAccess, onCheckedChange = { localAccess = it })
-        }
+        // 开关与分段选择器优先水平放在右侧，窄屏或超大字体下自动降级为上下排布。
+        SettingsActionRow(
+            minHorizontalWidth = 280.dp,
+            infoContent = {
+                Text("Local Service Access", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    text =
+                        if (nativeSurface) {
+                            "Allow Full Access shell commands to reach services on this device."
+                        } else {
+                            "Allow Full Access shell commands to reach localhost services."
+                        },
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            },
+            actionContent = {
+                ToggleSetting(checked = localAccess, onCheckedChange = { localAccess = it })
+            },
+        )
         CardDivider()
-        PreferenceBlock(
-            title = "Default access",
-            description =
-                if (nativeSurface) {
-                    "Used by native chats without a project-specific permission."
-                } else {
-                    "Used by web chats without a project-specific permission."
-                },
-        ) {
-            SegmentedSetting(
-                options = listOf("Default Permission", "Full Access"),
-                selectedIndex = if (accessMode == "full") 1 else 0,
-                onSelected = { accessMode = if (it == 1) "full" else "default" },
-            )
-        }
+        SettingsActionRow(
+            minHorizontalWidth = 480.dp,
+            infoContent = {
+                Text("Default access", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    text =
+                        if (nativeSurface) {
+                            "Used by native chats without a project-specific permission."
+                        } else {
+                            "Used by web chats without a project-specific permission."
+                        },
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            },
+            actionContent = {
+                SegmentedSetting(
+                    options = listOf("Default Permission", "Full Access"),
+                    selectedIndex = if (accessMode == "full") 1 else 0,
+                    onSelected = { accessMode = if (it == 1) "full" else "default" },
+                )
+            },
+        )
         SettingsSaveFooter(
             dirty = dirty,
             saving = saving,

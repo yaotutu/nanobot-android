@@ -290,7 +290,8 @@ internal fun showsSettingsPanes(widthDp: Float, fontScale: Float, heightDp: Floa
 private const val SETTINGS_DETAIL_MIN_WIDTH = 440f
 private fun settingsNavigationMinWidth(fontScale: Float): Float = 200f * fontScale.coerceAtLeast(1f)
 
-private val SETTINGS_COLUMN_MAX_WIDTH = 560.dp
+// 详情表单最大阅读宽度放宽到 640dp，为“左信息 + 右操作”单行布局留足横向空间。
+private val SETTINGS_COLUMN_MAX_WIDTH = 640.dp
 
 /** 使用 Material 3 TopAppBar 统一承载标题、返回语义和系统栏 inset。 */
 @OptIn(ExperimentalMaterial3Api::class)
