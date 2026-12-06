@@ -60,6 +60,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -94,6 +95,8 @@ import com.nanobot.android.feature.settings.AppUpdateStatus
 import com.nanobot.android.feature.settings.SettingsScreen
 import com.nanobot.android.feature.settings.SettingsViewModel
 import com.nanobot.android.feature.sidebar.SidebarUiState
+import com.nanobot.android.widget.WidgetOpenResult
+import com.nanobot.android.widget.resolveWidgetConversation
 import com.nanobot.android.feature.sidebar.SidebarViewModel
 import java.util.Locale
 import kotlinx.coroutines.launch
@@ -394,7 +397,28 @@ private fun ReadyRoot(
             sidebar.sidebar.view.showArchived || session.key !in sidebar.sidebar.archivedKeys
         }
     }
-    LaunchedEffect(visibleSessions, selectedKey, draftingNewTopic, sidebar.loaded) {
+    val widgetTarget by appViewModel.pendingWidgetConversation.collectAsStateWithLifecycle()
+    val restoredSidebarEpoch by appViewModel.restoredSidebarEpoch.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    LaunchedEffect(visibleSessions, selectedKey, draftingNewTopic, sidebar, authState, widgetTarget, restoredSidebarEpoch) {
+        // 与常规会话选择共用一个 effect，避免冷启动自动选择覆盖已经验证的桌面跳转。
+        val target = widgetTarget
+        if (target != null) {
+            when (resolveWidgetConversation(target, authState, restoredSidebarEpoch, sidebar)) {
+                WidgetOpenResult.WAIT -> Unit
+                WidgetOpenResult.OPEN -> {
+                    if (appViewModel.consumeWidgetConversation(target, authState, open = true) && canUseDrawer) {
+                        closeDrawer()
+                    }
+                }
+                WidgetOpenResult.UNAVAILABLE -> {
+                    if (appViewModel.consumeWidgetConversation(target, authState, open = false)) {
+                        android.widget.Toast.makeText(context, R.string.widget_unavailable, android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+            return@LaunchedEffect
+        }
         val reconciled = reconcileSessionSelection(
             visibleKeys = visibleSessions.map { it.key },
             selectedKey = selectedKey,

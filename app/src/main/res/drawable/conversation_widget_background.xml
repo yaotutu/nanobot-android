@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- RemoteViews 由桌面绘制，使用资源昼夜色阶并保持与应用选中态一致的圆角。 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <solid android:color="@color/widget_background" />
+    <corners android:radius="20dp" />
+</shape>

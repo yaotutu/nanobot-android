@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_conversation_name">Conversation shortcut</string>
+    <string name="widget_conversation_description">Open a Nanobot conversation from your home screen.</string>
+    <string name="widget_choose_conversation">Choose a conversation</string>
+    <string name="widget_bind_conversation">Bind conversation</string>
+    <string name="widget_sign_in_first">Open Nanobot and sign in before choosing a conversation.</string>
+    <string name="widget_sessions_unavailable">Could not load conversations.</string>
+    <string name="widget_no_sessions">No active conversations</string>
+    <string name="widget_title_on_home">The conversation title will appear on your home screen.</string>
+    <string name="widget_search_sessions">Search by title or session ID</string>
+    <string name="widget_clear_search">Clear search</string>
+    <string name="widget_no_matching_sessions">No matching conversations</string>
+    <string name="widget_unavailable">This conversation shortcut is unavailable.</string>
+</resources>

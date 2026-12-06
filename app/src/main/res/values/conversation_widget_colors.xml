@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 桌面卡片成对使用高对比前景色与品牌容器色。 -->
+<resources>
+    <color name="widget_background">#DBE6FF</color>
+    <color name="widget_foreground">#14294B</color>
+</resources>
