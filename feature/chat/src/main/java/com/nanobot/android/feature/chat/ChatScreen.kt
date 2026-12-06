@@ -161,7 +161,8 @@ fun ChatScreen(
             // Active turn 期间不再接受排队发送，因此时间轴只展示 Repository 的服务端事实。
             visibleChatTimelineItems(timelineItems)
         }
-    val isUserDragging by listState.interactionSource.collectIsDraggedAsState()
+    val isUserDraggingState = listState.interactionSource.collectIsDraggedAsState()
+    val isUserDragging by isUserDraggingState
     var jumpTargetKey by remember { mutableStateOf<String?>(null) }
     var highlightedMessageId by remember { mutableStateOf<String?>(null) }
     var menuDismissSignal by remember { mutableStateOf(0) }
@@ -197,19 +198,27 @@ fun ChatScreen(
             acknowledgedIncomingTurnKeys = incomingTurnKeys.toSet()
         }
     }
-    LaunchedEffect(listState, state.sessionKey, isUserDragging) {
-        snapshotFlow { isUserDragging to listState.canScrollForward }
-            .collect { (dragging, canScrollForward) ->
-                if (dragging) {
-                    // isScrollInProgress 同时包含程序化滚动；若用它判断，首次自动定位和点击“新消息”
-                    // 也会错误关闭 auto-follow。interactionSource 只表示用户手指拖动，因此只有用户
-                    // 真正离开尾部时才暂停跟随；用户在底部轻微拖动但没有离开时仍保持跟随。
-                    autoFollow = !canScrollForward
-                    // 长按菜单锚定在消息附近。用户开始拖动后立即关闭，防止 Popup 悬浮在已经
-                    // 移走的消息位置上；递增信号避免让列表直接持有每条消息的展开状态。
-                    menuDismissSignal += 1
-                }
+    LaunchedEffect(listState, state.sessionKey) {
+        snapshotFlow {
+            Triple(
+                isUserDraggingState.value,
+                listState.isScrollInProgress,
+                listState.canScrollForward,
+            )
+        }.collect { (dragging, scrolling, canScrollForward) ->
+            if (dragging) {
+                // isScrollInProgress 同时包含程序化滚动；若只看它，首次自动定位和点击“新消息”
+                // 也会错误关闭 auto-follow。interactionSource 只表示用户手指拖动，因此只有用户
+                // 真正离开尾部时才暂停跟随；用户在底部轻微拖动但没有离开时仍保持跟随。
+                autoFollow = !canScrollForward
+                // 长按菜单锚定在消息附近。用户开始拖动后立即关闭，防止 Popup 悬浮在已经
+                // 移走的消息位置上；递增信号避免让列表直接持有每条消息的展开状态。
+                menuDismissSignal += 1
+            } else if (!scrolling && !canScrollForward) {
+                // 惯性甩动到底部或屏幕旋转使尾部完全可见后，滚动静止且到达底部时自动恢复跟随。
+                autoFollow = true
             }
+        }
     }
 
     LaunchedEffect(jumpTargetKey, visibleTimelineItems, state.hasMoreBefore) {

@@ -1,5 +1,6 @@
 package com.nanobot.android.feature.chat
 
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,7 +22,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -57,6 +60,9 @@ internal fun MessageList(
     // 播放互斥只属于当前消息列表实例。会话切换导致 MessageList 重建后不会继续持有旧附件状态。
     val playbackCoordinator = remember(state.sessionKey) { TimelinePlaybackCoordinator() }
 
+    val latestAutoFollow by rememberUpdatedState(autoFollow)
+    val latestLastIndex by rememberUpdatedState(timelineStartIndex + timelineItems.lastIndex)
+
     LaunchedEffect(tailSignature, autoFollow, timelineItems.lastOrNull()?.key) {
         // 只观察尾消息签名，不观察列表总长度：加载更早历史只会在头部插入，不应把用户从顶部
         // 强制拉回底部。新消息、流式正文和工具状态都会改变尾签名，因此在 autoFollow=true 时跟随。
@@ -65,16 +71,22 @@ internal fun MessageList(
         }
     }
     // 软键盘弹出或输入栏增高会压缩消息列表视口；由于 LazyColumn 默认从顶部锚定，
-    // 原本停留在底部的会话必须在视口缩小时同步滚回尾部，避免最新消息被键盘和输入栏遮挡。
-    LaunchedEffect(listState, autoFollow, timelineStartIndex, timelineItems.size) {
-        if (!autoFollow || timelineItems.isEmpty()) return@LaunchedEffect
+    // 视口缩小时先按高度差同步上移列表（autoFollow 时再兜底对齐最底部），
+    // 无论用户在底部还是停留在历史位置，正在阅读的内容都不会被键盘与输入栏遮挡。
+    LaunchedEffect(listState, state.sessionKey) {
         var previousHeight = listState.layoutInfo.viewportSize.height
         snapshotFlow { listState.layoutInfo.viewportSize.height }
             .collect { height ->
                 if (height > 0 && previousHeight > 0 && height < previousHeight) {
-                    listState.scrollToTimelineBottom(timelineStartIndex + timelineItems.lastIndex)
+                    val delta = (previousHeight - height).toFloat()
+                    listState.scrollBy(delta)
+                    if (latestAutoFollow && latestLastIndex >= 0 && listState.canScrollForward) {
+                        listState.scrollToTimelineBottom(latestLastIndex)
+                    }
                 }
-                previousHeight = height
+                if (height > 0) {
+                    previousHeight = height
+                }
             }
     }
 
