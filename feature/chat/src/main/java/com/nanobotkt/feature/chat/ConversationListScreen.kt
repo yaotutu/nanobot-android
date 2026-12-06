@@ -32,8 +32,8 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.DropdownMenu
@@ -69,6 +69,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nanobotkt.core.designsystem.NanobotMotion
 import com.nanobotkt.core.designsystem.NanobotNavigationRow
+import com.nanobotkt.core.designsystem.NanobotRowDivider
 import com.nanobotkt.core.designsystem.NanobotSectionHeader
 import com.nanobotkt.core.designsystem.NanobotSearchBar
 
@@ -174,20 +175,17 @@ fun ConversationListDrawerContent(
             },
             actions = {
                 if (archivedMode) return@TopAppBar
-                // 新建会话使用 Expressive 的 primaryContainer 圆形胶囊，成为侧栏清晰的首要操作。
-                FilledTonalButton(
+                // 新建会话收敛为带主色容器底的加号图标按钮，避免顶栏文字胶囊过宽导致右侧操作拥挤。
+                FilledTonalIconButton(
                     onClick = onNewTopic,
-                    shape = CircleShape,
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                    colors = ButtonDefaults.filledTonalButtonColors(
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(
                         containerColor = MaterialTheme.colorScheme.primaryContainer,
                         contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                     ),
                 ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Text(
-                        text = stringResource(R.string.conversation_new_topic),
-                        modifier = Modifier.padding(start = 6.dp),
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = stringResource(R.string.conversation_new_topic),
                     )
                 }
                 IconButton(onClick = onOpenSettings) {
@@ -344,11 +342,11 @@ private fun ConversationListContent(
                     }
                 }
                 if (recent.isNotEmpty()) {
-                    if (!archivedMode) item {
-                        ConversationSectionHeader(
-                            text = stringResource(R.string.conversation_recent_section),
-                            modifier = Modifier.padding(top = if (pinned.isNotEmpty()) 12.dp else 0.dp),
-                        )
+                    // 顶栏已展示“会话”标题，不再重复渲染“最近会话”分组头；仅在存在置顶分组时插入分隔线区分层级。
+                    if (!archivedMode && pinned.isNotEmpty()) {
+                        item(key = "pinned-recent-divider") {
+                            NanobotRowDivider(modifier = Modifier.padding(vertical = 8.dp))
+                        }
                     }
                     items(recent, key = ConversationListItem::key) { item ->
                         ConversationRow(

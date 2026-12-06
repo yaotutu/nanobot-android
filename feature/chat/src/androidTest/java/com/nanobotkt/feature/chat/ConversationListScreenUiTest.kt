@@ -95,10 +95,10 @@ class ConversationListScreenUiTest {
             }
         }
 
-        // Drawer 自己必须提供新建入口，不能只验证回调存在；这个断言锁定按钮的可见性和可点击语义。
+        // Drawer 自己必须提供带无障碍语义的新建加号按钮与设置入口，避免图标化后语义丢失或互相遮挡。
         composeRule.onNodeWithText(context.getString(R.string.conversation_list_title))
             .assertIsDisplayed()
-        composeRule.onNodeWithText(context.getString(R.string.conversation_new_topic))
+        composeRule.onNodeWithContentDescription(context.getString(R.string.conversation_new_topic))
             .assertIsDisplayed()
             .assertHasClickAction()
             .performClick()
