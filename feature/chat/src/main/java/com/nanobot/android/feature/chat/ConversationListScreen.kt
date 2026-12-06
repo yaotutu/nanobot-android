@@ -406,7 +406,7 @@ private fun ConversationListContent(
 
         // ModalDrawerSheet 与宽屏常驻侧栏已经处理系统栏边距，这里仅补 imePadding 让搜索会话时可滚出全部结果。
         LazyColumn(
-            modifier = Modifier.fillMaxWidth().weight(1f).imePadding(),
+            modifier = Modifier.fillMaxWidth().weight(1f).imePadding().dismissImeAfterTouch(),
             contentPadding = PaddingValues(bottom = 16.dp),
         ) {
             if (filtered.isEmpty()) {

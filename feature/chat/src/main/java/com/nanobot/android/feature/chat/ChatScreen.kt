@@ -386,6 +386,7 @@ fun ChatScreen(
             transportStatus = transportStatus,
             onOpenDrawer = onOpenDrawer,
             onOpenSessionInfo = { sessionInfoOpen = true },
+            modifier = Modifier.dismissImeAfterTouch(),
         )
 
         Box(
@@ -394,6 +395,7 @@ fun ChatScreen(
                 .align(Alignment.CenterHorizontally)
                 .widthIn(max = CHAT_COLUMN_MAX_WIDTH)
                 .fillMaxWidth()
+                .dismissImeAfterTouch()
                 .then(if (onOpenDrawer != null) Modifier.pointerInput(onOpenDrawer) {
                     // 只监听消息区中部 50% 的右滑，避免抢占系统返回手势边缘；
                     // 阈值略高于 touch slop，防止滚动或点击时误触发 Drawer。

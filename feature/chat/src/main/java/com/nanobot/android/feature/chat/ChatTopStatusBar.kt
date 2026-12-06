@@ -42,8 +42,10 @@ internal fun ChatTopStatusBar(
     transportStatus: TransportStatus,
     onOpenDrawer: (() -> Unit)?,
     onOpenSessionInfo: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     CenterAlignedTopAppBar(
+        modifier = modifier,
         colors = TopAppBarDefaults.topAppBarColors(
             containerColor = MaterialTheme.colorScheme.surface,
             scrolledContainerColor = MaterialTheme.colorScheme.surface,
