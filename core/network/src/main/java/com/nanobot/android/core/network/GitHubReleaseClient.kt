@@ -12,6 +12,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -84,6 +85,7 @@ internal data class GitHubReleasePayload(
     @SerialName("tag_name") val tagName: String? = null,
     val name: String? = null,
     val body: String? = null,
+    val draft: Boolean = false,
     val prerelease: Boolean = false,
     val assets: List<GitHubReleaseAssetPayload> = emptyList(),
 )
@@ -98,12 +100,13 @@ internal data class GitHubReleaseAssetPayload(
 /**
  * 只负责把 GitHub JSON 转换为经过安全校验的 Release。
  *
- * Dev 的 tag 固定为 dev-latest，因此版本号优先从 CHANGELOG 标题解析；正式版则严格使用
- * 正式版使用版本 tag。新发布显式声明 versionCode，旧 Dev 沿用当时的补丁号加一规则。
+ * Dev 渠道现在每次发布都会生成独立的 `vX.Y.Z-dev` Pre-release，同时兼容历史的 `dev-latest` 条目；
+ * 正式版则严格使用 `vX.Y.Z` tag。列表查询会按 `versionCode` 选出最新的一条有效 Pre-release。
  */
 internal object GitHubReleaseParser {
     private val versionCodeLine = Regex("(?m)^versionCode: ([1-9][0-9]*)[ \t]*$")
     private val formalTag = Regex("^v(\\d+\\.\\d+\\.\\d+)$")
+    private val devTag = Regex("^v(\\d+\\.\\d+\\.\\d+)-dev$")
     // 同时兼容更名前（NanobotKT）与更名后（Nanobot Android）的 Release 标题与正文标题，确保平滑跨名更新。
     private val changelogVersion = Regex(
         pattern = "(?im)^#{1,6}\\s*(?:Nanobot\\s+Android|NanobotKT)\\s+v?(\\d+\\.\\d+\\.\\d+)(?:-dev)?\\s*$",
@@ -118,6 +121,28 @@ internal object GitHubReleaseParser {
         } catch (error: IllegalArgumentException) {
             throw GitHubReleaseException.InvalidRelease("invalid_release_json", error)
         }
+        return parsePayload(payload, channel)
+    }
+
+    /** 从仓库 Release 列表中筛选非草稿的 Pre-release，按最大 `versionCode` 返回最新 Dev 构建。 */
+    fun parseDevList(json: Json, raw: String): GitHubRelease {
+        val payloads = try {
+            json.decodeFromString(ListSerializer(GitHubReleasePayload.serializer()), raw)
+        } catch (error: SerializationException) {
+            throw GitHubReleaseException.InvalidRelease("invalid_release_json", error)
+        } catch (error: IllegalArgumentException) {
+            throw GitHubReleaseException.InvalidRelease("invalid_release_json", error)
+        }
+        // 只从非草稿 Pre-release 中挑选有效条目，忽略正式版或尚缺 APK 资产的未完成发布。
+        return payloads.asSequence()
+            .filter { !it.draft && it.prerelease }
+            .mapNotNull { payload -> runCatching { parsePayload(payload, GitHubReleaseChannel.DEV) }.getOrNull() }
+            .maxByOrNull { it.versionCode ?: Int.MIN_VALUE }
+            ?: throw GitHubReleaseException.ReleaseNotFound()
+    }
+
+    private fun parsePayload(payload: GitHubReleasePayload, channel: GitHubReleaseChannel): GitHubRelease {
+        if (payload.draft) throw GitHubReleaseException.InvalidRelease("draft_release")
 
         val tag = payload.tagName?.trim().orEmpty()
         if (tag.isBlank()) throw GitHubReleaseException.InvalidRelease("missing_release_tag")
@@ -128,10 +153,14 @@ internal object GitHubReleaseParser {
                     ?: throw GitHubReleaseException.InvalidRelease("invalid_formal_release_tag")
             }
             GitHubReleaseChannel.DEV -> {
-                if (tag != DEV_TAG) throw GitHubReleaseException.InvalidRelease("invalid_dev_release_tag")
-                changelogVersion.find(payload.body.orEmpty())?.groupValues?.get(1)
-                    ?: devNameVersion.find(payload.name.orEmpty())?.groupValues?.get(1)
-                    ?: throw GitHubReleaseException.InvalidRelease("missing_dev_release_version")
+                devTag.matchEntire(tag)?.groupValues?.get(1)
+                    ?: if (tag == DEV_TAG) {
+                        changelogVersion.find(payload.body.orEmpty())?.groupValues?.get(1)
+                            ?: devNameVersion.find(payload.name.orEmpty())?.groupValues?.get(1)
+                            ?: throw GitHubReleaseException.InvalidRelease("missing_dev_release_version")
+                    } else {
+                        throw GitHubReleaseException.InvalidRelease("invalid_dev_release_tag")
+                    }
             }
         }
 
@@ -212,8 +241,9 @@ class GitHubReleaseClient @Inject constructor(
     private val releaseClient = client.newBuilder().followRedirects(false).followSslRedirects(false).build()
 
     override suspend fun fetchRelease(channel: GitHubReleaseChannel, token: String?): GitHubRelease = withContext(Dispatchers.IO) {
+        // DEV 渠道每次构建生成独立 tag，因此拉取最近 Release 列表并选出版本号最大的有效预发布。
         val url = when (channel) {
-            GitHubReleaseChannel.DEV -> "$API_ROOT/releases/tags/${GitHubReleaseParser.DEV_TAG}"
+            GitHubReleaseChannel.DEV -> "$API_ROOT/releases?per_page=20"
             GitHubReleaseChannel.RELEASE -> "$API_ROOT/releases/latest"
         }
         val request = Request.Builder()
@@ -228,7 +258,10 @@ class GitHubReleaseClient @Inject constructor(
             val responseCode = response.code
             val responseBody = response.body?.string().orEmpty()
             when (responseCode) {
-                200 -> GitHubReleaseParser.parse(json, responseBody, channel)
+                200 -> when (channel) {
+                    GitHubReleaseChannel.DEV -> GitHubReleaseParser.parseDevList(json, responseBody)
+                    GitHubReleaseChannel.RELEASE -> GitHubReleaseParser.parse(json, responseBody, channel)
+                }
                 404 -> throw GitHubReleaseException.ReleaseNotFound()
                 401 -> throw GitHubReleaseException.CredentialRejected()
                 403, 429 -> {

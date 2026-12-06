@@ -125,13 +125,17 @@ jobs:
             gh release create "v$version" release-assets/*.apk --target "$GITHUB_SHA" \
               --title "Nanobot Android $version" --notes "$notes" --latest
           else
-            current_title="$(gh release view dev-latest --json name --jq .name)"
-            [[ "$current_title" =~ 0\.1\.([0-9]+)-dev ]] || {
-              echo "无法识别已发布测试版本：$current_title" >&2
-              exit 1
-            }
-            if (( BASH_REMATCH[1] >= PATCH )); then exit 0; fi
-            # 保留旧 Dev 客户端使用的下载地址。先上传安装包，最后更新可供比较的版本信息。
-            gh release upload dev-latest release-assets/*.apk --clobber
-            gh release edit dev-latest --title "Nanobot Android dev latest ($version-dev)" --notes "$notes"
+            # 每次 dev 推送都创建独立的预发布条目（v0.1.x-dev），同时兼容历史 dev-latest，避免旧构建回退版本号。
+            highest_patch=0
+            while IFS= read -r entry; do
+              if [[ "$entry" =~ 0\.1\.([0-9]+)-dev ]]; then
+                if (( BASH_REMATCH[1] > highest_patch )); then
+                  highest_patch="${BASH_REMATCH[1]}"
+                fi
+              fi
+            done < <(gh release list --exclude-drafts --limit 30 --json tagName,name,isPrerelease \
+              --jq '.[] | select(.isPrerelease) | "\(.tagName) \(.name)"')
+            if (( highest_patch >= PATCH )); then exit 0; fi
+            gh release create "v$version-dev" release-assets/*.apk --target "$GITHUB_SHA" \
+              --title "Nanobot Android $version-dev" --notes "$notes" --prerelease --latest=false
           fi

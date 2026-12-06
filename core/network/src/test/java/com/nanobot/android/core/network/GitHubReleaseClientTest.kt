@@ -185,6 +185,116 @@ class GitHubReleaseClientTest {
         assertTrue(error is GitHubReleaseException.ApkNotFound)
     }
 
+    @Test
+    fun `versioned dev release parses vX_Y_Z-dev tag and explicit versionCode`() {
+        val release = GitHubReleaseParser.parse(
+            json = json,
+            raw = releaseJson(
+                tag = "v0.1.54-dev",
+                body = "构建自 https://github.com/yaotutu/nanobot-android/commit/abc\n\nversionCode: 55",
+                assetName = "app-universal-dev.apk",
+                releaseName = "Nanobot Android 0.1.54-dev",
+            ),
+            channel = GitHubReleaseChannel.DEV,
+        )
+
+        assertEquals("0.1.54", release.versionName)
+        assertEquals(55, release.versionCode)
+        assertEquals("v0.1.54-dev", release.tagName)
+    }
+
+    @Test
+    fun `dev release list selects highest versioned prerelease and ignores formal and draft releases`() {
+        val formal = releaseJson(
+            tag = "v0.1.99",
+            body = "versionCode: 100",
+            assetName = "app-universal-release.apk",
+            releaseName = "Nanobot Android 0.1.99",
+        )
+        val draftPrerelease = """
+            {
+              "tag_name": "v0.1.88-dev",
+              "name": "Nanobot Android 0.1.88-dev",
+              "body": "versionCode: 89",
+              "draft": true,
+              "prerelease": true,
+              "assets": [
+                {
+                  "name": "app-universal-dev.apk",
+                  "browser_download_url": "https://github.com/yaotutu/nanobot-android/releases/download/v0.1.88-dev/app-universal-dev.apk",
+                  "size": 1024
+                }
+              ]
+            }
+        """.trimIndent()
+        val legacyDev = releaseJson(
+            tag = "dev-latest",
+            body = "versionCode: 54",
+            assetName = "app-universal-dev.apk",
+            releaseName = "Nanobot Android dev latest (0.1.53-dev)",
+        )
+        val newerDev = releaseJson(
+            tag = "v0.1.55-dev",
+            body = "versionCode: 56",
+            assetName = "app-universal-dev.apk",
+            releaseName = "Nanobot Android 0.1.55-dev",
+        )
+
+        val selected = GitHubReleaseParser.parseDevList(
+            json = json,
+            raw = "[$formal, $draftPrerelease, $legacyDev, $newerDev]",
+        )
+
+        assertEquals("v0.1.55-dev", selected.tagName)
+        assertEquals("0.1.55", selected.versionName)
+        assertEquals(56, selected.versionCode)
+    }
+
+    @Test
+    fun `dev release list throws ReleaseNotFound when no valid prerelease exists`() {
+        val formal = releaseJson(
+            tag = "v0.1.38",
+            body = "versionCode: 39",
+            assetName = "app-universal-release.apk",
+            releaseName = "NanobotKT 0.1.38",
+        )
+
+        assertThrows(GitHubReleaseException.ReleaseNotFound::class.java) {
+            GitHubReleaseParser.parseDevList(json, "[$formal]")
+        }
+        assertThrows(GitHubReleaseException.ReleaseNotFound::class.java) {
+            GitHubReleaseParser.parseDevList(json, "[]")
+        }
+    }
+
+    @Test
+    fun `fetchRelease for dev queries releases list endpoint and parses highest prerelease`() = runBlocking {
+        val devEntry = releaseJson(
+            tag = "v0.1.54-dev",
+            body = "versionCode: 55",
+            assetName = "app-universal-dev.apk",
+            releaseName = "Nanobot Android 0.1.54-dev",
+        )
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            assertEquals("/repos/yaotutu/nanobot-android/releases", request.url.encodedPath)
+            assertEquals("20", request.url.queryParameter("per_page"))
+            Response.Builder()
+                .request(request)
+                .protocol(Protocol.HTTP_1_1)
+                .code(200)
+                .message("OK")
+                .body("[$devEntry]".toResponseBody())
+                .build()
+        }.build()
+
+        val release = GitHubReleaseClient(client, json).fetchRelease(GitHubReleaseChannel.DEV)
+
+        assertEquals("v0.1.54-dev", release.tagName)
+        assertEquals("0.1.54", release.versionName)
+        assertEquals(55, release.versionCode)
+    }
+
     private fun releaseJson(
         tag: String,
         body: String,
@@ -196,7 +306,7 @@ class GitHubReleaseClientTest {
           "tag_name": "$tag",
           "name": "$releaseName",
           "body": ${json.encodeToString(kotlinx.serialization.serializer<String>(), body)},
-          "prerelease": ${tag == "dev-latest"},
+          "prerelease": ${tag == "dev-latest" || tag.endsWith("-dev")},
           "assets": [
             {
               "name": "$assetName",

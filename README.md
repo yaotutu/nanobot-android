@@ -9,7 +9,7 @@
 [![Android 7.0+](https://img.shields.io/badge/Android-7.0%2B-3DDC84?logo=android&logoColor=white)](#运行要求)
 [![Android Build](https://github.com/yaotutu/nanobot-android/actions/workflows/android-publish.yml/badge.svg?branch=main)](https://github.com/yaotutu/nanobot-android/actions/workflows/android-publish.yml?query=branch%3Amain)
 
-[下载正式版](https://github.com/yaotutu/nanobot-android/releases/latest) · [下载测试版](https://github.com/yaotutu/nanobot-android/releases/tag/dev-latest) · [反馈问题](https://github.com/yaotutu/nanobot-android/issues)
+[下载正式版](https://github.com/yaotutu/nanobot-android/releases/latest) · [下载测试版](https://github.com/yaotutu/nanobot-android/releases) · [反馈问题](https://github.com/yaotutu/nanobot-android/issues)
 
 </div>
 
@@ -54,7 +54,7 @@
 ## 下载与安装
 
 1. 准备一套设备可以访问的 Nanobot Gateway，并取得 Gateway 地址与 Bootstrap Secret。
-2. 从 [正式版](https://github.com/yaotutu/nanobot-android/releases/latest) 或 [测试版](https://github.com/yaotutu/nanobot-android/releases/tag/dev-latest) 下载 APK。设备架构不确定时，选 `app-universal-release.apk` 或 `app-universal-dev.apk`。
+2. 从 [正式版](https://github.com/yaotutu/nanobot-android/releases/latest) 或 [测试版](https://github.com/yaotutu/nanobot-android/releases)（标记为 `Pre-release`）下载 APK。设备架构不确定时，选 `app-universal-release.apk` 或 `app-universal-dev.apk`。
 3. 在 Android 确认安装，打开应用并输入 Gateway 地址和 Bootstrap Secret。
 
 ### 选择更新渠道
