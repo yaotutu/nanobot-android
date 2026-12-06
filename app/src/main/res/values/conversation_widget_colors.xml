@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 桌面卡片成对使用高对比前景色与品牌容器色。 -->
+<!-- 桌面由 Launcher 读取 XML 资源。卡片沿用 Nanobot 浅色 surface 和 onSurface，
+     暖色只用于猫脸标识的底座，标题优先保持高对比。 -->
 <resources>
-    <color name="widget_background">#DBE6FF</color>
-    <color name="widget_foreground">#14294B</color>
+    <color name="widget_background">#F8F9FE</color>
+    <color name="widget_foreground">#181B22</color>
+    <color name="widget_border">#DCE3F0</color>
+    <color name="widget_mark_background">#FAE8D1</color>
+    <color name="widget_press">#202B5BB8</color>
 </resources>
