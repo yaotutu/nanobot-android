@@ -172,6 +172,24 @@ class ChatStreamFoldTest {
         fold.fold(InboundEvent.Delta("c1", "late", turnId = "t2"))
         assertTrue(fold.snapshot().isEmpty())
     }
+
+    @Test
+    fun `tool_hint message folds into trace activity`() {
+        // 即使 tool_events 暂为空，kind="tool_hint" 在实时流中仍属于工具活动提示而非正文回复。
+        val fold = fold()
+        fold.fold(
+            InboundEvent.Message(
+                chatId = "c1",
+                text = "",
+                kind = "tool_hint",
+                turnId = "t1",
+            ),
+        )
+
+        val trace = fold.snapshot().single()
+        assertEquals("trace", trace.kind)
+        assertEquals("activity", trace.turnPhase)
+    }
     private fun edit(
         path: String,
         pending: Boolean?,

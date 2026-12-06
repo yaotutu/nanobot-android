@@ -14,6 +14,14 @@ private enum class ActivityBucket {
 }
 
 /**
+ * 属于 Agent 执行过程（而非最终回答正文）的 message kind 集合。
+ *
+ * 新版事件投影会统一归一化为 `"trace"`，但客户端启动缓存中可能仍持久化着旧版本的
+ * `"tool_hint"` / `"progress"` / `"reasoning"`，因此时间轴归类和展示层需同时兼容。
+ */
+internal val ACTIVITY_TRACE_KINDS: Set<String> = setOf("trace", "tool_hint", "progress", "reasoning")
+
+/**
  * 把服务端消息历史归一化为产品时间轴。
  *
  * 该函数保持纯函数特征：不读取 Compose 状态、不修改传入列表，也不启动任何副作用，便于用单元测试
@@ -136,6 +144,12 @@ private fun buildTurnItems(
         when {
             isAgentActivityMember(message) -> pendingActivity += indexed
 
+            // 旧启动缓存中可能残留多段无正文、无思考、非流式且无媒体/来源标识的空助手占位行；
+            // 它们常穿插在工具调用与 reasoning 之间。直接跳过且不触发 flushActivity()，
+            // 既能避免生成 0 高度列表项叠加空白，也能防止同轮多步活动被切碎成多个摘要卡。
+            // 注意 IndexedTimelineMessage 仍持有真实原始下标，因此后续正文的 Fork index 不会偏移。
+            isEmptyCompletedAssistantPlaceholder(message) -> Unit
+
             assistantHasInlineReasoning(message) -> {
                 // 一条 assistant 可能同时携带 reasoning 和最终正文。Reasoning 使用派生 ID 拆入活动组，
                 // 正文副本则清除 reasoning 字段，避免同一内容在两个组件重复渲染。
@@ -179,7 +193,37 @@ private fun orderMessagesByTurnSeq(
     }
 
 private fun isAgentActivityMember(message: UiMessage): Boolean =
-    isLegacyToolActivityMessage(message) || message.kind == "trace" || isReasoningOnlyAssistant(message)
+    isLegacyToolActivityMessage(message) ||
+        message.kind in ACTIVITY_TRACE_KINDS ||
+        isReasoningOnlyAssistant(message) ||
+        isAssistantActivityPayload(message)
+
+/**
+ * 兼容旧投影缓存：若某条 assistant 消息无正文内容但携带结构化工具或文件修改载荷，
+ * 即使 kind 未归一成 "trace"，仍应归入 Agent Activity 而不是按空助手正文渲染。
+ */
+private fun isAssistantActivityPayload(message: UiMessage): Boolean =
+    message.role == "assistant" &&
+        message.content.isBlank() &&
+        (!message.toolEvents.isNullOrEmpty() || !message.fileEdits.isNullOrEmpty())
+
+/**
+ * 判断非活动助手消息是否会在 `AssistantTimelineMessage` 中渲染出真实可见元素。
+ *
+ * 与 UI 渲染分支严格对齐，供时间轴映射与可见列表过滤共享，防止两者对“空消息”的判定漂移。
+ */
+internal fun hasRenderableAssistantContent(message: UiMessage): Boolean =
+    message.content.isNotBlank() ||
+        !message.images.isNullOrEmpty() ||
+        !message.media.isNullOrEmpty() ||
+        message.isStreaming == true ||
+        message.source?.kind.equals("automation", ignoreCase = true)
+
+private fun isEmptyCompletedAssistantPlaceholder(message: UiMessage): Boolean =
+    message.role == "assistant" &&
+        !hasRenderableAssistantContent(message) &&
+        message.reasoning.isNullOrBlank() &&
+        message.reasoningStreaming != true
 
 /**
  * 兼容持久化历史中的经典 Chat Completion 结构：工具结果以独立 role=tool 消息存在。
@@ -190,7 +234,7 @@ private fun isLegacyToolActivityMessage(message: UiMessage): Boolean =
 
 private fun isReasoningOnlyAssistant(message: UiMessage): Boolean =
     message.role == "assistant" &&
-        message.kind != "trace" &&
+        message.kind !in ACTIVITY_TRACE_KINDS &&
         message.content.isBlank() &&
         (!message.reasoning.isNullOrBlank() ||
             message.reasoningStreaming == true ||
@@ -198,7 +242,7 @@ private fun isReasoningOnlyAssistant(message: UiMessage): Boolean =
 
 private fun assistantHasInlineReasoning(message: UiMessage): Boolean =
     message.role == "assistant" &&
-        message.kind != "trace" &&
+        message.kind !in ACTIVITY_TRACE_KINDS &&
         message.content.isNotBlank() &&
         (!message.reasoning.isNullOrBlank() || message.reasoningStreaming == true)
 
@@ -270,7 +314,7 @@ private fun buildActivityRuns(
 
     activityMessages.forEach { indexed ->
         val bucket =
-            if (indexed.message.kind == "trace" && !indexed.message.fileEdits.isNullOrEmpty()) {
+            if (indexed.message.kind in ACTIVITY_TRACE_KINDS && !indexed.message.fileEdits.isNullOrEmpty()) {
                 ActivityBucket.FILE
             } else {
                 ActivityBucket.OTHER

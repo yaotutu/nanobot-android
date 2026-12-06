@@ -2,7 +2,10 @@ package com.nanobot.android.feature.chat
 
 import com.nanobot.android.core.model.ToolProgressEvent
 import com.nanobot.android.core.model.UiFileEdit
+import com.nanobot.android.core.model.UiImage
+import com.nanobot.android.core.model.UiMediaAttachment
 import com.nanobot.android.core.model.UiMessage
+import com.nanobot.android.core.model.UiMessageSource
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -187,6 +190,72 @@ class AgentActivityDisplayModeTest {
 
         // 隐藏项必须在生成 LazyColumn 索引前移除；保留下来的顺序决定导航和尾部滚动目标。
         assertEquals(listOf(user, durable), visible)
+    }
+
+    @Test
+    fun `可见时间轴过滤无渲染内容的空助手消息并保留有效回复`() {
+        val emptyAssistant =
+            ChatTimelineItem.AssistantMessage(
+                message = message(role = "assistant", content = "", kind = null),
+                originalIndex = 0,
+            )
+        val textAssistant =
+            ChatTimelineItem.AssistantMessage(
+                message = message(role = "assistant", content = "正文回复", kind = null),
+                originalIndex = 1,
+            )
+        val mediaAssistant =
+            ChatTimelineItem.AssistantMessage(
+                message =
+                    message(role = "assistant", content = "", kind = null).copy(
+                        images = listOf(UiImage(url = "https://example.invalid/a.png"))
+                    ),
+                originalIndex = 2,
+            )
+        val streamingAssistant =
+            ChatTimelineItem.AssistantMessage(
+                message = message(role = "assistant", content = "", kind = null).copy(isStreaming = true),
+                originalIndex = 3,
+            )
+        val automationAssistant =
+            ChatTimelineItem.AssistantMessage(
+                message =
+                    message(role = "assistant", content = "", kind = null).copy(
+                        source = UiMessageSource(kind = "automation", label = "Daily")
+                    ),
+                originalIndex = 4,
+            )
+        val legacyMediaAssistant =
+            ChatTimelineItem.AssistantMessage(
+                message =
+                    message(role = "assistant", content = "", kind = null).copy(
+                        media = listOf(UiMediaAttachment(kind = "file", url = "/a.txt", name = "a.txt"))
+                    ),
+                originalIndex = 5,
+            )
+
+        val visible =
+            visibleChatTimelineItems(
+                listOf(
+                    emptyAssistant,
+                    textAssistant,
+                    mediaAssistant,
+                    streamingAssistant,
+                    automationAssistant,
+                    legacyMediaAssistant,
+                )
+            )
+
+        assertEquals(
+            listOf(
+                textAssistant,
+                mediaAssistant,
+                streamingAssistant,
+                automationAssistant,
+                legacyMediaAssistant,
+            ),
+            visible,
+        )
     }
 
     /** 构造最小展示模型，避免测试被 Mapper 的排序和合并规则干扰。 */

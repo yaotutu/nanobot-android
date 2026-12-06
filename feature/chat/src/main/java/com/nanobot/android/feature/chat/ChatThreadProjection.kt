@@ -1,5 +1,6 @@
 package com.nanobot.android.feature.chat
 
+import com.nanobot.android.core.model.ToolProgressEvent
 import com.nanobot.android.core.model.UiFileEdit
 import com.nanobot.android.core.model.UiMessage
 import com.nanobot.android.core.model.WebUiThreadPayload
@@ -26,12 +27,21 @@ internal fun WebUiThreadPayload.projectMessages(): WebUiThreadPayload {
         val key = turn to event.string("stream_id")
         val text = event.string("text")
         val timestamp = (event["created_at_ms"] as? JsonPrimitive)?.longOrNull
-        fun append(role: String, kind: String? = null, streaming: Boolean = false): Int {
+        fun append(
+            role: String,
+            kind: String? = null,
+            streaming: Boolean = false,
+            contentOverride: String? = null,
+            reasoningText: String? = null,
+            reasoningStreaming: Boolean? = null,
+        ): Int {
             rows += UiMessage(
                 id = event.string("projection_id") ?: "replay:$index",
                 role = role,
-                content = text.orEmpty(),
+                content = contentOverride ?: text.orEmpty(),
                 kind = kind,
+                reasoning = reasoningText,
+                reasoningStreaming = reasoningStreaming,
                 createdAt = timestamp ?: 0L,
                 turnId = turn,
                 turnPhase = event.string("turn_phase"),
@@ -49,7 +59,33 @@ internal fun WebUiThreadPayload.projectMessages(): WebUiThreadPayload {
         }
         when (event.string("event")) {
             "user_message" -> append("user")
-            "message" -> append("assistant", event.string("kind"))
+            "message" -> {
+                val rawKind = event.string("kind")
+                val toolEvents = event.list<ToolProgressEvent>("tool_events")
+                when {
+                    // 历史快照中的 reasoning message 事件只承载思考过程；空文本不生成占位行。
+                    rawKind == "reasoning" -> {
+                        if (!text.isNullOrBlank()) {
+                            append(
+                                role = "assistant",
+                                kind = null,
+                                contentOverride = "",
+                                reasoningText = text,
+                                reasoningStreaming = false,
+                            )
+                        }
+                    }
+
+                    // tool_hint / progress 以及“无正文仅携带 tool_events”的事件都属于执行活动；
+                    // 统一归一成 kind="trace"，与实时流折叠及时间轴活动归类口径对齐。
+                    rawKind == "tool_hint" ||
+                        rawKind == "progress" ||
+                        (text.isNullOrBlank() && toolEvents != null) ->
+                        append(role = "assistant", kind = "trace")
+
+                    else -> append("assistant", rawKind)
+                }
+            }
             "delta" -> {
                 val slot = pending[key]
                 if (slot == null) {
@@ -61,8 +97,9 @@ internal fun WebUiThreadPayload.projectMessages(): WebUiThreadPayload {
             }
             "stream_end" -> {
                 val keepOpen = shouldKeepAnswerStream(event.boolean("resuming"), event.boolean("merge_next"))
-                // 历史页可能从结束帧开始；完整正文足以恢复独立消息，缺省正文不能凭空生成行。
-                val slot = pending[key] ?: text?.let { append("assistant") }
+                // 历史页可能从结束帧开始；仅在存在有效非空正文时才独立恢复，
+                // 避免工具调用前空 text="" 的 stream_end 凭空创建一条全空 assistant 行。
+                val slot = pending[key] ?: text?.takeIf(String::isNotBlank)?.let { append("assistant") }
                 if (slot != null) {
                     val previous = rows[slot]
                     rows[slot] = previous.finishAnswerStream(text, keepOpen, timestamp)
@@ -85,17 +122,23 @@ internal fun WebUiThreadPayload.projectMessages(): WebUiThreadPayload {
             }
             "reasoning_delta", "reasoning_end" -> {
                 val finished = event.string("event") == "reasoning_end"
-                val slot = reasoning[key] ?: rows.size.also {
-                    append("assistant")
-                    reasoning[key] = it
+                val existingSlot = reasoning[key]
+                // 无前置 reasoning_delta 且结束帧本身无有效内容时，不凭空构造空思考行。
+                if (finished && existingSlot == null && text.isNullOrBlank()) {
+                    // 无可追加内容，忽略该空结束帧。
+                } else {
+                    val slot = existingSlot ?: rows.size.also {
+                        append("assistant", contentOverride = "")
+                        reasoning[key] = it
+                    }
+                    val prior = rows[slot].reasoning.orEmpty()
+                    rows[slot] = rows[slot].copy(
+                        content = "",
+                        reasoning = if (finished) text?.takeIf(String::isNotEmpty) ?: prior else prior + text.orEmpty(),
+                        reasoningStreaming = !finished,
+                    )
+                    if (finished) reasoning.remove(key)
                 }
-                val prior = rows[slot].reasoning.orEmpty()
-                rows[slot] = rows[slot].copy(
-                    content = "",
-                    reasoning = if (finished) text?.takeIf(String::isNotEmpty) ?: prior else prior + text.orEmpty(),
-                    reasoningStreaming = !finished,
-                )
-                if (finished) reasoning.remove(key)
             }
             "turn_end" -> {
                 // 结束帧的代次和耗时只收敛该回合的助手行，历史中的用户消息保持原样。
@@ -111,8 +154,24 @@ internal fun WebUiThreadPayload.projectMessages(): WebUiThreadPayload {
             }
         }
     }
+    // 遍历期间 pending/reasoning/fileEditRows 通过下标索引 rows，因此只能在所有事件投影并
+    // 收敛完成后统一清理“已结束且没有任何可展示载荷”的空 assistant 占位行。
+    val filteredRows = rows.filterNot { row ->
+        row.role == "assistant" &&
+            row.kind == null &&
+            row.isStreaming != true &&
+            row.reasoningStreaming != true &&
+            row.content.isBlank() &&
+            row.reasoning.isNullOrBlank() &&
+            row.toolEvents.isNullOrEmpty() &&
+            row.fileEdits.isNullOrEmpty() &&
+            row.media.isNullOrEmpty() &&
+            row.images.isNullOrEmpty() &&
+            row.cliApps.isNullOrEmpty() &&
+            row.mcpPresets.isNullOrEmpty()
+    }
     // 规范缓存只保存投影后的消息，避免把同一历史连同原始事件一起写入。
-    return copy(messages = rows, projection = null, events = emptyList())
+    return copy(messages = filteredRows, projection = null, events = emptyList())
 }
 
 private fun JsonObject.string(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
