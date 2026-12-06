@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 桌面小组件文案与默认资源逐项对应，覆盖配置、搜索及跳转失败状态。 -->
+    <string name="widget_conversation_name">Acceso directo a una conversación</string>
+    <string name="widget_conversation_description">Abre una conversación de Nanobot desde la pantalla de inicio.</string>
+    <string name="widget_choose_conversation">Elige una conversación</string>
+    <string name="widget_bind_conversation">Vincular conversación</string>
+    <string name="widget_sign_in_first">Abre Nanobot e inicia sesión antes de elegir una conversación.</string>
+    <string name="widget_sessions_unavailable">No se pudieron cargar las conversaciones.</string>
+    <string name="widget_no_sessions">No hay conversaciones activas</string>
+    <string name="widget_title_on_home">El título de la conversación aparecerá en la pantalla de inicio.</string>
+    <string name="widget_search_sessions">Busca por título o ID de sesión</string>
+    <string name="widget_clear_search">Borrar búsqueda</string>
+    <string name="widget_no_matching_sessions">No hay conversaciones que coincidan</string>
+    <string name="widget_unavailable">Este acceso directo a la conversación no está disponible.</string>
+</resources>

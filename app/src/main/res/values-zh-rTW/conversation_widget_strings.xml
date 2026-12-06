@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 桌面小组件文案与默认资源逐项对应，覆盖配置、搜索及跳转失败状态。 -->
+    <string name="widget_conversation_name">對話捷徑</string>
+    <string name="widget_conversation_description">從主畫面直接開啟 Nanobot 對話。</string>
+    <string name="widget_choose_conversation">選擇對話</string>
+    <string name="widget_bind_conversation">連結對話</string>
+    <string name="widget_sign_in_first">請先開啟 Nanobot 並登入，再選擇對話。</string>
+    <string name="widget_sessions_unavailable">暫時無法載入對話。</string>
+    <string name="widget_no_sessions">沒有可連結的對話</string>
+    <string name="widget_title_on_home">對話標題會顯示在主畫面上。</string>
+    <string name="widget_search_sessions">依標題或工作階段 ID 搜尋</string>
+    <string name="widget_clear_search">清除搜尋</string>
+    <string name="widget_no_matching_sessions">找不到符合的對話</string>
+    <string name="widget_unavailable">此對話捷徑已無法使用。</string>
+</resources>

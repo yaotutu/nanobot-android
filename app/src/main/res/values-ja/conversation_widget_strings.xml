@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 桌面小组件文案与默认资源逐项对应，覆盖配置、搜索及跳转失败状态。 -->
+    <string name="widget_conversation_name">会話のショートカット</string>
+    <string name="widget_conversation_description">ホーム画面から Nanobot の会話を開きます。</string>
+    <string name="widget_choose_conversation">会話を選択</string>
+    <string name="widget_bind_conversation">会話をリンク</string>
+    <string name="widget_sign_in_first">会話を選ぶ前に、Nanobot を開いてログインしてください。</string>
+    <string name="widget_sessions_unavailable">会話を読み込めませんでした。</string>
+    <string name="widget_no_sessions">アクティブな会話はありません</string>
+    <string name="widget_title_on_home">会話のタイトルがホーム画面に表示されます。</string>
+    <string name="widget_search_sessions">タイトルまたはセッション ID で検索</string>
+    <string name="widget_clear_search">検索をクリア</string>
+    <string name="widget_no_matching_sessions">一致する会話はありません</string>
+    <string name="widget_unavailable">この会話のショートカットは利用できません。</string>
+</resources>

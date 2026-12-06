@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 桌面小组件文案与默认资源逐项对应，覆盖配置、搜索及跳转失败状态。 -->
+    <string name="widget_conversation_name">Lối tắt cuộc trò chuyện</string>
+    <string name="widget_conversation_description">Mở cuộc trò chuyện Nanobot từ màn hình chính.</string>
+    <string name="widget_choose_conversation">Chọn cuộc trò chuyện</string>
+    <string name="widget_bind_conversation">Liên kết cuộc trò chuyện</string>
+    <string name="widget_sign_in_first">Mở Nanobot và đăng nhập trước khi chọn cuộc trò chuyện.</string>
+    <string name="widget_sessions_unavailable">Không tải được các cuộc trò chuyện.</string>
+    <string name="widget_no_sessions">Không có cuộc trò chuyện đang hoạt động</string>
+    <string name="widget_title_on_home">Tiêu đề cuộc trò chuyện sẽ xuất hiện trên màn hình chính.</string>
+    <string name="widget_search_sessions">Tìm theo tiêu đề hoặc mã phiên</string>
+    <string name="widget_clear_search">Xóa nội dung tìm kiếm</string>
+    <string name="widget_no_matching_sessions">Không tìm thấy cuộc trò chuyện phù hợp</string>
+    <string name="widget_unavailable">Lối tắt cuộc trò chuyện này không khả dụng.</string>
+</resources>
