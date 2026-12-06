@@ -1,13 +1,13 @@
-# NanobotKT 自动构建与更新
+# Nanobot Android 自动构建与更新
 
 | 推送分支 | 签名构建 | 下载入口 |
 | --- | --- | --- |
-| `main` | `:app:assembleRelease` | [最新正式版](https://github.com/yaotutu/nanobotkt/releases/latest) |
-| `dev` | `:app:assembleDev` | [测试版 dev-latest](https://github.com/yaotutu/nanobotkt/releases/tag/dev-latest) |
+| `main` | `:app:assembleRelease` | [最新正式版](https://github.com/yaotutu/nanobot-android/releases/latest) |
+| `dev` | `:app:assembleDev` | [测试版 dev-latest](https://github.com/yaotutu/nanobot-android/releases/tag/dev-latest) |
 
 [Android automatic update](../.github/workflows/android-publish.yml) 在两个分支使用同一个工作流计数器，生成 `0.1.x` 和对应的 Android `versionCode`。重跑沿用原版本，失败或被后来构建超越时可能跳号。发布说明包含源码提交和 `versionCode`，本地构建基线仍由 `version.properties` 提供。
 
-两个渠道共用应用包名 `com.nanobotkt` 和现有签名配置。继续保留 `KEYSTORE_BASE64`、`KEYSTORE_PASSWORD`、`KEY_ALIAS`、`KEY_PASSWORD` 四个 Actions Secrets。Debug APK 仅用于本地验证。
+两个渠道共用应用包名 `com.nanobot.android` 和现有签名配置。继续保留 `KEYSTORE_BASE64`、`KEYSTORE_PASSWORD`、`KEY_ALIAS`、`KEY_PASSWORD` 四个 Actions Secrets。Debug APK 仅用于本地验证。
 
 ## 应用内更新
 

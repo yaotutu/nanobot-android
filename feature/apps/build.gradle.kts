@@ -6,7 +6,7 @@ plugins {
 }
 
 android {
-    namespace = "com.nanobotkt.feature.apps"
+    namespace = "com.nanobot.android.feature.apps"
 
 
 

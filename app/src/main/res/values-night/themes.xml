@@ -4,7 +4,7 @@
         深色基础主题与 Compose 的 NanobotDarkColorScheme 保持同一背景角色。
         API 27 专属导航栏属性由 values-night-v27/themes.xml 单独覆盖。
     -->
-    <style name="Theme.Nanobotkt.Base" parent="Theme.AppCompat.DayNight.NoActionBar">
+    <style name="Theme.Nanobot.Base" parent="Theme.AppCompat.DayNight.NoActionBar">
         <item name="android:fontFamily">sans</item>
         <item name="android:windowBackground">@color/md3_dark_background</item>
         <item name="android:colorAccent">@color/md3_dark_primary</item>
@@ -15,5 +15,5 @@
         <item name="android:windowNoTitle">true</item>
     </style>
 
-    <style name="Theme.Nanobotkt" parent="Theme.Nanobotkt.Base" />
+    <style name="Theme.Nanobot" parent="Theme.Nanobot.Base" />
 </resources>

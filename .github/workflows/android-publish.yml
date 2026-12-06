@@ -85,7 +85,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           overwrite: true
-          name: nanobotkt-${{ github.run_id }}
+          name: nanobot-android-${{ github.run_id }}
           path: app/build/outputs/apk/${{ github.ref_name == 'main' && 'release' || 'dev' }}/*.apk
           if-no-files-found: error
           retention-days: 14
@@ -102,7 +102,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: nanobotkt-${{ github.run_id }}
+          name: nanobot-android-${{ github.run_id }}
           path: release-assets
 
       - name: Update the existing download endpoint
@@ -123,7 +123,7 @@ jobs:
               if (( BASH_REMATCH[1] >= PATCH )); then exit 0; fi
             fi
             gh release create "v$version" release-assets/*.apk --target "$GITHUB_SHA" \
-              --title "NanobotKT $version" --notes "$notes" --latest
+              --title "Nanobot Android $version" --notes "$notes" --latest
           else
             current_title="$(gh release view dev-latest --json name --jq .name)"
             [[ "$current_title" =~ 0\.1\.([0-9]+)-dev ]] || {
@@ -133,5 +133,5 @@ jobs:
             if (( BASH_REMATCH[1] >= PATCH )); then exit 0; fi
             # 保留旧 Dev 客户端使用的下载地址。先上传安装包，最后更新可供比较的版本信息。
             gh release upload dev-latest release-assets/*.apk --clobber
-            gh release edit dev-latest --title "NanobotKT dev latest ($version-dev)" --notes "$notes"
+            gh release edit dev-latest --title "Nanobot Android dev latest ($version-dev)" --notes "$notes"
           fi

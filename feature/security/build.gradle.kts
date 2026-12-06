@@ -6,7 +6,7 @@ plugins {
 }
 
 android {
-    namespace = "com.nanobotkt.feature.security"
+    namespace = "com.nanobot.android.feature.security"
 
 
 

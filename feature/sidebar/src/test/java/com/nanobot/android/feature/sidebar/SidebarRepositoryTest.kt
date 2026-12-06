@@ -1,0 +1,609 @@
+package com.nanobot.android.feature.sidebar
+
+import com.nanobot.android.core.model.ChatSummary
+import com.nanobot.android.core.model.GatewayProfileProvider
+import com.nanobot.android.core.model.InboundEvent
+import com.nanobot.android.core.model.WebUiThreadPayload
+import com.nanobot.android.core.model.SidebarStatePayload
+import com.nanobot.android.core.network.ApiCredentialProvider
+import com.nanobot.android.core.network.GatewayEndpointProvider
+import com.nanobot.android.core.network.GatewayApiClient
+import com.nanobot.android.core.persistence.SidebarStartupSnapshot
+import com.nanobot.android.core.persistence.StartupCacheStore
+import com.nanobot.android.core.persistence.StoredChatThreadSnapshot
+import com.nanobot.android.core.persistence.StoredSidebarStartupSnapshot
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import java.util.Collections
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+
+class SidebarRepositoryTest {
+    private lateinit var server: MockWebServer
+    private val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
+
+    @Before
+    fun setUp() {
+        server = MockWebServer()
+        server.start()
+    }
+
+    @After
+    fun tearDown() {
+        server.shutdown()
+    }
+
+    @Test
+    fun cachedSnapshotRendersBeforeNetworkAndEquivalentRemoteDataKeepsListIdentity() = runBlocking {
+        val cached = SidebarStartupSnapshot(
+            sessions = listOf(ChatSummary("webui:cached", "webui", "cached", title = "Cached")),
+            sidebar = SidebarStatePayload(pinnedKeys = listOf("webui:cached")),
+        )
+        val cache = FakeStartupCacheStore().apply { sidebarByProfile["profile-a"] = cached }
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                // 运行时间和设置更新时间都是瞬态字段；它们变化不能替换已展示列表或重写 Room。
+                "/api/sessions" -> jsonResponse(
+                    """{"sessions":[{"key":"webui:cached","chat_id":"cached","title":"Cached","run_started_at":99.25}]}""",
+                )
+                "/api/webui/sidebar-state" -> jsonResponse(
+                    """{"schema_version":1,"pinned_keys":["webui:cached"],"updated_at":"2026-08-26T10:00:00Z"}""",
+                )
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        val repository = newRepository(
+            startupCacheStore = cache,
+            profileProvider = FixedProfileProvider("profile-a"),
+        )
+
+        repository.restoreCached("profile-a")
+        val cachedState = repository.state.value
+        val cachedList = cachedState.sessions
+        assertEquals(SidebarSnapshotSource.CACHE, cachedState.source)
+        assertEquals(listOf("webui:cached"), cachedList.map(ChatSummary::key))
+
+        repository.refresh()
+
+        assertEquals(SidebarSnapshotSource.REMOTE, repository.state.value.source)
+        assertSame(cachedList, repository.state.value.sessions)
+        assertEquals(0, cache.sidebarSaveCount)
+    }
+
+    @Test
+    fun remoteFailureKeepsCacheAndChangedRemoteSnapshotIsNormalizedBeforeSaving() = runBlocking {
+        val cached = SidebarStartupSnapshot(
+            sessions = listOf(ChatSummary("webui:cached", "webui", "cached", title = "Cached")),
+            sidebar = SidebarStatePayload(),
+        )
+        val cache = FakeStartupCacheStore().apply { sidebarByProfile["profile-a"] = cached }
+        val failRemote = AtomicBoolean(true)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (failRemote.get()) return MockResponse().setResponseCode(503).setBody("offline")
+                return when (request.path) {
+                    "/api/sessions" -> jsonResponse(
+                        """{"sessions":[{"key":"webui:new","chat_id":"new","title":"New","run_started_at":123.5}]}""",
+                    )
+                    "/api/webui/sidebar-state" -> jsonResponse(
+                        """{"schema_version":1,"pinned_keys":["webui:new","webui:new"],"updated_at":"2026-08-26T11:00:00Z"}""",
+                    )
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+        val repository = newRepository(
+            startupCacheStore = cache,
+            profileProvider = FixedProfileProvider("profile-a"),
+        )
+        repository.restoreCached("profile-a")
+
+        repository.refresh()
+        assertEquals(listOf("webui:cached"), repository.state.value.sessions.map(ChatSummary::key))
+        assertEquals(SidebarSnapshotSource.CACHE, repository.state.value.source)
+        assertTrue(repository.state.value.error != null)
+
+        failRemote.set(false)
+        repository.refresh()
+        val saved = cache.sidebarByProfile.getValue("profile-a")
+        assertEquals(listOf("webui:new"), repository.state.value.sessions.map(ChatSummary::key))
+        assertEquals(SidebarSnapshotSource.REMOTE, repository.state.value.source)
+        assertEquals(1, cache.sidebarSaveCount)
+        assertEquals(null, saved.sessions.single().runStartedAt)
+        assertEquals(listOf("webui:new"), saved.sidebar.pinnedKeys)
+        assertEquals(null, saved.sidebar.updatedAt)
+    }
+
+    @Test
+    fun newerRefreshCannotBeOverwrittenByOlderResponse() = runBlocking {
+        val firstSessionsStarted = CountDownLatch(1)
+        val sessionRequestCount = AtomicInteger(0)
+        val secondSessionsStarted = CountDownLatch(1)
+
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                "/api/sessions" -> {
+                    if (sessionRequestCount.incrementAndGet() == 1) {
+                        firstSessionsStarted.countDown()
+                        jsonResponse("""{"sessions":[{"key":"webui:old","title":"Old"}]}""")
+                            .setBodyDelay(500, TimeUnit.MILLISECONDS)
+                    } else {
+                        secondSessionsStarted.countDown()
+                        jsonResponse("""{"sessions":[{"key":"webui:new","title":"New"}]}""")
+                    }
+                }
+                "/api/webui/sidebar-state" -> jsonResponse("""{"schema_version":1}""")
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+
+        val repository = newRepository()
+
+        val first = async(Dispatchers.IO) { repository.refresh() }
+        assertTrue(firstSessionsStarted.await(2, TimeUnit.SECONDS))
+
+        val second = async(Dispatchers.IO) { repository.refresh() }
+        assertTrue(secondSessionsStarted.await(2, TimeUnit.SECONDS))
+        withTimeout(2_000) { second.await() }
+
+        // 第二次请求已经成功后，延迟的第一次响应才返回；最终状态仍必须来自第二代请求。
+        withTimeout(2_000) { first.await() }
+
+        assertEquals(listOf("webui:new"), repository.state.value.sessions.map { it.key })
+    }
+
+    @Test
+    fun firstRenameSendsAndKeepsTitleOverride() = runBlocking {
+        val key = "websocket:rename-test"
+        val repository = newRepository(mutationRequest = { action, payload ->
+            assertEquals("sidebar.update", action)
+            val proposed = requireNotNull(payload["state"])
+            val state = json.decodeFromJsonElement(SidebarStatePayload.serializer(), proposed)
+            // 首次改名没有旧 override；新标题仍须进入 Gateway 请求，不能在本地被删掉。
+            assertEquals(mapOf(key to "测试标题"), state.titleOverrides)
+            proposed
+        })
+
+        repository.renameSession(key, " 测试标题 ")
+
+        assertEquals("测试标题", repository.state.value.sidebar.titleOverrides[key])
+        assertTrue(repository.state.value.pendingKeys.isEmpty())
+    }
+
+    @Test
+    fun mutationFailureClearsPendingKeyAndExposesError() = runBlocking {
+        val key = "webui:folder /中文"
+        val requests = mutableListOf<Pair<String, JsonObject>>()
+        val repository = newRepository(mutationRequest = { action, payload ->
+            requests += action to payload
+            error("forced sidebar update failure")
+        })
+        repository.togglePinned(key)
+
+        // 请求失败时，乐观操作不能把 pending 标记遗留在状态中；同时要把
+        // 服务端返回的可诊断错误暴露给 UI，而不是吞掉异常后假装成功。
+        assertTrue(repository.state.value.pendingKeys.isEmpty())
+        assertEquals("forced sidebar update failure", repository.state.value.error)
+        assertEquals(SidebarStatePayload(), repository.state.value.sidebar)
+
+        val (action, payload) = requests.single()
+        assertEquals("sidebar.update", action)
+        val proposedState = json.decodeFromJsonElement(
+            SidebarStatePayload.serializer(),
+            requireNotNull(payload["state"]),
+        )
+        // 中文和斜杠作为对象载荷保留，不经过 HTTP 查询字符串。
+        assertEquals(listOf(key), proposedState.pinnedKeys)
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun resetInvalidatesLateMutationSuccessWithoutRefreshingOrRestoringState() = runBlocking {
+        val key = "webui:late-mutation"
+        val requestStarted = CountDownLatch(1)
+        val releaseResponse = CountDownLatch(1)
+        val repository = newRepository(mutationRequest = { action, _ ->
+            assertEquals("sidebar.update", action)
+            requestStarted.countDown()
+            assertTrue(releaseResponse.await(2, TimeUnit.SECONDS))
+            json.parseToJsonElement("""{"schema_version":1}""")
+        })
+        val mutation = async(Dispatchers.IO) { repository.togglePinned(key) }
+        assertTrue(requestStarted.await(2, TimeUnit.SECONDS))
+
+        // reset 代表退出当前账号；旧 mutation 完成后既不能恢复 pending/error，
+        // 也不能因为成功而再次触发 refresh 填充旧账号的 Sidebar。
+        repository.reset()
+        releaseResponse.countDown()
+        withTimeout(2_000) { mutation.await() }
+
+        assertEquals(SidebarUiState(), repository.state.value)
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun resetInvalidatesLateDeleteFailureWithoutWritingErrorOrClearingNewPendingState() = runBlocking {
+        val key = "webui:late-delete"
+        val requestStarted = CountDownLatch(1)
+        val releaseResponse = CountDownLatch(1)
+        val repository = newRepository(mutationRequest = { action, payload ->
+            assertEquals("session.delete", action)
+            assertEquals(JsonPrimitive(key), payload["key"])
+            requestStarted.countDown()
+            assertTrue(releaseResponse.await(2, TimeUnit.SECONDS))
+            error("late delete failure")
+        })
+        val deletion = async(Dispatchers.IO) { repository.deleteSession(key) }
+        assertTrue(requestStarted.await(2, TimeUnit.SECONDS))
+
+        repository.reset()
+        releaseResponse.countDown()
+        withTimeout(2_000) { deletion.await() }
+
+        // 旧 delete 的异常和 finally 都必须被 generation guard 丢弃，不能污染
+        // reset 后的新会话状态，也不能误删新会话后来设置的 pending 标记。
+        assertEquals(SidebarUiState(), repository.state.value)
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun confirmedDeleteRemainsAppliedWhenSidebarMetadataUpdateFails() = runBlocking {
+        val key = "webui:removed"
+        val deleted = AtomicBoolean(false)
+        val refreshed = AtomicInteger(0)
+        val cache = FakeStartupCacheStore()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path?.substringBefore('?')) {
+                "/api/sessions" -> {
+                    refreshed.incrementAndGet()
+                    if (deleted.get()) jsonResponse("""{"sessions":[{"key":"webui:keep"}]}""")
+                    else jsonResponse("""{"sessions":[{"key":"webui:removed"},{"key":"webui:keep"}]}""")
+                }
+                "/api/webui/sidebar-state" -> jsonResponse("""{"pinned_keys":["webui:removed"]}""")
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        val repository = newRepository(
+            startupCacheStore = cache,
+            profileProvider = FixedProfileProvider("profile-a"),
+            mutationRequest = { action, payload ->
+                when (action) {
+                    "session.delete" -> {
+                        assertEquals(JsonPrimitive(key), payload["key"])
+                        deleted.set(true)
+                        json.parseToJsonElement("""{"deleted":true}""")
+                    }
+                    "sidebar.update" -> error("forced metadata update failure")
+                    else -> error("unexpected action $action")
+                }
+            },
+        )
+        repository.refresh()
+        assertTrue(key in repository.state.value.sidebar.pinnedKeys)
+
+        // Gateway 已永久删除会话；元数据失败仍应刷新列表并且只清理所属身份的本地记录。
+        assertTrue(repository.deleteSession(key))
+        assertEquals(2, refreshed.get())
+        assertEquals(listOf("webui:keep"), repository.state.value.sessions.map { it.key })
+        assertFalse(key in repository.state.value.sidebar.pinnedKeys)
+        assertTrue(repository.state.value.pendingKeys.isEmpty())
+        assertEquals(listOf("profile-a" to key), cache.deletedThreads)
+        assertEquals(listOf("webui:keep"), cache.sidebarByProfile.getValue("profile-a").sessions.map { it.key })
+    }
+
+    @Test
+    fun deleteSessionUsesWebSocketActionAndOptionalAutomationFlag() = runBlocking {
+        val key = "webui:folder /中文?"
+        val requests = mutableListOf<Pair<String, JsonObject>>()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                "/api/sessions" -> jsonResponse("""{"sessions":[]}""")
+                "/api/webui/sidebar-state" -> jsonResponse("""{"schema_version":1}""")
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+
+        val repository = newRepository(mutationRequest = { action, payload ->
+            requests += action to payload
+            when (action) {
+                "session.delete" -> json.parseToJsonElement("""{"deleted":true}""")
+                "sidebar.update" -> requireNotNull(payload["state"])
+                else -> error("unexpected action $action")
+            }
+        })
+        assertTrue(repository.deleteSession(key, deleteAutomations = true))
+
+        // 删除和元数据更新分别使用服务端声明的动作，布尔值保持 JSON 类型。
+        assertEquals(listOf("session.delete", "sidebar.update"), requests.map { it.first })
+        assertEquals(JsonPrimitive(key), requests[0].second["key"])
+        assertEquals(JsonPrimitive(true), requests[0].second["delete_automations"])
+        assertTrue(requests[1].second["state"] is JsonObject)
+        assertTrue(repository.state.value.pendingKeys.isEmpty())
+    }
+
+    @Test
+    fun restoringLastArchiveSendsExplicitEmptyArchiveList() = runBlocking {
+        val key = "websocket:archive-test"
+        val updates = mutableListOf<JsonObject>()
+        val repository = newRepository(mutationRequest = { _, payload ->
+            val proposed = payload["state"] as JsonObject
+            updates.add(proposed)
+            proposed
+        })
+
+        repository.toggleArchived(key)
+        repository.toggleArchived(key)
+
+        // 省略字段和显式空集合对 Gateway 的更新语义不同，回归测试直接检查序列化载荷。
+        assertEquals(json.parseToJsonElement("[]"), updates.last()["archived_keys"])
+        assertTrue(repository.state.value.sidebar.archivedKeys.isEmpty())
+    }
+
+    @Test
+    fun togglePinnedAndArchivedUsesOptimisticStateAndCanonicalResponseWithoutExtraRefresh() = runBlocking {
+        val key = "webui:folder /中文"
+        val requestStarted = CountDownLatch(1)
+        val releaseResponse = CountDownLatch(1)
+        val updateRequests = Collections.synchronizedList(mutableListOf<JsonObject>())
+        val repository = newRepository(mutationRequest = { action, payload ->
+            assertEquals("sidebar.update", action)
+            updateRequests += payload
+            requestStarted.countDown()
+            releaseResponse.await(2, TimeUnit.SECONDS)
+            // 回显服务端的规范状态，确保无需额外的 GET 即可提交置顶或归档结果。
+            requireNotNull(payload["state"])
+        })
+        val pinJob = async(Dispatchers.IO) { repository.togglePinned(key) }
+        assertTrue(requestStarted.await(2, TimeUnit.SECONDS))
+
+        // 网络响应尚未返回时，行已经移动到置顶分组并进入 pending，提供即时反馈且禁止重复操作。
+        assertEquals(listOf(key), repository.state.value.sidebar.pinnedKeys)
+        assertTrue(key in repository.state.value.pendingKeys)
+        releaseResponse.countDown()
+        withTimeout(2_000) { pinJob.await() }
+
+        repository.toggleArchived(key)
+        assertEquals(listOf(key), repository.state.value.sidebar.archivedKeys)
+        assertTrue(repository.state.value.sidebar.pinnedKeys.isEmpty())
+        assertFalse(repository.state.value.pendingKeys.contains(key))
+
+        assertEquals(2, updateRequests.size)
+        val pinnedProposal = json.decodeFromJsonElement(
+            SidebarStatePayload.serializer(),
+            requireNotNull(updateRequests[0]["state"]),
+        )
+        val archivedProposal = json.decodeFromJsonElement(
+            SidebarStatePayload.serializer(),
+            requireNotNull(updateRequests[1]["state"]),
+        )
+        assertEquals(listOf(key), pinnedProposal.pinnedKeys)
+        assertTrue(pinnedProposal.archivedKeys.isEmpty())
+        assertEquals(listOf(key), archivedProposal.archivedKeys)
+        assertTrue(archivedProposal.pinnedKeys.isEmpty())
+        // 两次 mutation 各自只发一次 update；旧实现额外触发的 sessions/sidebar GET 已被移除。
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun realtimeActivityRemainsAuthoritativeAcrossStaleHttpRefreshes() = runBlocking {
+        val events = MutableSharedFlow<InboundEvent>(extraBufferCapacity = 8)
+        val serverReportsRunning = AtomicBoolean(false)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                "/api/sessions" -> {
+                    val runStartedAt = if (serverReportsRunning.get()) ",\"run_started_at\":123.5" else ""
+                    jsonResponse(
+                        """{"sessions":[{"key":"webui:other-chat","chat_id":"other-chat"$runStartedAt}]}""",
+                    )
+                }
+                "/api/webui/sidebar-state" -> jsonResponse("""{"schema_version":1}""")
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        val repository = newRepository(events)
+        withTimeout(2_000) { events.subscriptionCount.first { it > 0 } }
+
+        events.emit(InboundEvent.MessageAccepted(chatId = "other-chat", turnId = "turn-1"))
+        awaitSidebarState(repository) { "other-chat" in it.runningChatIds }
+        // 开始事件已经明确 running，即使紧随其后的 sessions 快照尚未写入 run_started_at，
+        // refresh 也不能让列表 spinner 闪退。
+        repository.refresh()
+        assertTrue("other-chat" in repository.state.value.runningChatIds)
+
+        serverReportsRunning.set(true)
+        // 服务端追上 running 后，实时覆盖应自动释放；否则同一会话未来由其他客户端启动的新 turn
+        // 会被旧覆盖永久压制，手动 refresh 也无法重新显示运行中。
+        repository.refresh()
+        assertTrue("other-chat" in repository.state.value.runningChatIds)
+
+        events.emit(InboundEvent.TurnEnd(chatId = "other-chat", turnId = "turn-1"))
+        awaitSidebarState(repository) {
+            "other-chat" !in it.runningChatIds && "other-chat" in it.unreadChatIds
+        }
+        // 结束事件已经明确 idle；服务端短暂滞留的 run_started_at 不能复活运行状态，未读也必须保留。
+        repository.refresh()
+        assertFalse("other-chat" in repository.state.value.runningChatIds)
+        assertTrue("other-chat" in repository.state.value.unreadChatIds)
+
+        serverReportsRunning.set(false)
+        repository.refresh()
+        assertFalse("other-chat" in repository.state.value.runningChatIds)
+
+        // idle 快照追上并释放覆盖后，后续仅由 HTTP 暴露的外部运行状态必须可以再次生效。
+        serverReportsRunning.set(true)
+        repository.refresh()
+        assertTrue("other-chat" in repository.state.value.runningChatIds)
+    }
+
+    @Test
+    fun broadcastSessionUpdatedRefreshesOtherChatsAndMarksThreadActivityUnread() = runBlocking {
+        val events = MutableSharedFlow<InboundEvent>(extraBufferCapacity = 8)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                "/api/sessions" -> jsonResponse(
+                    """{"sessions":[{"key":"webui:remote-chat","chat_id":"remote-chat","updated_at":"2026-08-18T12:00:00"}]}""",
+                )
+                "/api/webui/sidebar-state" -> jsonResponse("""{"schema_version":1}""")
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        val repository = newRepository(events)
+        withTimeout(2_000) { events.subscriptionCount.first { it > 0 } }
+
+        // session_updated 是服务端面向所有 WebUI 连接的广播；即使当前 socket 没有 attach 目标会话，
+        // thread 更新也必须触发列表刷新并为非当前会话点亮未读。
+        events.emit(InboundEvent.SessionUpdated(chatId = "remote-chat", scope = "thread"))
+        awaitSidebarState(repository) {
+            it.sessions.any { session -> session.chatId == "remote-chat" } &&
+                "remote-chat" in it.unreadChatIds
+        }
+
+        repository.markRead("remote-chat")
+        events.emit(InboundEvent.SessionUpdated(chatId = "remote-chat", scope = "metadata"))
+        // metadata 只要求刷新标题/配置，不能把当前会话错误地重新标成未读。
+        kotlinx.coroutines.delay(300)
+        assertFalse("remote-chat" in repository.state.value.unreadChatIds)
+    }
+
+    @Test
+    fun activityEventsDriveRunningAndUnreadAndMarkReadClearsUnread() = runBlocking {
+        val events = MutableSharedFlow<InboundEvent>(extraBufferCapacity = 8)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                "/api/sessions" -> jsonResponse("""{"sessions":[]}""")
+                "/api/webui/sidebar-state" -> jsonResponse("""{"schema_version":1}""")
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        val repository = newRepository(events)
+        withTimeout(2_000) { events.subscriptionCount.first { it > 0 } }
+
+        events.emit(InboundEvent.MessageAccepted(chatId = "other-chat", turnId = "turn-1"))
+        awaitSidebarState(repository) { "other-chat" in it.runningChatIds }
+        assertFalse("other-chat" in repository.state.value.unreadChatIds)
+
+        events.emit(InboundEvent.TurnEnd(chatId = "other-chat", turnId = "turn-1"))
+        awaitSidebarState(repository) {
+            "other-chat" !in it.runningChatIds && "other-chat" in it.unreadChatIds
+        }
+
+        repository.markRead("other-chat")
+        assertFalse("other-chat" in repository.state.value.unreadChatIds)
+
+        // 当前选中的会话即使完成 turn 也不能重新点亮未读；选择判定与事件更新在同一锁内完成。
+        events.emit(InboundEvent.GoalStatus(chatId = "other-chat", status = "running", turnId = "turn-2"))
+        awaitSidebarState(repository) { "other-chat" in it.runningChatIds }
+        events.emit(InboundEvent.GoalStatus(chatId = "other-chat", status = "idle", turnId = "turn-2"))
+        awaitSidebarState(repository) { "other-chat" !in it.runningChatIds }
+        assertFalse("other-chat" in repository.state.value.unreadChatIds)
+
+        // 离开可见聊天后，同一个会话的完成事件应重新点亮未读。
+        repository.markRead(null)
+        events.emit(InboundEvent.TurnEnd(chatId = "other-chat", turnId = "turn-3"))
+        awaitSidebarState(repository) { "other-chat" in it.unreadChatIds }
+        events.emit(InboundEvent.MessageAccepted(chatId = "other-chat", turnId = "turn-4"))
+        awaitSidebarState(repository) { "other-chat" in it.runningChatIds }
+        assertTrue("other-chat" in repository.state.value.unreadChatIds)
+        repository.markRead("other-chat")
+        assertFalse("other-chat" in repository.state.value.unreadChatIds)
+
+        repository.reset()
+        assertTrue(repository.state.value.runningChatIds.isEmpty())
+        assertTrue(repository.state.value.unreadChatIds.isEmpty())
+    }
+
+    private suspend fun awaitSidebarState(
+        repository: DefaultSidebarRepository,
+        predicate: (SidebarUiState) -> Boolean,
+    ): SidebarUiState = withTimeout(2_000) { repository.state.first(predicate) }
+
+    private fun newRepository(
+        activityEvents: Flow<InboundEvent> = kotlinx.coroutines.flow.emptyFlow(),
+        startupCacheStore: StartupCacheStore? = null,
+        profileProvider: GatewayProfileProvider? = null,
+        mutationRequest: suspend (String, JsonObject) -> JsonElement = { action, _ ->
+            error("unexpected action $action")
+        },
+    ): DefaultSidebarRepository = DefaultSidebarRepository(
+        GatewayApiClient(
+            OkHttpClient(),
+            json,
+            object : GatewayEndpointProvider {
+                override val baseUrl: String = server.url("/").toString()
+            },
+            object : ApiCredentialProvider {
+                override suspend fun tokenForRequest(): String = "test-api-token"
+                override suspend fun tokenAfterUnauthorized(rejectedToken: String): String = "test-api-token"
+            },
+        ),
+        activityEvents,
+        startupCacheStore,
+        profileProvider,
+        json,
+        mutationRequest,
+    )
+
+    private class FixedProfileProvider(private val profileId: String) : GatewayProfileProvider {
+        override fun currentProfileId(): String = profileId
+    }
+
+    private class FakeStartupCacheStore : StartupCacheStore {
+        val sidebarByProfile = mutableMapOf<String, SidebarStartupSnapshot>()
+        val deletedThreads = mutableListOf<Pair<String, String>>()
+        var sidebarSaveCount = 0
+            private set
+
+        override suspend fun loadSidebar(profileId: String): StoredSidebarStartupSnapshot? =
+            sidebarByProfile[profileId]?.let { StoredSidebarStartupSnapshot(it, it.hashCode().toString(), 1L) }
+
+        override suspend fun saveSidebar(profileId: String, snapshot: SidebarStartupSnapshot, contentHash: String) {
+            sidebarSaveCount += 1
+            sidebarByProfile[profileId] = snapshot
+        }
+
+        override suspend fun loadSelection(profileId: String): String? = null
+        override suspend fun saveSelection(profileId: String, selectedSessionKey: String?) = Unit
+        override suspend fun loadChatThread(profileId: String, sessionKey: String): StoredChatThreadSnapshot? = null
+        override suspend fun saveChatThread(
+            profileId: String,
+            sessionKey: String,
+            chatId: String,
+            payload: WebUiThreadPayload,
+            contentHash: String,
+        ) = Unit
+        override suspend fun deleteChatThread(profileId: String, sessionKey: String) {
+            deletedThreads += profileId to sessionKey
+        }
+        override suspend fun deleteProfile(profileId: String) {
+            sidebarByProfile.remove(profileId)
+        }
+    }
+
+    private fun jsonResponse(body: String): MockResponse = MockResponse()
+        .setResponseCode(200)
+        .setHeader("Content-Type", "application/json; charset=utf-8")
+        .setBody(body)
+}

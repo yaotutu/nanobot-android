@@ -1,0 +1,361 @@
+package com.nanobot.android.feature.chat
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.nanobot.android.core.designsystem.NanobotTheme
+import java.util.concurrent.atomic.AtomicReference
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * 锁定会话列表迁移到 Material 3 ListItem 后的关键行为边界。
+ *
+ * 测试只渲染本地 UI 模型，并通过回调记录选择和置顶请求；它不会读取 Sidebar 状态、修改
+ * Gateway 会话或触发 WebSocket，因此可以在模拟器上安全验证列表组件而不产生真实数据副作用。
+ */
+@RunWith(AndroidJUnit4::class)
+class ConversationListScreenUiTest {
+    @get:Rule val composeRule = createComposeRule()
+
+    @Test
+    fun unreadStateIsExposedEvenWhileAnotherTurnIsRunning() {
+        val resources = InstrumentationRegistry.getInstrumentation().targetContext.resources
+        var unread by mutableStateOf(true)
+        composeRule.setContent {
+            NanobotTheme(darkTheme = false, dynamicColor = false) {
+                ConversationListScreen(
+                    items = listOf(ConversationListItem(
+                        key = "fixture",
+                        title = "Synthetic conversation",
+                        preview = "",
+                        pinned = false,
+                        running = true,
+                        unread = unread,
+                    )),
+                    selectedKey = null,
+                    onBack = {},
+                    onSelect = { unread = false },
+                    onNewTopic = {},
+                    onTogglePinned = {},
+                    onRename = { _, _ -> },
+                    onArchive = {},
+                    onDelete = {},
+                )
+            }
+        }
+        val row = composeRule.onNodeWithText("Synthetic conversation")
+        val unreadStatus = SemanticsMatcher.expectValue(
+            SemanticsProperties.StateDescription,
+            resources.getString(R.string.conversation_unread),
+        )
+        // 运行指示出现时同一个列表项仍播报未读，打开会话后语义同步清除。
+        row.assert(unreadStatus).performClick()
+        row.assert(!unreadStatus)
+    }
+
+    @Test
+    fun drawerShowsNewConversationAndSettingsActions() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val newTopicRequested = AtomicReference(false)
+        val settingsRequested = AtomicReference(false)
+
+        composeRule.setContent {
+            NanobotTheme(darkTheme = false, dynamicColor = false) {
+                ConversationListDrawerContent(
+                    items = emptyList(),
+                    selectedKey = null,
+                    onSelect = {},
+                    onNewTopic = { newTopicRequested.set(true) },
+                    onOpenSettings = { settingsRequested.set(true) },
+                    onTogglePinned = {},
+                    onRename = { _, _ -> },
+                    onArchive = {},
+                    onDelete = {},
+                )
+            }
+        }
+
+        // 顶栏必须集中承载搜索、归档、设置与新建操作，且默认收起搜索栏以节省垂直空间。
+        composeRule.onNodeWithText(context.getString(R.string.conversation_list_title))
+            .assertIsDisplayed()
+        composeRule.onAllNodesWithText(context.getString(R.string.conversation_search_hint))
+            .assertCountEquals(0)
+        composeRule.onNodeWithContentDescription(context.getString(R.string.conversation_search_hint))
+            .assertIsDisplayed()
+            .assertHasClickAction()
+        composeRule.onNodeWithContentDescription(context.getString(R.string.conversation_archived_title))
+            .assertIsDisplayed()
+            .assertHasClickAction()
+        composeRule.onNodeWithContentDescription(context.getString(R.string.conversation_new_topic))
+            .assertIsDisplayed()
+            .assertHasClickAction()
+            .performClick()
+        // 设置和新建必须各自触发自己的回调，避免顶栏多个图标按钮互相遮挡。
+        composeRule.onNodeWithContentDescription(context.getString(R.string.system_settings))
+            .assertIsDisplayed().assertHasClickAction().performClick()
+        composeRule.runOnIdle {
+            assertEquals(true, newTopicRequested.get())
+            assertEquals(true, settingsRequested.get())
+        }
+    }
+
+    @Test
+    fun recentRowsKeepTheSameHeightWithDifferentMetadata() {
+        val items = listOf(
+            ConversationListItem("with-workspace", "With workspace", "Recent reply", false, workspaceName = "Research"),
+            ConversationListItem("preview-only", "Preview only", "Another reply", false),
+            ConversationListItem("empty-preview", "Empty preview", "", false),
+        )
+        composeRule.setContent {
+            NanobotTheme(darkTheme = false, dynamicColor = false) {
+                ConversationListDrawerContent(
+                    items = items,
+                    selectedKey = "with-workspace",
+                    onSelect = {},
+                    onNewTopic = {},
+                    onOpenSettings = {},
+                    onTogglePinned = {},
+                    onRename = { _, _ -> },
+                    onArchive = {},
+                    onDelete = {},
+                )
+            }
+        }
+
+        // 量取整行的点击边界，避免只比较文字高度而漏掉多行模板附加的留白。
+        val heights = items.map { item ->
+            composeRule.onNodeWithText(item.title)
+                .assertIsDisplayed()
+                .assertHasClickAction()
+                .fetchSemanticsNode().boundsInRoot.height
+        }
+        assertEquals(1, heights.distinct().size)
+    }
+
+    @Test
+    fun listItemKeepsConversationSelectionAndTrailingMenuActionsSeparate() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val selectedKey = AtomicReference<String?>(null)
+        val pinnedKey = AtomicReference<String?>(null)
+        val item =
+            ConversationListItem(
+                key = "session-1",
+                title = "Material conversation",
+                preview = "ListItem preview",
+                pinned = false,
+            )
+
+        composeRule.setContent {
+            NanobotTheme(darkTheme = false, dynamicColor = false) {
+                ConversationListScreen(
+                    items = listOf(item),
+                    selectedKey = item.key,
+                    onBack = {},
+                    onSelect = { selectedKey.set(it.key) },
+                    onNewTopic = {},
+                    onTogglePinned = { pinnedKey.set(it) },
+                    onRename = { _, _ -> },
+                    onArchive = {},
+                    onDelete = {},
+                )
+            }
+        }
+
+        // 当前会话必须向无障碍服务暴露选中状态，不能只依靠背景色。
+        composeRule.onNodeWithText("Material conversation")
+            .assertIsDisplayed()
+            .assertIsSelected()
+            .assertHasClickAction()
+            .performClick()
+        composeRule.runOnIdle { assertEquals("session-1", selectedKey.get()) }
+
+        // trailing menu 必须只触发管理动作，不得再次调用整行的 onSelect。
+        selectedKey.set(null)
+        composeRule.onNodeWithContentDescription(context.getString(R.string.topic_actions))
+            .performClick()
+        composeRule.onNodeWithText(context.getString(R.string.pin)).performClick()
+        composeRule.runOnIdle {
+            assertEquals("session-1", pinnedKey.get())
+            assertEquals(null, selectedKey.get())
+        }
+    }
+
+    @Test
+    fun pinningMovesItemAfterMenuDismissAndListRemainsInteractive() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val selectedKey = AtomicReference<String?>(null)
+
+        composeRule.setContent {
+            var items by remember {
+                mutableStateOf(
+                    listOf(
+                        ConversationListItem(
+                            key = "session-1",
+                            title = "Move to pinned",
+                            preview = "First",
+                            pinned = false,
+                        ),
+                        ConversationListItem(
+                            key = "session-2",
+                            title = "Still clickable",
+                            preview = "Second",
+                            pinned = false,
+                        ),
+                    ),
+                )
+            }
+            NanobotTheme(darkTheme = false, dynamicColor = false) {
+                ConversationListScreen(
+                    items = items,
+                    selectedKey = null,
+                    onBack = {},
+                    onSelect = { selectedKey.set(it.key) },
+                    onNewTopic = {},
+                    onTogglePinned = { key ->
+                        // 模拟 Root 收到 optimistic Sidebar 状态后立即把行移入 pinned 分区。
+                        items = items.map { item ->
+                            if (item.key == key) item.copy(pinned = !item.pinned) else item
+                        }
+                    },
+                    onRename = { _, _ -> },
+                    onArchive = {},
+                    onDelete = {},
+                )
+            }
+        }
+
+        composeRule.onAllNodesWithContentDescription(context.getString(R.string.topic_actions))[0]
+            .performClick()
+        composeRule.onNodeWithText(context.getString(R.string.pin)).performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText(context.getString(R.string.conversation_pinned_section)).assertIsDisplayed()
+        composeRule.onAllNodesWithText(context.getString(R.string.pin)).assertCountEquals(0)
+        // Popup 已经退出后，列表中的其他行仍能正常消费点击，锁定“置顶后列表卡死”的回归边界。
+        composeRule.onNodeWithText("Still clickable").performClick()
+        composeRule.runOnIdle { assertEquals("session-2", selectedKey.get()) }
+    }
+
+    @Test
+    fun drawerExposesArchiveAndRestoresThroughTheExistingMutation() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val restored = AtomicReference<String>()
+        composeRule.setContent {
+            NanobotTheme(darkTheme = false, dynamicColor = false) {
+                ConversationListDrawerContent(
+                    items = emptyList(),
+                    archivedItems = listOf(ConversationListItem("archived", "Archived sample", "", false, archived = true)),
+                    selectedKey = null,
+                    onSelect = {},
+                    onNewTopic = {},
+                    onOpenSettings = {},
+                    onTogglePinned = {},
+                    onRename = { _, _ -> },
+                    onArchive = restored::set,
+                    onDelete = {},
+                )
+            }
+        }
+
+        // 空的活跃列表也必须能在顶栏点击归档图标进入归档页，恢复走现有 Sidebar 回调。
+        composeRule.onNodeWithContentDescription(context.getString(R.string.conversation_archived_title)).performClick()
+        composeRule.onNodeWithText("Archived sample").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription(context.getString(R.string.topic_actions)).performClick()
+        composeRule.onNodeWithText(context.getString(R.string.conversation_unarchive)).performClick()
+        composeRule.runOnIdle { assertEquals("archived", restored.get()) }
+    }
+
+    @Test
+    fun drawerTogglesSearchFromTopBarAndFiltersConversations() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val searchHint = context.getString(R.string.conversation_search_hint)
+        val items = listOf(
+            ConversationListItem("alpha", "Alpha topic", "First preview", false),
+            ConversationListItem("beta", "Beta topic", "Second preview", false),
+        )
+        composeRule.setContent {
+            NanobotTheme(darkTheme = false, dynamicColor = false) {
+                ConversationListDrawerContent(
+                    items = items,
+                    selectedKey = null,
+                    onSelect = {},
+                    onNewTopic = {},
+                    onOpenSettings = {},
+                    onTogglePinned = {},
+                    onRename = { _, _ -> },
+                    onArchive = {},
+                    onDelete = {},
+                )
+            }
+        }
+
+        // 初始状态搜索框收起，列表项直接呈现在顶栏下方。
+        composeRule.onAllNodesWithText(searchHint).assertCountEquals(0)
+        composeRule.onNodeWithText("Alpha topic").assertIsDisplayed()
+        composeRule.onNodeWithText("Beta topic").assertIsDisplayed()
+
+        // 点击顶栏搜索图标后展开搜索框，并实时按关键词过滤会话。
+        composeRule.onNodeWithContentDescription(searchHint).performClick()
+        composeRule.onNodeWithText(searchHint).assertIsDisplayed()
+        composeRule.onNodeWithText(searchHint).performTextInput("Alpha")
+        composeRule.onNodeWithText("Alpha topic").assertIsDisplayed()
+        composeRule.onAllNodesWithText("Beta topic").assertCountEquals(0)
+
+        // 再次点击顶栏搜索图标收起搜索框时，必须清空筛选并恢复完整列表。
+        composeRule.onNodeWithContentDescription(searchHint).performClick()
+        composeRule.onAllNodesWithText(searchHint).assertCountEquals(0)
+        composeRule.onNodeWithText("Beta topic").assertIsDisplayed()
+    }
+
+    @Test
+    fun pendingConversationDisablesMutationMenu() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        composeRule.setContent {
+            NanobotTheme(darkTheme = false, dynamicColor = false) {
+                ConversationListScreen(
+                    items = listOf(
+                        ConversationListItem(
+                            key = "session-pending",
+                            title = "Pending conversation",
+                            preview = "Waiting",
+                            pinned = false,
+                            pending = true,
+                        ),
+                    ),
+                    selectedKey = null,
+                    onBack = {},
+                    onSelect = {},
+                    onNewTopic = {},
+                    onTogglePinned = {},
+                    onRename = { _, _ -> },
+                    onArchive = {},
+                    onDelete = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithContentDescription(context.getString(R.string.topic_actions))
+            .assertIsNotEnabled()
+    }
+}

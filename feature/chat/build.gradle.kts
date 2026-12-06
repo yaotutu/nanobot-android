@@ -6,7 +6,7 @@ plugins {
 }
 
 android {
-    namespace = "com.nanobotkt.feature.chat"
+    namespace = "com.nanobot.android.feature.chat"
 
 
 

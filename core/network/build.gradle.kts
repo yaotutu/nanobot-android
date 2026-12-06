@@ -6,7 +6,7 @@ plugins {
 }
 
 android {
-    namespace = "com.nanobotkt.core.network"
+    namespace = "com.nanobot.android.core.network"
 
 
 

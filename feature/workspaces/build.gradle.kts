@@ -6,7 +6,7 @@ plugins {
 }
 
 android {
-    namespace = "com.nanobotkt.feature.workspaces"
+    namespace = "com.nanobot.android.feature.workspaces"
 
 
 

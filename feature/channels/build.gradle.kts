@@ -6,7 +6,7 @@ plugins {
 }
 
 android {
-    namespace = "com.nanobotkt.feature.channels"
+    namespace = "com.nanobot.android.feature.channels"
 
 
 

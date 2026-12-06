@@ -22,7 +22,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "nanobotkt"
+rootProject.name = "nanobot-android"
 
 include(
     ":app",

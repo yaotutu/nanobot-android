@@ -3,7 +3,7 @@ plugins {
 }
 
 android {
-    namespace = "com.nanobotkt.core.workspace"
+    namespace = "com.nanobot.android.core.workspace"
 
 
 }

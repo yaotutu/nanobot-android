@@ -1,17 +1,20 @@
 <div align="center">
 
-# NanobotKT
+# Nanobot Android
 
 **在 Android 手机和平板上使用 Nanobot。**
 
-使用 Kotlin 与 Jetpack Compose 构建的 [Nanobot](https://github.com/nanobot-ai/nanobot) 原生客户端，连接已有 Gateway，继续对话、查看 Agent 活动、管理会话。
+由社区维护、使用 Kotlin 与 Jetpack Compose 构建的 [Nanobot](https://github.com/nanobot-ai/nanobot) 非官方 Android 客户端，连接已有 Gateway，继续对话、查看 Agent 活动、管理会话。
 
 [![Android 7.0+](https://img.shields.io/badge/Android-7.0%2B-3DDC84?logo=android&logoColor=white)](#运行要求)
-[![Android Build](https://github.com/yaotutu/nanobotkt/actions/workflows/android-publish.yml/badge.svg?branch=main)](https://github.com/yaotutu/nanobotkt/actions/workflows/android-publish.yml?query=branch%3Amain)
+[![Android Build](https://github.com/yaotutu/nanobot-android/actions/workflows/android-publish.yml/badge.svg?branch=main)](https://github.com/yaotutu/nanobot-android/actions/workflows/android-publish.yml?query=branch%3Amain)
 
-[下载正式版](https://github.com/yaotutu/nanobotkt/releases/latest) · [下载测试版](https://github.com/yaotutu/nanobotkt/releases/tag/dev-latest) · [反馈问题](https://github.com/yaotutu/nanobotkt/issues)
+[下载正式版](https://github.com/yaotutu/nanobot-android/releases/latest) · [下载测试版](https://github.com/yaotutu/nanobot-android/releases/tag/dev-latest) · [反馈问题](https://github.com/yaotutu/nanobot-android/issues)
 
 </div>
+
+> [!NOTE]
+> **社区非官方客户端声明**：本项目是由社区独立开发与维护的第三方 Android 客户端，**并非 Nanobot 官方项目**，与 Nanobot 官方团队无隶属关系。客户端相关问题请在本仓库 [Issues](https://github.com/yaotutu/nanobot-android/issues) 反馈，请勿向上游官方仓库提交本客户端问题。
 
 ## 界面预览
 
@@ -51,7 +54,7 @@
 ## 下载与安装
 
 1. 准备一套设备可以访问的 Nanobot Gateway，并取得 Gateway 地址与 Bootstrap Secret。
-2. 从 [正式版](https://github.com/yaotutu/nanobotkt/releases/latest) 或 [测试版](https://github.com/yaotutu/nanobotkt/releases/tag/dev-latest) 下载 APK。设备架构不确定时，选 `app-universal-release.apk` 或 `app-universal-dev.apk`。
+2. 从 [正式版](https://github.com/yaotutu/nanobot-android/releases/latest) 或 [测试版](https://github.com/yaotutu/nanobot-android/releases/tag/dev-latest) 下载 APK。设备架构不确定时，选 `app-universal-release.apk` 或 `app-universal-dev.apk`。
 3. 在 Android 确认安装，打开应用并输入 Gateway 地址和 Bootstrap Secret。
 
 ### 选择更新渠道
@@ -136,4 +139,4 @@ feature/* -> core/*-contract
 
 ## 反馈与参与
 
-欢迎在 [Issues](https://github.com/yaotutu/nanobotkt/issues) 提交反馈。请附上应用版本、Android 版本、设备型号和复现步骤。截图或日志请先去除凭据、真实会话和个人数据。
+欢迎在 [Issues](https://github.com/yaotutu/nanobot-android/issues) 提交反馈。请附上应用版本、Android 版本、设备型号和复现步骤。截图或日志请先去除凭据、真实会话和个人数据。

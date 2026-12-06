@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "com.nanobotkt.core.designsystem"
+    namespace = "com.nanobot.android.core.designsystem"
 
 
 

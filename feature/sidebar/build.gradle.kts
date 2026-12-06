@@ -6,7 +6,7 @@ plugins {
 }
 
 android {
-    namespace = "com.nanobotkt.feature.sidebar"
+    namespace = "com.nanobot.android.feature.sidebar"
 
 
 

@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "com.nanobotkt.core.model"
+    namespace = "com.nanobot.android.core.model"
 
 
 

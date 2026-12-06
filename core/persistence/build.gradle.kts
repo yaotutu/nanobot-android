@@ -6,7 +6,7 @@ plugins {
 }
 
 android {
-    namespace = "com.nanobotkt.core.persistence"
+    namespace = "com.nanobot.android.core.persistence"
 
 
 

@@ -6,7 +6,7 @@ plugins {
 }
 
 android {
-    namespace = "com.nanobotkt.core.transport"
+    namespace = "com.nanobot.android.core.transport"
 
 
 

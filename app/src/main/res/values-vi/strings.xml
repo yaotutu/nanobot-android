@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">nanobotkt</string>
+    <string name="app_name">Nanobot</string>
     <string name="connecting_gateway">Đang kết nối tới cổng…</string>
     <string name="gateway_unreachable">Không thể kết nối cổng</string>
     <string name="retry">Thử lại</string>

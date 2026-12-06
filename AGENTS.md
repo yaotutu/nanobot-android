@@ -88,11 +88,11 @@ adb -s HGR496PP get-state
 adb -s HGR496PP shell getprop ro.product.model
 sh gradlew -PNANOBOT_SERVER_URL=http://192.168.55.195:8765 :app:assembleDebug --console=plain
 adb -s HGR496PP install -r app/build/outputs/apk/debug/app-universal-debug.apk
-adb -s HGR496PP shell am start -W -n com.nanobotkt.debug/com.nanobotkt.MainActivity
+adb -s HGR496PP shell am start -W -n com.nanobot.android.debug/com.nanobot.android.MainActivity
 ```
 
-- 验收前写清入口、前置条件、步骤和预期。核对包名 `com.nanobotkt.debug`、目标地址及受影响的 UI，检查崩溃、ANR、Force Finish 和异常进程死亡。
-- 端到端消息必须从平板发出，并在同一时间线确认发送与回复。进程恢复先回 HOME，再用 `adb -s HGR496PP shell am kill com.nanobotkt.debug`，核对旧 PID 消失、新 PID 出现及 `LaunchState: COLD`。
+- 验收前写清入口、前置条件、步骤和预期。核对包名 `com.nanobot.android.debug`、目标地址及受影响的 UI，检查崩溃、ANR、Force Finish 和异常进程死亡。
+- 端到端消息必须从平板发出，并在同一时间线确认发送与回复。进程恢复先回 HOME，再用 `adb -s HGR496PP shell am kill com.nanobot.android.debug`，核对旧 PID 消失、新 PID 出现及 `LaunchState: COLD`。
 - 优先使用只读导航与本地操作。真实 Gateway、Provider、渠道或 Automation 写入只做已授权的动作，记录实际影响。证据脱敏后留在仓库外，历史专项参考 [SMOKE_TEST.md](docs/SMOKE_TEST.md)。
 - 平板不可用、安装失败或验收未通过时，报告具体缺口，暂停暂存、提交和推送。
 
