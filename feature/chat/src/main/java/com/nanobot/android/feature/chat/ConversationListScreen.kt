@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -51,8 +52,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -522,23 +521,27 @@ private fun ConversationRow(
         MaterialTheme.colorScheme.onSurfaceVariant
     }
 
-    // 列表以标题为扫描起点；20dp 圆角胶囊选中态与工作区标签提供层次，同时严格保持固定行高。
     val unreadLabel = stringResource(R.string.conversation_unread)
-    ListItem(
+    val workspaceName = item.workspaceName.orEmpty()
+    val metadata = item.preview.ifBlank { workspaceName }
+    // 单标题行至少 54dp，双行靠文字列的对称留白拉开密度，字体放大时允许自然增高。
+    // 整组文字与尾部操作垂直居中，只有标题时也不会为摘要预留空位。
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 10.dp, vertical = 2.dp)
+            .padding(horizontal = 10.dp, vertical = 3.dp)
             .clip(RoundedCornerShape(20.dp))
+            .background(containerColor)
             // 同一个列表项播报未读，装饰圆点不单独占用读屏焦点。
             .then(if (item.unread) Modifier.semantics { stateDescription = unreadLabel } else Modifier)
             // 已归档会话需要先明确恢复再打开，避免点击后被 Root 的选择校验切回其他会话。
-            .then(if (onClick == null) Modifier else Modifier.selectable(selected = selected, onClick = onClick)),
-        colors = ListItemDefaults.colors(
-            containerColor = containerColor,
-            headlineColor = headlineColor,
-            supportingColor = secondaryTextColor,
-        ),
-        headlineContent = {
+            .then(if (onClick == null) Modifier else Modifier.selectable(selected = selected, onClick = onClick))
+            .heightIn(min = 54.dp)
+            .padding(start = 16.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Column(Modifier.weight(1f).padding(vertical = 11.dp)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -549,94 +552,91 @@ private fun ConversationRow(
                 }
                 Text(
                     text = item.title,
+                    color = headlineColor,
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = if (selected || item.unread) FontWeight.SemiBold else FontWeight.Normal,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-        },
-        supportingContent = {
-            // 始终保留一行摘要槽；工作区药丸使用 labelSmall（与 bodySmall 同为 16sp 行高）
-            // 加上 0dp 纵向内边距，确保无论是否显示工作区标签，整行高度都完全一致。
-            val workspaceName = item.workspaceName.orEmpty()
-            val showWorkspaceBesidePreview = item.preview.isNotBlank() && workspaceName.isNotBlank()
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                val metadataStyle = MaterialTheme.typography.bodySmall
-                Text(
-                    text = item.preview.ifBlank { workspaceName },
-                    modifier = Modifier.weight(1f),
-                    style = metadataStyle,
-                    color = secondaryTextColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (showWorkspaceBesidePreview) {
-                    Surface(
-                        shape = CircleShape,
-                        color = if (selected) {
-                            MaterialTheme.colorScheme.surface.copy(alpha = 0.65f)
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerHigh
-                        },
-                    ) {
-                        Text(
-                            text = workspaceName,
-                            modifier = Modifier
-                                .widthIn(max = 96.dp)
-                                .padding(horizontal = 7.dp, vertical = 0.dp),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = secondaryTextColor,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+            // 摘要缺失时用工作区名称提供上下文，两项都为空时直接省掉第二行。
+            if (metadata.isNotBlank()) {
+                val showWorkspaceBesidePreview = item.preview.isNotBlank() && workspaceName.isNotBlank()
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    val metadataStyle = MaterialTheme.typography.bodySmall
+                    Text(
+                        text = metadata,
+                        modifier = Modifier.weight(1f),
+                        style = metadataStyle,
+                        color = secondaryTextColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (showWorkspaceBesidePreview) {
+                        Surface(
+                            shape = CircleShape,
+                            color = if (selected) {
+                                MaterialTheme.colorScheme.surface.copy(alpha = 0.65f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerHigh
+                            },
+                        ) {
+                            Text(
+                                text = workspaceName,
+                                modifier = Modifier
+                                    .widthIn(max = 96.dp)
+                                    .padding(horizontal = 7.dp, vertical = 0.dp),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = secondaryTextColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
             }
-        },
-        trailingContent = {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                // 仅显示有信息量的置顶标记；普通会话不重复占用左侧标题空间。
-                if (item.pinned) {
-                    Icon(
-                        Icons.Rounded.PushPin,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                when {
-                    item.pending || item.running -> CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp,
-                    )
-                }
-                ConversationActionsMenu(
-                    item = item,
-                    expanded = menuOpen,
-                    enabled = !item.pending,
-                    onExpand = { menuOpen = true },
-                    onDismiss = { menuOpen = false },
-                    onAction = { action ->
-                        // 先记录动作并关闭 Popup；真正的 mutation 由上面的 LaunchedEffect 在关闭重组
-                        // 提交后执行，避免置顶导致行跨分组移动时 Popup 与列表同时销毁/重建。
-                        deferredMenuAction = action
-                        menuOpen = false
-                    },
-                    onTogglePinned = onTogglePinned,
-                    onRename = onRename,
-                    onArchive = onArchive,
-                    onDelete = onDelete,
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            // 仅显示有信息量的置顶标记；普通会话不重复占用左侧标题空间。
+            if (item.pinned) {
+                Icon(
+                    Icons.Rounded.PushPin,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-        },
-    )
+            when {
+                item.pending || item.running -> CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    strokeWidth = 2.dp,
+                )
+            }
+            ConversationActionsMenu(
+                item = item,
+                expanded = menuOpen,
+                enabled = !item.pending,
+                onExpand = { menuOpen = true },
+                onDismiss = { menuOpen = false },
+                onAction = { action ->
+                    // 先记录动作并关闭 Popup；真正的 mutation 由上面的 LaunchedEffect 在关闭重组
+                    // 提交后执行，避免置顶导致行跨分组移动时 Popup 与列表同时销毁/重建。
+                    deferredMenuAction = action
+                    menuOpen = false
+                },
+                onTogglePinned = onTogglePinned,
+                onRename = onRename,
+                onArchive = onArchive,
+                onDelete = onDelete,
+            )
+        }
+    }
 }
 
 @Composable

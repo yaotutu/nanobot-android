@@ -30,7 +30,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * 锁定会话列表迁移到 Material 3 ListItem 后的关键行为边界。
+ * 锁定会话列表的布局及关键交互边界。
  *
  * 测试只渲染本地 UI 模型，并通过回调记录选择和置顶请求；它不会读取 Sidebar 状态、修改
  * Gateway 会话或触发 WebSocket，因此可以在模拟器上安全验证列表组件而不产生真实数据副作用。
@@ -122,11 +122,11 @@ class ConversationListScreenUiTest {
     }
 
     @Test
-    fun recentRowsKeepTheSameHeightWithDifferentMetadata() {
+    fun titleOnlyRowIsCompactAndVerticallyCentered() {
         val items = listOf(
             ConversationListItem("with-workspace", "With workspace", "Recent reply", false, workspaceName = "Research"),
             ConversationListItem("preview-only", "Preview only", "Another reply", false),
-            ConversationListItem("empty-preview", "Empty preview", "", false),
+            ConversationListItem("empty-preview", "Empty preview", "  ", false),
         )
         composeRule.setContent {
             NanobotTheme(darkTheme = false, dynamicColor = false) {
@@ -144,14 +144,19 @@ class ConversationListScreenUiTest {
             }
         }
 
-        // 量取整行的点击边界，避免只比较文字高度而漏掉多行模板附加的留白。
+        // 对比整行的点击边界，并在未合并语义树中检查标题相对整行的位置。
         val heights = items.map { item ->
             composeRule.onNodeWithText(item.title)
                 .assertIsDisplayed()
                 .assertHasClickAction()
                 .fetchSemanticsNode().boundsInRoot.height
         }
-        assertEquals(1, heights.distinct().size)
+        assertEquals(heights[0], heights[1], 1f)
+        assertTrue(heights[2] < heights[1])
+        val row = composeRule.onNodeWithText("Empty preview").fetchSemanticsNode().boundsInRoot
+        val title = composeRule.onNodeWithText("Empty preview", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        assertEquals(row.center.y, title.center.y, 1f)
     }
 
     @Test
