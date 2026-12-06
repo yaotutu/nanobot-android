@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -405,8 +406,9 @@ private fun ConversationListContent(
             )
         }
 
+        // ModalDrawerSheet 与宽屏常驻侧栏已经处理系统栏边距，这里仅补 imePadding 让搜索会话时可滚出全部结果。
         LazyColumn(
-            modifier = Modifier.fillMaxWidth().weight(1f),
+            modifier = Modifier.fillMaxWidth().weight(1f).imePadding(),
             contentPadding = PaddingValues(bottom = 16.dp),
         ) {
             if (filtered.isEmpty()) {

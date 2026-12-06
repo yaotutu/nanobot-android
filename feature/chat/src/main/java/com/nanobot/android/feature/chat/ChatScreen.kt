@@ -14,6 +14,7 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,8 +25,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material3.AlertDialog
@@ -736,19 +739,28 @@ private fun ChatLoadFailure(
 
 @Composable
 internal fun EmptyChat(modifier: Modifier = Modifier) {
-    // 新主题空会话展示品牌徽章与清晰欢迎提示，让空白视图成为有温度的起点而非冷冰冰的空页。
-    Box(modifier = modifier, contentAlignment = Alignment.Center) {
-        NanobotEmptyState(
-            title = stringResource(R.string.empty_title),
-            description = stringResource(R.string.empty_body),
-            icon = {
-                Icon(
-                    painter = painterResource(DesignR.drawable.nanobot_mark),
-                    contentDescription = null,
-                    modifier = Modifier.size(36.dp),
-                    tint = Color.Unspecified,
-                )
-            },
-        )
+    // 常规高度下居中展示欢迎态；软键盘弹出压缩可视区域后允许垂直滚动，防止图标与文案被裁切。
+    BoxWithConstraints(modifier = modifier) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .heightIn(min = maxHeight)
+                .padding(vertical = 16.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            NanobotEmptyState(
+                title = stringResource(R.string.empty_title),
+                description = stringResource(R.string.empty_body),
+                icon = {
+                    Icon(
+                        painter = painterResource(DesignR.drawable.nanobot_mark),
+                        contentDescription = null,
+                        modifier = Modifier.size(36.dp),
+                        tint = Color.Unspecified,
+                    )
+                },
+            )
+        }
     }
 }

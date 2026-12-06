@@ -22,6 +22,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -62,6 +63,19 @@ internal fun MessageList(
         if (autoFollow && timelineItems.isNotEmpty()) {
             listState.scrollToTimelineBottom(timelineStartIndex + timelineItems.lastIndex)
         }
+    }
+    // 软键盘弹出或输入栏增高会压缩消息列表视口；由于 LazyColumn 默认从顶部锚定，
+    // 原本停留在底部的会话必须在视口缩小时同步滚回尾部，避免最新消息被键盘和输入栏遮挡。
+    LaunchedEffect(listState, autoFollow, timelineStartIndex, timelineItems.size) {
+        if (!autoFollow || timelineItems.isEmpty()) return@LaunchedEffect
+        var previousHeight = listState.layoutInfo.viewportSize.height
+        snapshotFlow { listState.layoutInfo.viewportSize.height }
+            .collect { height ->
+                if (height > 0 && previousHeight > 0 && height < previousHeight) {
+                    listState.scrollToTimelineBottom(timelineStartIndex + timelineItems.lastIndex)
+                }
+                previousHeight = height
+            }
     }
 
     LazyColumn(
