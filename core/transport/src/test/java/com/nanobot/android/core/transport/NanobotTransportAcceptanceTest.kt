@@ -26,6 +26,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
@@ -37,6 +38,7 @@ class NanobotTransportAcceptanceTest {
     private val receivedFrames = Channel<String>(Channel.UNLIMITED)
     private val serverSocket = AtomicReference<WebSocket?>()
     private val serverSockets = CopyOnWriteArrayList<WebSocket>()
+    private val tearingDown = AtomicBoolean(false)
     private val json = Json {
         ignoreUnknownKeys = true
         explicitNulls = false
@@ -45,6 +47,7 @@ class NanobotTransportAcceptanceTest {
 
     @Before
     fun setUp() {
+        tearingDown.set(false)
         server = MockWebServer()
         server.start()
         client = OkHttpClient()
@@ -58,6 +61,9 @@ class NanobotTransportAcceptanceTest {
 
     @After
     fun tearDown() {
+        // 先置位 tearingDown 再遍历 close(1000, ...)，配合 onOpen 与 onClosing 中的握手应答，
+        // 既避免 MockWebServer 服务端 RealWebSocket 调用 cancel() 触发空指针，也防止读线程滞留导致 shutdown() 超时。
+        tearingDown.set(true)
         transport.close()
         serverSockets.forEach { it.close(1000, "test_done") }
         serverSockets.clear()
@@ -624,6 +630,15 @@ class NanobotTransportAcceptanceTest {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 serverSocket.set(webSocket)
                 serverSockets += webSocket
+                if (tearingDown.get()) {
+                    // 清理阶段若遇到晚到的服务端握手回调，立即发起 close 释放 MockWebServer 读线程。
+                    webSocket.close(1000, "test_done")
+                }
+            }
+
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                // 收到客户端关闭帧时主动完成关闭握手，避免服务端读线程滞留导致 MockWebServer.shutdown() 超时。
+                webSocket.close(1000, "client_closing")
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {

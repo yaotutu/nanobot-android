@@ -190,6 +190,11 @@ class NanobotTransportSystemCommandTest {
                         serverSocket.set(webSocket)
                     }
 
+                    override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                        // 收到客户端关闭帧时主动完成关闭握手，避免服务端读线程滞留导致 MockWebServer.shutdown() 超时。
+                        webSocket.close(1000, "client_closing")
+                    }
+
                     override fun onMessage(webSocket: WebSocket, text: String) {
                         receivedFrames.trySend(text)
                     }
