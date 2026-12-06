@@ -88,15 +88,13 @@ android {
             buildConfigField("String", "NANOBOT_SERVER_URL", configuredServerUrl.getOrElse(defaultServerUrl).asBuildConfigString())
         }
         create("dev") {
-            // dev 与正式版故意使用同一个 applicationId（com.nanobot.android）和同一份稳定签名。
-            // 这样测试版和正式版都能在 versionCode 递增时直接覆盖旧 APK，不再维护两套安装渠道。
+            // dev 与正式版使用同一个 applicationId（com.nanobot.android）和同一份稳定签名，
+            // 并直接继承 release 的 R8 代码与资源裁剪配置，使测试包体积与运行时行为和正式版完全一致。
             // dev 仍保留 -dev 版本名后缀，方便用户识别当前安装的是测试构建。
             // 没有 Secrets 的本地构建/PR 仍允许回退到 debug keystore，但这类 APK 只能做验证，
             // 不能替代真正发布包，否则用户会遇到“签名不一致，无法覆盖安装”。
             initWith(getByName("release"))
             versionNameSuffix = "-dev"
-            isMinifyEnabled = false
-            isShrinkResources = false
             signingConfig = if (hasReleaseKeystore) {
                 signingConfigs.getByName("release")
             } else {
