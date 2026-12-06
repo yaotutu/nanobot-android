@@ -1,7 +1,12 @@
 package com.nanobotkt.feature.chat
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,12 +31,16 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.TopAppBarDefaults
@@ -68,7 +77,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nanobotkt.core.designsystem.NanobotMotion
-import com.nanobotkt.core.designsystem.NanobotNavigationRow
 import com.nanobotkt.core.designsystem.NanobotRowDivider
 import com.nanobotkt.core.designsystem.NanobotSectionHeader
 import com.nanobotkt.core.designsystem.NanobotSearchBar
@@ -149,21 +157,36 @@ fun ConversationListDrawerContent(
     queryState: TextFieldState = rememberTextFieldState(),
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainer,
 ) {
-    // 归档是会话导航的子页。两种列表分别保存搜索词，避免切换时继承隐藏结果的筛选。
+    // 归档是会话导航的子页，搜索栏默认收起以腾出垂直空间。两种列表分别保存搜索词，
+    // 当状态恢复后仍携带非空搜索词时保持展开，避免用户在不知情的情况下看到被隐藏筛选后的列表。
     var archivedMode by rememberSaveable { mutableStateOf(false) }
+    var searchExpanded by rememberSaveable { mutableStateOf(false) }
     val archiveQuery = rememberTextFieldState()
+    val activeQuery = if (archivedMode) archiveQuery else queryState
+    val searchVisible = searchExpanded || activeQuery.text.isNotEmpty()
+    fun closeSearch() {
+        activeQuery.clearText()
+        searchExpanded = false
+    }
     fun closeArchive() {
+        searchExpanded = false
         archivedMode = false
     }
+    // 归档与搜索共用系统返回键：后注册的搜索处理优先拦截，先收起搜索并清空筛选，再退出归档视图。
     BackHandler(enabled = paneVisible && archivedMode, onBack = ::closeArchive)
+    BackHandler(enabled = paneVisible && searchVisible, onBack = ::closeSearch)
     Column(modifier = Modifier.fillMaxSize()) {
         // Drawer 不是 BottomSheet，不能依赖聊天页底部已经移除的会话入口。
-        // 会话抽屉和宽屏会话栏共用标题栏，统一承载新建会话及全局设置入口。
+        // 会话抽屉和宽屏会话栏共用标题栏，将低频的搜索、归档与设置以及高优先级新建收敛到同一行。
         TopAppBar(
             title = {
-                Text(stringResource(
-                    if (archivedMode) R.string.conversation_archived_title else R.string.conversation_list_title,
-                ))
+                Text(
+                    text = stringResource(
+                        if (archivedMode) R.string.conversation_archived_title else R.string.conversation_list_title,
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             },
             navigationIcon = {
                 if (archivedMode) IconButton(onClick = ::closeArchive) {
@@ -174,8 +197,56 @@ fun ConversationListDrawerContent(
                 }
             },
             actions = {
+                // 搜索按钮固定使用 conversation_search_hint 作为无障碍标签，避免与展开后搜索框内部的 clear_search 语义冲突。
+                IconButton(
+                    onClick = {
+                        if (searchVisible) closeSearch() else searchExpanded = true
+                    },
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = stringResource(R.string.conversation_search_hint),
+                        tint = if (searchVisible) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                }
                 if (archivedMode) return@TopAppBar
-                // 新建会话收敛为带主色容器底的加号图标按钮，避免顶栏文字胶囊过宽导致右侧操作拥挤。
+                // 归档图标仅在存在已归档会话时显示数字徽标，零归档时保持顶栏清爽不抢视觉重心。
+                IconButton(
+                    onClick = {
+                        searchExpanded = false
+                        archivedMode = true
+                    },
+                ) {
+                    BadgedBox(
+                        badge = {
+                            if (archivedItems.isNotEmpty()) {
+                                Badge {
+                                    Text(
+                                        text = if (archivedItems.size > 99) "99+" else archivedItems.size.toString(),
+                                    )
+                                }
+                            }
+                        },
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Archive,
+                            contentDescription = stringResource(R.string.conversation_archived_title),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                IconButton(onClick = onOpenSettings) {
+                    Icon(
+                        imageVector = Icons.Outlined.Settings,
+                        contentDescription = stringResource(R.string.system_settings),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                // 新建会话收敛为带主色容器底的加号图标按钮并置于最右锚点，与左侧低频工具图标形成清晰主次区分。
                 FilledTonalIconButton(
                     onClick = onNewTopic,
                     colors = IconButtonDefaults.filledTonalIconButtonColors(
@@ -186,13 +257,6 @@ fun ConversationListDrawerContent(
                     Icon(
                         imageVector = Icons.Rounded.Add,
                         contentDescription = stringResource(R.string.conversation_new_topic),
-                    )
-                }
-                IconButton(onClick = onOpenSettings) {
-                    Icon(
-                        imageVector = Icons.Outlined.Settings,
-                        contentDescription = stringResource(R.string.system_settings),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             },
@@ -215,13 +279,8 @@ fun ConversationListDrawerContent(
             onDelete = onDelete,
             showHeader = false,
             archivedMode = archivedMode,
-            queryState = if (archivedMode) archiveQuery else queryState,
-            // 搜索栏紧贴标题栏，归档入口作为工具行跟在搜索栏下方，让高频检索优先触达。
-            belowSearchContent = if (!archivedMode) {
-                { ArchivedConversationsEntry(archivedItems.size) { archivedMode = true } }
-            } else {
-                null
-            },
+            searchVisible = searchVisible,
+            queryState = activeQuery,
             // 导航容器从标题贯穿到列表底部，独立会话页仍沿用自己的页面背景。
             containerColor = containerColor,
             modifier = Modifier
@@ -246,11 +305,18 @@ private fun ConversationListContent(
     modifier: Modifier = Modifier,
     showHeader: Boolean,
     archivedMode: Boolean = false,
+    searchVisible: Boolean = false,
     queryState: TextFieldState = rememberTextFieldState(),
-    belowSearchContent: (@Composable () -> Unit)? = null,
     containerColor: Color = MaterialTheme.colorScheme.background,
 ) {
     val query = queryState.text.toString()
+    // 独立会话页自带 TopAppBar，在本地维护搜索展开状态；抽屉/常驻栏则由外层顶栏状态控制。
+    var standaloneSearchExpanded by rememberSaveable { mutableStateOf(false) }
+    val effectiveSearchVisible = if (showHeader) {
+        standaloneSearchExpanded || query.isNotEmpty()
+    } else {
+        searchVisible
+    }
     // 输入仅属于当前 UI 实例；关闭 Sheet 后不会写入业务状态，也不会改变会话选择。
     var renameTarget by remember { mutableStateOf<ConversationListItem?>(null) }
     var deleteTarget by remember { mutableStateOf<ConversationListItem?>(null) }
@@ -283,6 +349,26 @@ private fun ConversationListContent(
                     }
                 },
                 actions = {
+                    IconButton(
+                        onClick = {
+                            if (effectiveSearchVisible) {
+                                queryState.clearText()
+                                standaloneSearchExpanded = false
+                            } else {
+                                standaloneSearchExpanded = true
+                            }
+                        },
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = stringResource(R.string.conversation_search_hint),
+                            tint = if (effectiveSearchVisible) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        )
+                    }
                     IconButton(onClick = onNewTopic) {
                         Icon(
                             Icons.Rounded.Add,
@@ -293,24 +379,31 @@ private fun ConversationListContent(
             )
         }
 
-        // 浅色下让搜索栏使用纯白 surfaceContainerLowest 浮在侧栏底色上；深色下使用高亮容器保持可见边界。
-        val isLightSurface = MaterialTheme.colorScheme.surface.luminance() > 0.5f
-        val searchContainerColor = if (isLightSurface) {
-            MaterialTheme.colorScheme.surfaceContainerLowest
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerHigh
+        // 搜索栏改为按需从顶栏下方展开/收起，默认不占用列表首屏空间。
+        AnimatedVisibility(
+            visible = effectiveSearchVisible,
+            enter = expandVertically(animationSpec = NanobotMotion.spatialFast()) +
+                fadeIn(animationSpec = NanobotMotion.effectsFast()),
+            exit = shrinkVertically(animationSpec = NanobotMotion.spatialFast()) +
+                fadeOut(animationSpec = NanobotMotion.effectsFast()),
+        ) {
+            // 浅色下让搜索栏使用纯白 surfaceContainerLowest 浮在侧栏底色上；深色下使用高亮容器保持可见边界。
+            val isLightSurface = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+            val searchContainerColor = if (isLightSurface) {
+                MaterialTheme.colorScheme.surfaceContainerLowest
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerHigh
+            }
+            NanobotSearchBar(
+                state = queryState,
+                placeholder = stringResource(R.string.conversation_search_hint),
+                clearContentDescription = stringResource(R.string.clear_search),
+                containerColor = searchContainerColor,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+            )
         }
-        NanobotSearchBar(
-            state = queryState,
-            placeholder = stringResource(R.string.conversation_search_hint),
-            clearContentDescription = stringResource(R.string.clear_search),
-            containerColor = searchContainerColor,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 6.dp),
-        )
-
-        belowSearchContent?.invoke()
 
         LazyColumn(
             modifier = Modifier.fillMaxWidth().weight(1f),
@@ -384,41 +477,6 @@ private fun ConversationListContent(
             },
         )
     }
-}
-
-@Composable
-private fun ArchivedConversationsEntry(
-    count: Int,
-    onClick: () -> Unit,
-) {
-    // 归档入口是会话导航的一部分，复用统一平面导航行；数量用圆形药丸承载以保持清晰层次。
-    NanobotNavigationRow(
-        headline = stringResource(R.string.conversation_archived_title),
-        trailingContent = {
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            ) {
-                Text(
-                    text = count.toString(),
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        },
-        modifier = Modifier
-            .padding(horizontal = 10.dp, vertical = 2.dp)
-            .clip(RoundedCornerShape(16.dp)),
-        onClick = onClick,
-        leadingContent = {
-            Icon(
-                Icons.Rounded.Archive,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        },
-    )
 }
 
 @Composable

@@ -18,6 +18,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.nanobotkt.core.designsystem.NanobotTheme
@@ -95,14 +96,22 @@ class ConversationListScreenUiTest {
             }
         }
 
-        // Drawer 自己必须提供带无障碍语义的新建加号按钮与设置入口，避免图标化后语义丢失或互相遮挡。
+        // 顶栏必须集中承载搜索、归档、设置与新建操作，且默认收起搜索栏以节省垂直空间。
         composeRule.onNodeWithText(context.getString(R.string.conversation_list_title))
             .assertIsDisplayed()
+        composeRule.onAllNodesWithText(context.getString(R.string.conversation_search_hint))
+            .assertCountEquals(0)
+        composeRule.onNodeWithContentDescription(context.getString(R.string.conversation_search_hint))
+            .assertIsDisplayed()
+            .assertHasClickAction()
+        composeRule.onNodeWithContentDescription(context.getString(R.string.conversation_archived_title))
+            .assertIsDisplayed()
+            .assertHasClickAction()
         composeRule.onNodeWithContentDescription(context.getString(R.string.conversation_new_topic))
             .assertIsDisplayed()
             .assertHasClickAction()
             .performClick()
-        // 设置和新建必须各自触发自己的回调，避免两个入口互相遮挡。
+        // 设置和新建必须各自触发自己的回调，避免顶栏多个图标按钮互相遮挡。
         composeRule.onNodeWithContentDescription(context.getString(R.string.system_settings))
             .assertIsDisplayed().assertHasClickAction().performClick()
         composeRule.runOnIdle {
@@ -269,12 +278,54 @@ class ConversationListScreenUiTest {
             }
         }
 
-        // 空的活跃列表也必须显示归档入口，恢复走现有 Sidebar 回调。
-        composeRule.onNodeWithText(context.getString(R.string.conversation_archived_title)).performClick()
+        // 空的活跃列表也必须能在顶栏点击归档图标进入归档页，恢复走现有 Sidebar 回调。
+        composeRule.onNodeWithContentDescription(context.getString(R.string.conversation_archived_title)).performClick()
         composeRule.onNodeWithText("Archived sample").assertIsDisplayed()
         composeRule.onNodeWithContentDescription(context.getString(R.string.topic_actions)).performClick()
         composeRule.onNodeWithText(context.getString(R.string.conversation_unarchive)).performClick()
         composeRule.runOnIdle { assertEquals("archived", restored.get()) }
+    }
+
+    @Test
+    fun drawerTogglesSearchFromTopBarAndFiltersConversations() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val searchHint = context.getString(R.string.conversation_search_hint)
+        val items = listOf(
+            ConversationListItem("alpha", "Alpha topic", "First preview", false),
+            ConversationListItem("beta", "Beta topic", "Second preview", false),
+        )
+        composeRule.setContent {
+            NanobotTheme(darkTheme = false, dynamicColor = false) {
+                ConversationListDrawerContent(
+                    items = items,
+                    selectedKey = null,
+                    onSelect = {},
+                    onNewTopic = {},
+                    onOpenSettings = {},
+                    onTogglePinned = {},
+                    onRename = { _, _ -> },
+                    onArchive = {},
+                    onDelete = {},
+                )
+            }
+        }
+
+        // 初始状态搜索框收起，列表项直接呈现在顶栏下方。
+        composeRule.onAllNodesWithText(searchHint).assertCountEquals(0)
+        composeRule.onNodeWithText("Alpha topic").assertIsDisplayed()
+        composeRule.onNodeWithText("Beta topic").assertIsDisplayed()
+
+        // 点击顶栏搜索图标后展开搜索框，并实时按关键词过滤会话。
+        composeRule.onNodeWithContentDescription(searchHint).performClick()
+        composeRule.onNodeWithText(searchHint).assertIsDisplayed()
+        composeRule.onNodeWithText(searchHint).performTextInput("Alpha")
+        composeRule.onNodeWithText("Alpha topic").assertIsDisplayed()
+        composeRule.onAllNodesWithText("Beta topic").assertCountEquals(0)
+
+        // 再次点击顶栏搜索图标收起搜索框时，必须清空筛选并恢复完整列表。
+        composeRule.onNodeWithContentDescription(searchHint).performClick()
+        composeRule.onAllNodesWithText(searchHint).assertCountEquals(0)
+        composeRule.onNodeWithText("Beta topic").assertIsDisplayed()
     }
 
     @Test
