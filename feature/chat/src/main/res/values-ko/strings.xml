@@ -112,7 +112,6 @@
     <string name="conversation_list_title">대화</string>
     <string name="conversation_search_hint">대화 검색</string>
     <string name="clear_search">검색 지우기</string>
-    <string name="conversation_pinned_section">고정됨</string>
     <string name="conversation_recent_section">최근</string>
     <string name="conversation_empty">아직 대화가 없습니다.</string>
     <string name="conversation_no_results">일치하는 대화가 없습니다.</string>

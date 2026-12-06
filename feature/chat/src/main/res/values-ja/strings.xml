@@ -112,7 +112,6 @@
     <string name="conversation_list_title">会話</string>
     <string name="conversation_search_hint">会話を検索</string>
     <string name="clear_search">検索をクリア</string>
-    <string name="conversation_pinned_section">ピン留め済み</string>
     <string name="conversation_recent_section">最近</string>
     <string name="conversation_empty">まだ会話はありません。</string>
     <string name="conversation_no_results">一致する会話はありません。</string>

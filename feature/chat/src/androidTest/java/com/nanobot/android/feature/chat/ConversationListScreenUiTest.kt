@@ -24,6 +24,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.nanobot.android.core.designsystem.NanobotTheme
 import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -205,6 +206,7 @@ class ConversationListScreenUiTest {
     fun pinningMovesItemAfterMenuDismissAndListRemainsInteractive() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val selectedKey = AtomicReference<String?>(null)
+        val pinnedState = AtomicReference(false)
 
         composeRule.setContent {
             var items by remember {
@@ -233,10 +235,12 @@ class ConversationListScreenUiTest {
                     onSelect = { selectedKey.set(it.key) },
                     onNewTopic = {},
                     onTogglePinned = { key ->
-                        // 模拟 Root 收到 optimistic Sidebar 状态后立即把行移入 pinned 分区。
+                        // 模拟 Root 收到 optimistic Sidebar 状态后立即把行移入 pinned 分区，
+                        // 并同步记录 session-1 的置顶态供断言核对（置顶不再单独渲染分组标题）。
                         items = items.map { item ->
                             if (item.key == key) item.copy(pinned = !item.pinned) else item
                         }
+                        pinnedState.set(items.first { it.key == "session-1" }.pinned)
                     },
                     onRename = { _, _ -> },
                     onArchive = {},
@@ -250,7 +254,7 @@ class ConversationListScreenUiTest {
         composeRule.onNodeWithText(context.getString(R.string.pin)).performClick()
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithText(context.getString(R.string.conversation_pinned_section)).assertIsDisplayed()
+        composeRule.runOnIdle { assertTrue(pinnedState.get()) }
         composeRule.onAllNodesWithText(context.getString(R.string.pin)).assertCountEquals(0)
         // Popup 已经退出后，列表中的其他行仍能正常消费点击，锁定“置顶后列表卡死”的回归边界。
         composeRule.onNodeWithText("Still clickable").performClick()

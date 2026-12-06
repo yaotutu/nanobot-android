@@ -79,7 +79,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nanobot.android.core.designsystem.NanobotMotion
 import com.nanobot.android.core.designsystem.NanobotRowDivider
-import com.nanobot.android.core.designsystem.NanobotSectionHeader
 import com.nanobot.android.core.designsystem.NanobotSearchBar
 
 /**
@@ -423,7 +422,7 @@ private fun ConversationListContent(
                 }
             } else {
                 if (pinned.isNotEmpty()) {
-                    item { ConversationSectionHeader(stringResource(R.string.conversation_pinned_section)) }
+                    // 置顶项已通过行尾图钉图标与底部分隔线区分层级，不再重复渲染“置顶会话”分组标题。
                     items(pinned, key = ConversationListItem::key) { item ->
                         ConversationRow(
                             item = item,
@@ -479,14 +478,6 @@ private fun ConversationListContent(
             },
         )
     }
-}
-
-@Composable
-private fun ConversationSectionHeader(
-    text: String,
-    modifier: Modifier = Modifier,
-) {
-    NanobotSectionHeader(text = text, modifier = modifier)
 }
 
 @Composable

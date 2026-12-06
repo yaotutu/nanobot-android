@@ -112,7 +112,6 @@
     <string name="conversation_list_title">Percakapan</string>
     <string name="conversation_search_hint">Cari percakapan</string>
     <string name="clear_search">Hapus pencarian</string>
-    <string name="conversation_pinned_section">Disematkan</string>
     <string name="conversation_recent_section">Terbaru</string>
     <string name="conversation_empty">Belum ada percakapan.</string>
     <string name="conversation_no_results">Tidak ada percakapan yang cocok.</string>

@@ -116,7 +116,6 @@
     <string name="conversation_list_title">Conversaciones</string>
     <string name="conversation_search_hint">Buscar conversaciones</string>
     <string name="clear_search">Borrar búsqueda</string>
-    <string name="conversation_pinned_section">Fijadas</string>
     <string name="conversation_recent_section">Recientes</string>
     <string name="conversation_empty">Aún no hay conversaciones.</string>
     <string name="conversation_no_results">No hay conversaciones coincidentes.</string>

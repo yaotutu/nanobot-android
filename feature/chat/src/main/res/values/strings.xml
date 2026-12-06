@@ -28,7 +28,6 @@
     <string name="conversation_archive_back">Back to conversations</string>
     <string name="conversation_search_hint">Search conversations</string>
     <string name="clear_search">Clear search</string>
-    <string name="conversation_pinned_section">Pinned</string>
     <string name="conversation_recent_section">Recent</string>
     <string name="conversation_empty">No conversations yet.</string>
     <string name="conversation_no_results">No matching conversations.</string>
