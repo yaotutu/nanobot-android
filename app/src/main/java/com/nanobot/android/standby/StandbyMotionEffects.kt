@@ -79,7 +79,9 @@ internal fun DrawScope.drawStandbyMotionEffect(
                     StandbyMotion.Waking, StandbyMotion.PoweringDown -> .32f
                     else -> .60f
                 }
-                drawCircle(ink.copy(alpha = alpha * (1f - phase)), radius * (1.045f + extent * .30f),
+                // 先亮起、再扩散隐去，环回到起点时已经透明，避免状态环突然闪回。
+                val visibility = sin(phase * PI.toFloat()) * (1f - phase * .55f)
+                drawCircle(ink.copy(alpha = alpha * visibility), radius * (1.045f + extent * .30f),
                     center, style = Stroke(radius * .034f))
             }
         }
@@ -112,10 +114,12 @@ internal fun DrawScope.drawStandbyMotionEffect(
                 val angle = index * Turn / count + if (motion == StandbyMotion.Playful) cycle else -.4f
                 val progress = if (running) (fraction + (index % 4) * .06f) % 1f else .36f
                 val alpha = sin(progress * PI.toFloat())
-                val mark = center + polar(radius * (1.04f + progress * .34f), angle)
+                // 粒子离开圆脸时速度较快，向外扩散时逐渐减速。
+                val distance = progress * (2f - progress)
+                val mark = center + polar(radius * (1.04f + distance * .34f), angle)
                 if (colorBurst) {
                     val color = AccentColors[index % AccentColors.size].copy(alpha = alpha)
-                    drawCircle(color, radius * (.024f + index % 3 * .009f), mark)
+                    drawCircle(color, radius * (.024f + index % 3 * .009f) * (1f - progress * .34f), mark)
                 } else {
                     drawLine(ink.copy(alpha = alpha * .75f), mark, mark + polar(radius * .07f, angle),
                         radius * .024f, StrokeCap.Round)
