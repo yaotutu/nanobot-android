@@ -4,17 +4,10 @@ import android.animation.ValueAnimator
 import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateOffsetAsState
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -28,7 +21,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -47,35 +39,20 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.compose.ui.unit.IntSize
+import com.nanobot.android.BuildConfig
 import com.nanobot.android.R
-import kotlinx.coroutines.delay
 
 @Composable
 internal fun StandbyScreen(onExit: () -> Unit) {
     val view = LocalView.current
     val animate = remember { mutableStateOf(false) }
     val foreground = remember { mutableStateOf(false) }
-    var gazeTarget by remember { mutableStateOf(Offset.Zero) }
+    var gazeTarget by remember { mutableStateOf<Offset?>(null) }
     var tapSignal by remember { mutableIntStateOf(0) }
-    val reaction = remember { Animatable(0f) }
-    val gaze = animateOffsetAsState(gazeTarget, tween(135), label = "standbyGaze")
-    LaunchedEffect(tapSignal, foreground.value) {
-        if (tapSignal == 0 || !foreground.value) {
-            reaction.snapTo(0f)
-        } else if (animate.value) {
-            // 再点一次直接打断当前回应，不排队播放之前的点按。
-            reaction.animateTo(1f, tween(130))
-            delay(220)
-            reaction.animateTo(0f, tween(360))
-        } else {
-            // 关闭系统动画仍能收到静态表情反馈，不播放抬头或摇摆。
-            reaction.snapTo(1f)
-            delay(620)
-            reaction.snapTo(0f)
-        }
-    }
+    var previewMotion by remember { mutableStateOf<StandbyMotion?>(null) }
+
     LifecycleResumeEffect(view) {
-        // 只在前台的待机画面持续绘制；返回桌面、锁屏或系统弹层拿走活动焦点后停在坐姿。
+        // 只在前台的待机画面持续绘制；返回桌面、锁屏或系统弹层拿走活动焦点后停止角色动效。
         foreground.value = true
         animate.value = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             ValueAnimator.areAnimatorsEnabled()
@@ -86,7 +63,7 @@ internal fun StandbyScreen(onExit: () -> Unit) {
         onPauseOrDispose {
             animate.value = false
             foreground.value = false
-            gazeTarget = Offset.Zero
+            gazeTarget = null
             tapSignal = 0
         }
     }
@@ -100,49 +77,47 @@ internal fun StandbyScreen(onExit: () -> Unit) {
     }
     BackHandler(onBack = onExit)
 
-    val roleLabel = stringResource(R.string.standby_mascot)
+    val roleLabel = stringResource(R.string.app_name)
     BoxWithConstraints(
         Modifier.fillMaxSize()
             .background(Color(0xFF10191D))
             .windowInsetsPadding(WindowInsets.safeDrawing),
     ) {
-        // 用窗口可用的短边排布，横屏和分屏优先确保耳朵、尾巴与脚掌都保留在画面内。
-        val side = minOf(maxWidth, maxHeight) * 0.88f
-        val phase = if (animate.value) {
-            rememberInfiniteTransition(label = "standbyPose").animateFloat(
-                initialValue = 0f,
-                targetValue = 1f,
-                animationSpec = infiniteRepeatable(tween(9_600, easing = LinearEasing)),
-                label = "standbyCycle",
+        // 按可用短边给动画留出呼吸和变形空间，让横屏时的角色也有足够的上下留白。
+        val side = minOf(maxWidth, (maxHeight - 86.dp).coerceAtLeast(0.dp)) * 0.88f
+        Box(Modifier.align(Alignment.Center).size(side.coerceAtMost(520.dp))) {
+            StandbyMascot(
+                motion = previewMotion ?: StandbyMotion.Idle,
+                running = animate.value && foreground.value,
+                tap = tapSignal,
+                gaze = gazeTarget,
+                modifier = Modifier.matchParentSize(),
             )
-        } else {
-            null
-        }
-        Canvas(
-            Modifier.align(Alignment.Center)
-                .size(side.coerceAtMost(520.dp))
-                // 单击回应可以经 TalkBack 或键盘触发，拖动仅改变临时注视方向。
-                .semantics { contentDescription = roleLabel }
-                .clickable(interactionSource = null, indication = null, role = Role.Button) {
-                    tapSignal++
-                }
-                .pointerInput(Unit) {
-                    detectDragGestures(
-                        onDragStart = { gazeTarget = normalizedGaze(it, size) },
-                        onDragEnd = { gazeTarget = Offset.Zero },
-                        onDragCancel = { gazeTarget = Offset.Zero },
-                    ) { change, _ ->
-                        change.consume()
-                        gazeTarget = normalizedGaze(change.position, size)
+            // 触控层统一接收无障碍点按和拖动，下面的 Canvas 只绘制角色。
+            Box(
+                Modifier.matchParentSize()
+                    .semantics { contentDescription = roleLabel }
+                    .clickable(interactionSource = null, indication = null, role = Role.Button) {
+                        tapSignal++
                     }
-                },
-        ) {
-            // 在绘制阶段读取时间，动画的每帧只更新角色，不重组页面或导航入口。
-            drawSeatedNanobot(
-                phase = phase?.value ?: 0f,
-                look = if (animate.value) gaze.value else gazeTarget,
-                reaction = reaction.value,
-                reducedMotion = !animate.value,
+                    .pointerInput(Unit) {
+                        detectDragGestures(
+                            onDragStart = { gazeTarget = normalizedGaze(it, size) },
+                            onDragEnd = { gazeTarget = null },
+                            onDragCancel = { gazeTarget = null },
+                        ) { change, _ ->
+                            change.consume()
+                            gazeTarget = normalizedGaze(change.position, size)
+                        }
+                    },
+            )
+        }
+        if (BuildConfig.DEBUG) {
+            StandbyMotionPreview(
+                motion = previewMotion,
+                onMotionChange = { previewMotion = it },
+                active = foreground.value,
+                modifier = Modifier.align(Alignment.TopStart).padding(12.dp),
             )
         }
         IconButton(
@@ -159,7 +134,7 @@ internal fun StandbyScreen(onExit: () -> Unit) {
 }
 
 
-// 把拖动位置映射到角色坐标，窗口变化或手指越过舞台边缘时眼睛仍留在面罩内。
+// 把拖动位置映射到角色坐标，窗口变化或手指越过舞台边缘时视线偏移仍受动画舞台约束。
 private fun normalizedGaze(position: Offset, size: IntSize): Offset = Offset(
     x = (position.x * 2f / size.width - 1f).coerceIn(-1f, 1f),
     y = (position.y * 2f / size.height - 1f).coerceIn(-1f, 1f),
