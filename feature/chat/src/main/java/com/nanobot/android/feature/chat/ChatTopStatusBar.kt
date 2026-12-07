@@ -20,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -44,8 +45,22 @@ internal fun ChatTopStatusBar(
     onOpenSessionInfo: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val connection = resolveConnectionStatus(transportStatus)
+    val showConnectionStatus = connection == ChatConnectionStatus.CONNECTING ||
+        connection == ChatConnectionStatus.DISCONNECTED
+    val typography = MaterialTheme.typography
+    // 正常会话只需一行标题与 48dp 触控目标；连接提示出现或系统字体放大时，按实际行高预留空间。
+    val titleBlockHeight = with(LocalDensity.current) {
+        typography.titleMedium.lineHeight.toDp() + if (showConnectionStatus) {
+            typography.labelSmall.lineHeight.toDp() + 4.dp
+        } else {
+            0.dp
+        }
+    }
     CenterAlignedTopAppBar(
         modifier = modifier,
+        // 状态栏安全区仍由 TopAppBar 单独处理，下面只定义应用内容行高度。
+        expandedHeight = maxOf(if (showConnectionStatus) 64.dp else 48.dp, titleBlockHeight + 8.dp),
         colors = TopAppBarDefaults.topAppBarColors(
             containerColor = MaterialTheme.colorScheme.surface,
             scrolledContainerColor = MaterialTheme.colorScheme.surface,
@@ -65,9 +80,8 @@ internal fun ChatTopStatusBar(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                val connection = resolveConnectionStatus(transportStatus)
                 // 异常状态使用语义药丸标识并启用礼貌播报，同时避免常驻闪烁。
-                if (connection == ChatConnectionStatus.CONNECTING || connection == ChatConnectionStatus.DISCONNECTED) {
+                if (showConnectionStatus) {
                     val statusColors = NanobotThemeDefaults.statusColors
                     val containerColor = if (connection == ChatConnectionStatus.DISCONNECTED) {
                         MaterialTheme.colorScheme.errorContainer

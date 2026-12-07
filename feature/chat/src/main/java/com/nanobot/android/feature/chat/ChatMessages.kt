@@ -97,7 +97,8 @@ internal fun MessageList(
             PaddingValues(
                 // 与独立输入栏共用同一条阅读列和边距，回合之间只让内容本身建立层级。
                 start = 16.dp,
-                top = NanobotThemeDefaults.spacing.sm,
+                // 顶栏已经提供标题与正文的视觉分隔，只给列表起点保留最小的呼吸空间。
+                top = NanobotThemeDefaults.spacing.xxs,
                 end = 16.dp,
                 // Composer 是独立底部区域，这里只保留消息与输入框之间的呼吸空间。
                 bottom = NanobotThemeDefaults.spacing.md,
