@@ -35,6 +35,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -140,13 +141,6 @@ fun SessionInfoSheet(
                 showRenameError = false
                 onClearRenameError()
             },
-            onCancel = {
-                titleDraft = title
-                editingTitle = false
-                submittedTitle = null
-                showRenameError = false
-                onClearRenameError()
-            },
             onSave = {
                 val normalized = titleDraft.trim()
                 when {
@@ -159,9 +153,14 @@ fun SessionInfoSheet(
                     }
                 }
             },
-            onClose = onClose,
         )
 
+    }
+    // 关闭属于整个详情面板，放在底部并使用文字，避免与标题输入框内的清空图标混淆。
+    val closeAction: @Composable () -> Unit = {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            TextButton(onClick = onClose) { Text(stringResource(R.string.close)) }
+        }
     }
     val detailRows: @Composable () -> Unit = {
         SessionDetailRow(
@@ -215,7 +214,7 @@ fun SessionInfoSheet(
                     titleEditor()
                     Spacer(Modifier.height(NanobotThemeDefaults.spacing.sm))
                     HorizontalDivider()
-                    // 标题和关闭入口固定在上边；键盘弹出或大字体下，两列分别保留滚动空间。
+                    // 标题和关闭入口固定在滚动区外；键盘弹出或大字体下，两列分别保留滚动空间。
                     Row(
                         modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
                         horizontalArrangement = Arrangement.spacedBy(NanobotThemeDefaults.spacing.md),
@@ -234,6 +233,7 @@ fun SessionInfoSheet(
                             )
                         }
                     }
+                    closeAction()
                 }
             }
         }
@@ -260,6 +260,7 @@ fun SessionInfoSheet(
                     Spacer(Modifier.height(NanobotThemeDefaults.spacing.md))
                     SessionAutomationList(sessionKey = sessionKey, loadJobs = loadJobs, visible = visible)
                 }
+                closeAction()
                 Spacer(Modifier.height(NanobotThemeDefaults.spacing.lg))
             }
         }
@@ -282,9 +283,7 @@ private fun SessionTitleEditor(
     showError: Boolean,
     onValueChange: (String) -> Unit,
     onStartEditing: () -> Unit,
-    onCancel: () -> Unit,
     onSave: () -> Unit,
-    onClose: () -> Unit,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -322,8 +321,9 @@ private fun SessionTitleEditor(
                                     strokeWidth = 2.dp,
                                 )
                             } else {
-                                IconButton(onClick = onCancel) {
-                                    Icon(Icons.Rounded.Close, stringResource(R.string.cancel))
+                                // 清空只更新本地草稿，继续保留编辑框；空标题仍不能提交到 Gateway。
+                                IconButton(enabled = enabled && value.isNotEmpty(), onClick = { onValueChange("") }) {
+                                    Icon(Icons.Rounded.Close, stringResource(R.string.session_info_clear_title))
                                 }
                                 IconButton(
                                     enabled = enabled && value.isNotBlank() && value.trim() != title.trim(),
@@ -351,9 +351,6 @@ private fun SessionTitleEditor(
                     }
                 }
             }
-        }
-        IconButton(onClick = onClose) {
-            Icon(Icons.Rounded.Close, stringResource(R.string.close))
         }
     }
 }

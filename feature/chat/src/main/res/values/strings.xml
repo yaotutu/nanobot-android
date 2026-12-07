@@ -135,6 +135,7 @@
     <string name="prompt_navigator_jump_to">Jump to prompt: %1$s</string>
     <string name="session_info_title">Session details</string>
     <string name="session_info_label">Session</string>
+    <string name="session_info_clear_title">Clear title</string>
     <string name="session_info_untitled">Untitled topic</string>
     <string name="session_info_workspace">Workspace</string>
     <string name="session_info_model">Model</string>

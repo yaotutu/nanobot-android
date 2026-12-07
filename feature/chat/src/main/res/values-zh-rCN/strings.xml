@@ -113,6 +113,7 @@
     <string name="prompt_navigator_jump_to">跳转到输入：%1$s</string>
     <string name="session_info_title">会话详情</string>
     <string name="session_info_label">会话</string>
+    <string name="session_info_clear_title">清空标题</string>
     <string name="session_info_untitled">未命名话题</string>
     <string name="session_info_workspace">工作区</string>
     <string name="session_info_model">模型</string>

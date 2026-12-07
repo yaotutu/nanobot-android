@@ -4,6 +4,10 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -12,6 +16,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.nanobot.android.core.designsystem.NanobotTheme
@@ -32,6 +37,7 @@ class ChatTopStatusBarUiTest {
     fun sessionDetailsArrangeMetadataAndJobsForWindowWidth() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val closeCount = AtomicInteger(0)
+        val renameCount = AtomicInteger(0)
         composeRule.setContent {
             NanobotTheme(darkTheme = false, dynamicColor = false) {
                 SessionInfoSheet(
@@ -46,7 +52,7 @@ class ChatTopStatusBarUiTest {
                     renameFailed = false,
                     loadJobs = { emptyList() },
                     visible = true,
-                    onRename = {},
+                    onRename = { renameCount.incrementAndGet() },
                     onClearRenameError = {},
                     onOpenPromptNavigator = {},
                     onOpenModel = {},
@@ -70,7 +76,19 @@ class ChatTopStatusBarUiTest {
             tablet.assertDoesNotExist()
             assertTrue(jobs.top > model.bottom)
         }
-        composeRule.onNodeWithContentDescription(context.getString(R.string.close)).performClick()
+        // 清空必须留在同一个编辑框，且不能发起重命名；重新输入后保存才恢复可用。
+        composeRule.onNodeWithContentDescription(context.getString(R.string.close)).assertDoesNotExist()
+        composeRule.onNodeWithContentDescription(context.getString(R.string.rename_topic)).performClick()
+        composeRule.onNodeWithContentDescription(context.getString(R.string.session_info_clear_title)).performClick()
+        val editor = composeRule.onNode(hasSetTextAction())
+        editor.assertTextEquals("")
+        val save = composeRule.onNodeWithContentDescription(context.getString(R.string.save))
+        save.assertIsNotEnabled()
+        editor.performTextInput("New title")
+        editor.assertTextEquals("New title")
+        save.assertIsEnabled()
+        composeRule.runOnIdle { assertEquals(0, renameCount.get()) }
+        composeRule.onNodeWithText(context.getString(R.string.close)).performClick()
         composeRule.runOnIdle { assertEquals(1, closeCount.get()) }
     }
 
