@@ -6,6 +6,13 @@
     <!-- Android 8+ 仍必须由用户在系统设置中授权；本权限不允许应用静默安装。 -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
+    <!-- Android 11+ 需要声明系统朗读服务的发现范围，回复仍由设备选定的 TTS 引擎播放。 -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
+
     <application
         android:name=".NanobotApplication"
         android:allowBackup="false"

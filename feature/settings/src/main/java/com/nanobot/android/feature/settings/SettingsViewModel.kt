@@ -219,6 +219,16 @@ class SettingsViewModel @Inject constructor(
     fun setLanguage(value: String?) = viewModelScope.launch { preferences.setLanguage(value) }
     fun activity(value: Boolean) = viewModelScope.launch { preferences.setShowActivityDetails(value) }
     fun wrap(value: Boolean) = viewModelScope.launch { preferences.setWrapCode(value) }
+    // 设置与待机页的关闭入口写入同一份设备偏好。
+    fun setStandbyMode(value: Boolean) = viewModelScope.launch { preferences.setStandbyMode(value) }
+
+    // 设备偏好只控制待机页的前台唤醒，运行时故障不会改写用户选择。
+    fun setStandbyWakeEnabled(value: Boolean) = viewModelScope.launch { preferences.setStandbyWakeEnabled(value) }
+
+    // 保存文本与启停互相独立，关闭时立即停用已保存的文本。
+    fun setStandbyPromptEnabled(value: Boolean) = viewModelScope.launch { preferences.setStandbyPromptEnabled(value) }
+    fun setStandbyPrompt(value: String) = viewModelScope.launch { preferences.setStandbyPrompt(value) }
+
     fun logos(value: Boolean) = viewModelScope.launch { preferences.setShowBrandLogos(value) }
     fun fileEdits(value: FileEditDisplay) = viewModelScope.launch { preferences.setFileEditDisplay(value) }
 }

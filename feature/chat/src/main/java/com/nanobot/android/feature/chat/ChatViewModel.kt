@@ -16,6 +16,9 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeout
+import java.util.UUID
 import kotlinx.coroutines.launch
 
 @HiltViewModel
@@ -56,6 +59,20 @@ constructor(
     private var openedComposerScope: ComposerDraftScope? = null
     private var composerProfileId: String? = null
 
+    private var standbyChatId: String? = null
+    private var previousNewTopicWorkspace: WorkspaceScope? = null
+    val hasStandbyConversation: Boolean get() = standbyChatId != null
+
+    fun openVoiceConversation(chatId: String, workspaceScope: WorkspaceScope?, modelPreset: String?) {
+        val alreadyInStandby = hasStandbyConversation
+        val draftWorkspace = if (alreadyInStandby) previousNewTopicWorkspace
+            else state.value.workspaceScope.takeIf { state.value.chatId == null }
+        open("websocket:$chatId", chatId, workspaceScope, modelPreset)
+        // 语音使用正式会话，但离开时仍需恢复此前空白主题自己的 Workspace 和草稿。
+        standbyChatId = chatId
+        previousNewTopicWorkspace = draftWorkspace
+    }
+
     fun open(
         sessionKey: String,
         chatId: String,
@@ -63,6 +80,8 @@ constructor(
         modelPreset: String? = null,
     ) {
         // 预览内容属于当前会话，重新打开会话时先关闭，避免旧文件内容短暂残留。
+        standbyChatId = null
+        previousNewTopicWorkspace = null
         repository.clearFilePreview()
         val profileId = profileProvider.currentProfileId() ?: return
         bindComposerProfile(profileId)
@@ -83,10 +102,15 @@ constructor(
      * Root 在启动恢复或删除最后一个会话后进入空选择态时使用。该路径不是用户主动新建，
      * 因此仍需恢复 new-topic 草稿，避免进程重建静默丢失尚未发送的输入。
      */
-    fun restoreNewTopic() = enterNewTopic(restoreComposerDraft = true)
+    fun restoreNewTopic() = enterNewTopic(
+        workspaceScope = previousNewTopicWorkspace,
+        restoreComposerDraft = true,
+    )
 
     private fun enterNewTopic(workspaceScope: WorkspaceScope? = null, restoreComposerDraft: Boolean) {
         val profileId = profileProvider.currentProfileId() ?: return
+        standbyChatId = null
+        previousNewTopicWorkspace = null
         bindComposerProfile(profileId)
         repository.clearFilePreview()
         voiceCoordinator.reset()
@@ -488,6 +512,47 @@ constructor(
         }
     }
 
+    /**
+     * 陪伴录音发送到待机页已经绑定的专用会话。它与文本 Composer 的草稿独立，
+     * 转写延迟期间也不能跨认证身份或会话发送。
+     */
+    suspend fun answerStandbyRecording(
+        recording: EncodedVoiceRecording,
+        sessionKey: String,
+        voicePrompt: String,
+        transcribe: suspend (String) -> String,
+    ): String {
+        // 与聊天语音使用同一最短录音门槛，快速双击产生的空片段不进入 Gateway。
+        require(recording.durationMs >= MIN_RECORDING_MS && !recording.maxReached)
+        val initial = state.value
+        val profile = requireNotNull(profileProvider.currentProfileId())
+        require(initial.sessionKey == sessionKey && initial.chatId != null)
+        val guard = ChatSessionGuard(initial.sessionKey, initial.chatId)
+        val prompt = transcribe(recording.dataUrl).trim()
+        check(prompt.isNotEmpty())
+        val current = state.value
+        check(profile == profileProvider.currentProfileId() &&
+            current.sessionKey == guard.sessionKey && current.chatId == guard.chatId &&
+            current.activeTurnId == null && !queue.value.busy && !composerCoordinator.value.sending)
+        val turnId = UUID.randomUUID().toString()
+        check(repository.send(standbyVoiceMessage(prompt, voicePrompt), options = ChatSendOptions(
+            retainFailureInTimeline = false,
+            sessionGuard = guard,
+            persistedTurnId = turnId,
+        )) == ChatSendOutcome.Accepted)
+
+        // 仅播报属于当前请求的稳定 assistant 正文。其它客户端的回复和旧历史不会进入扬声器。
+        val reply = withTimeout(90_000L) {
+            state.first { latest ->
+                latest.sessionKey != sessionKey || latest.chatId != guard.chatId ||
+                    latest.standbyReply(turnId) != null
+            }
+        }
+        check(profile == profileProvider.currentProfileId() &&
+            reply.sessionKey == sessionKey && reply.chatId == guard.chatId)
+        return requireNotNull(reply.standbyReply(turnId))
+    }
+
     fun startVoiceRecording(permissionGranted: Boolean) {
         if (canEditDraft()) voiceCoordinator.start(permissionGranted)
     }
@@ -524,4 +589,23 @@ constructor(
         super.onCleared()
     }
 
+}
+
+
+// 复用时间轴的活动分类，防止朗读工具提示、推理或仍未结束的流式正文。
+internal fun ChatUiState.standbyReply(turnId: String): String? {
+    if (activeTurnId == turnId) return null
+    return messages.asSequence()
+        .filter { it.turnId == turnId && it.role == "assistant" && it.isStreaming != true &&
+            it.kind !in ACTIVITY_TRACE_KINDS && it.activitySegmentId == null }
+        .map { it.content.trim() }
+        .filter(String::isNotEmpty)
+        .joinToString("\n\n")
+        .takeIf(String::isNotEmpty)
+}
+
+/** 当前 Gateway 接受普通用户消息，提示词与本轮转写一起发送并进入该会话的历史。 */
+internal fun standbyVoiceMessage(transcript: String, voicePrompt: String): String {
+    val instructions = voicePrompt.trim()
+    return if (instructions.isEmpty()) transcript else "${instructions}\n\n${transcript}"
 }

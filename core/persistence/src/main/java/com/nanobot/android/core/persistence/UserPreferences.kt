@@ -16,11 +16,21 @@ import kotlinx.coroutines.flow.map
 
 internal val Context.nanobotDataStore by preferencesDataStore(name = "nanobot_preferences")
 
+// 限制设备保存的额外文本长度，为同一条消息中的真实转写保留空间。
+const val MAX_STANDBY_PROMPT_LENGTH = 2_000
+
 enum class ThemePreference { SYSTEM, LIGHT, DARK }
 enum class DensityPreference { COMFORTABLE, COMPACT }
 enum class FileEditDisplay { SUMMARY, DIFF, HIDDEN }
 
 data class UserPreferences(
+    // 此开关属于设备，冷启动时在挂载聊天界面之前恢复。
+    val standbyMode: Boolean = false,
+    // 旧版本未保存过唤醒开关，升级后也使用默认开启状态。
+    val standbyWakeEnabled: Boolean = true,
+    // 关闭开关只停止发送，用户仍可保留原来写好的提示词。
+    val standbyPromptEnabled: Boolean = false,
+    val standbyPrompt: String = "",
     val theme: ThemePreference = ThemePreference.SYSTEM,
     val languageTag: String? = null,
     val density: DensityPreference = DensityPreference.COMFORTABLE,
@@ -40,6 +50,35 @@ internal data class EncryptedGatewayConfigRecord(
 @Singleton
 class UserPreferencesRepository @Inject constructor(@param:ApplicationContext private val context: Context) {
     val preferences: Flow<UserPreferences> = context.nanobotDataStore.data.map(::decode)
+
+    suspend fun setStandbyMode(value: Boolean) = update(Keys.standbyMode, value)
+
+    suspend fun setStandbyWakeEnabled(value: Boolean) = update(Keys.standbyWakeEnabled, value)
+
+    suspend fun setStandbyPromptEnabled(value: Boolean) = update(Keys.standbyPromptEnabled, value)
+
+    suspend fun setStandbyPrompt(value: String) {
+        require(value.length <= MAX_STANDBY_PROMPT_LENGTH)
+        update(Keys.standbyPrompt, value.trim())
+    }
+
+    // 手动目标和自动创建的语音窗口分别保存，恢复自动模式时可接着使用原语音历史。
+    suspend fun readVoiceChatOverride(profileId: String): String? =
+        context.nanobotDataStore.data.map { it[Keys.voiceChatOverride(profileId)] }.firstValue()
+
+    suspend fun setVoiceChatOverride(profileId: String, chatId: String?) {
+        context.nanobotDataStore.edit { values ->
+            val key = Keys.voiceChatOverride(profileId)
+            if (chatId == null) values.remove(key) else values[key] = chatId
+        }
+    }
+
+    // 会话绑定按 Gateway 配置身份隔离，切换配置时不会拿到上一个身份的会话 ID。
+    suspend fun readVoiceChatId(profileId: String): String? =
+        context.nanobotDataStore.data.map { it[Keys.voiceChatId(profileId)] }.firstValue()
+
+    suspend fun saveVoiceChatId(profileId: String, chatId: String) =
+        update(Keys.voiceChatId(profileId), chatId)
 
     suspend fun setTheme(value: ThemePreference) = update(Keys.theme, value.name)
     suspend fun setLanguage(value: String?) { context.nanobotDataStore.edit { if (value == null) it.remove(Keys.language) else it[Keys.language] = value } }
@@ -137,6 +176,10 @@ class UserPreferencesRepository @Inject constructor(@param:ApplicationContext pr
     private suspend fun <T> update(key: Preferences.Key<T>, value: T) { context.nanobotDataStore.edit { it[key] = value } }
 
     private fun decode(values: Preferences): UserPreferences = UserPreferences(
+        standbyMode = values[Keys.standbyMode] ?: false,
+        standbyWakeEnabled = values[Keys.standbyWakeEnabled] ?: true,
+        standbyPromptEnabled = values[Keys.standbyPromptEnabled] ?: false,
+        standbyPrompt = values[Keys.standbyPrompt].orEmpty(),
         theme = values[Keys.theme]?.let { runCatching { ThemePreference.valueOf(it) }.getOrNull() } ?: ThemePreference.SYSTEM,
         languageTag = values[Keys.language],
         density = values[Keys.density]?.let { runCatching { DensityPreference.valueOf(it) }.getOrNull() } ?: DensityPreference.COMFORTABLE,
@@ -148,6 +191,12 @@ class UserPreferencesRepository @Inject constructor(@param:ApplicationContext pr
 
     private object Keys {
         val updateCredential = stringPreferencesKey("app_update_credential_ciphertext")
+        val standbyMode = booleanPreferencesKey("standby_mode")
+        val standbyWakeEnabled = booleanPreferencesKey("standby_wake_enabled")
+        val standbyPromptEnabled = booleanPreferencesKey("standby_prompt_enabled")
+        val standbyPrompt = stringPreferencesKey("standby_prompt")
+        fun voiceChatOverride(profileId: String) = stringPreferencesKey("voice_chat_override_$profileId")
+        fun voiceChatId(profileId: String) = stringPreferencesKey("voice_chat_id_$profileId")
         val theme = stringPreferencesKey("theme")
         val language = stringPreferencesKey("language")
         val density = stringPreferencesKey("density")

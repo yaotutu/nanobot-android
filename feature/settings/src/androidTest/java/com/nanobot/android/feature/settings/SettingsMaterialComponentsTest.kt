@@ -57,6 +57,7 @@ class SettingsMaterialComponentsTest {
                     onReconnect = { actions.add("reconnect") },
                     onManageGateway = { actions.add("gateway") },
                     onOpenAppearance = { actions.add("appearance") },
+                    onOpenStandby = { actions.add("standby") },
                     appUpdateState = AppUpdateUiState(AppUpdateBuildInfo("1.0.0", 1, AppReleaseChannel.DEV)),
                     onOpenAppUpdate = { actions.add("update") },
                     onLogout = { actions.add("logout") },
@@ -64,7 +65,7 @@ class SettingsMaterialComponentsTest {
             }
         }
         // 整行承载管理动作，地址和状态由同一行展示，重连接口仍独立。
-        listOf(R.string.settings_gateway_connection, R.string.settings_appearance, R.string.settings_check_app_update)
+        listOf(R.string.settings_gateway_connection, R.string.settings_appearance, R.string.settings_standby_mode, R.string.settings_check_app_update)
             .forEach { composeRule.onNodeWithText(resources.getString(it)).performClick() }
         // 退出只能在确认后生效，取消会返回设置并保留原有登录状态。
         val logoutLabel = resources.getString(R.string.settings_log_out)
@@ -72,10 +73,10 @@ class SettingsMaterialComponentsTest {
         openLogout.performClick()
         composeRule.onNodeWithText(resources.getString(R.string.settings_log_out_confirmation)).assertIsDisplayed()
         composeRule.onNodeWithText(resources.getString(R.string.settings_cancel)).performClick()
-        composeRule.runOnIdle { assertEquals(listOf("gateway", "appearance", "update"), actions) }
+        composeRule.runOnIdle { assertEquals(listOf("gateway", "appearance", "standby", "update"), actions) }
         openLogout.performClick()
         composeRule.onNode(hasText(logoutLabel) and hasClickAction() and hasAnyAncestor(isDialog())).performClick()
-        composeRule.runOnIdle { assertEquals(listOf("gateway", "appearance", "update", "logout"), actions) }
+        composeRule.runOnIdle { assertEquals(listOf("gateway", "appearance", "standby", "update", "logout"), actions) }
         listOf(R.string.settings_apps, R.string.settings_models_providers, R.string.settings_channels, R.string.settings_workspaces)
             .forEach { composeRule.onNodeWithText(resources.getString(it)).assertDoesNotExist() }
 

@@ -16,6 +16,7 @@ import com.nanobot.android.feature.auth.GatewayConfigurationError
 import com.nanobot.android.feature.auth.GatewayConfigurationResult
 import com.nanobot.android.feature.auth.GatewayConnectionState
 import com.nanobot.android.feature.auth.GatewayConnectionConfig
+import com.nanobot.android.feature.settings.SETTINGS_SECTION_STANDBY
 import com.nanobot.android.feature.settings.SETTINGS_SECTION_OVERVIEW
 import com.nanobot.android.widget.WidgetConversation
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -83,6 +84,22 @@ internal fun RootUiState.clearGatewayScopedSelection(): RootUiState = copy(
     selectedKey = null,
     draftingNewTopic = false,
 )
+
+/** 设备偏好优先于任务栈恢复和小组件跳转，普通会话选择仍保存在任务栈。 */
+internal fun RootUiState.effectiveDestination(standbyMode: Boolean): AppDestination =
+    if (standbyMode) AppDestination.STANDBY else destination
+
+/** 只有同一个认证周期可以使用本轮加载的会话。 */
+internal data class VoiceConversation(
+    val epoch: Long,
+    val dedicatedChatId: String? = null,
+    val overrideChatId: String? = null,
+    val failed: Boolean = false,
+    val savingBinding: Boolean = false,
+) {
+    // 明确绑定不可用时也保留用户选择，由待机界面提示，避免意外改发到另一个窗口。
+    val chatId: String? get() = overrideChatId ?: dedicatedChatId
+}
 
 private const val ROOT_SELECTED_KEY = "root.selectedKey"
 private const val ROOT_DESTINATION = "root.destination"
@@ -205,10 +222,10 @@ class AppViewModel @Inject constructor(
     private val sessionCleanup: SessionCleanup,
 ) : ViewModel() {
     val authState: StateFlow<AuthState> = authRepository.state
-    val preferences: StateFlow<UserPreferences> = preferencesRepository.preferences.stateIn(
+    val preferences: StateFlow<UserPreferences?> = preferencesRepository.preferences.stateIn(
         viewModelScope,
         SharingStarted.WhileSubscribed(5_000),
-        UserPreferences(),
+        null,
     )
     val transportState: StateFlow<TransportState> = transport.state
 
@@ -404,7 +421,7 @@ class AppViewModel @Inject constructor(
     /** Settings 的手工重连只替换当前登录会话的 Socket，不得借此激活已注销会话。 */
     fun reconnect() = transport.reconnect()
     fun toggleTheme() = viewModelScope.launch {
-        val next = if (preferences.value.theme == ThemePreference.DARK) {
+        val next = if (preferences.value?.theme == ThemePreference.DARK) {
             ThemePreference.LIGHT
         } else {
             ThemePreference.DARK
@@ -415,7 +432,69 @@ class AppViewModel @Inject constructor(
     fun onBackground() = transport.onBackground()
     fun setNetworkAvailable(available: Boolean) = transport.setNetworkAvailable(available)
 
-    /** 待机是临时展示页，沿用当前会话选择和草稿；正常返回直接回到聊天。 */
+    private val voiceConversationMutex = Mutex()
+    private val mutableVoiceConversation = MutableStateFlow<VoiceConversation?>(null)
+    internal val voiceConversation = mutableVoiceConversation.asStateFlow()
+
+    internal fun prepareVoiceConversation(expected: AuthState.Ready, create: Boolean) = viewModelScope.launch {
+        // 在 ViewModel 内串行执行，旋转或退出页面时仍保存已收到的会话 ID，避免重复创建。
+        voiceConversationMutex.withLock {
+            if (!authState.value.matchesReadySession(expected)) return@withLock
+            val existing = mutableVoiceConversation.value?.takeIf { it.epoch == expected.sessionEpoch }
+            if (existing?.chatId != null || (!create && existing != null)) return@withLock
+            mutableVoiceConversation.value = VoiceConversation(expected.sessionEpoch)
+            try {
+                val overrideId = preferencesRepository.readVoiceChatOverride(expected.profileId)
+                var chatId = preferencesRepository.readVoiceChatId(expected.profileId)
+                if (overrideId == null && chatId == null && create && authState.value.matchesReadySession(expected)) {
+                    chatId = transport.newChat()
+                    // 服务器确认后先写入原身份的绑定，随后才允许录音使用它。
+                    preferencesRepository.saveVoiceChatId(expected.profileId, chatId)
+                }
+                if (authState.value.matchesReadySession(expected)) {
+                    mutableVoiceConversation.value = VoiceConversation(expected.sessionEpoch, chatId, overrideId)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                if (authState.value.matchesReadySession(expected)) {
+                    mutableVoiceConversation.value = VoiceConversation(expected.sessionEpoch, failed = true)
+                }
+            }
+        }
+    }
+
+    internal fun selectStandbyConversation(expected: AuthState.Ready, chatId: String?) = viewModelScope.launch {
+        // 与自动创建串行，快速切换时不会让先前的 new_chat 回执覆盖用户刚保存的选择。
+        voiceConversationMutex.withLock {
+            if (!authState.value.matchesReadySession(expected)) return@withLock
+            val previous = mutableVoiceConversation.value?.takeIf { it.epoch == expected.sessionEpoch }
+                ?: VoiceConversation(expected.sessionEpoch)
+            // 如果保存期间启用了待机，暂停语音入口，避免用上一份绑定发送。
+            mutableVoiceConversation.value = previous.copy(savingBinding = true, failed = false)
+            try {
+                val dedicatedId = preferencesRepository.readVoiceChatId(expected.profileId)
+                preferencesRepository.setVoiceChatOverride(expected.profileId, chatId)
+                if (authState.value.matchesReadySession(expected)) {
+                    mutableVoiceConversation.value = VoiceConversation(expected.sessionEpoch, dedicatedId, chatId)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                if (authState.value.matchesReadySession(expected)) {
+                    mutableVoiceConversation.value = previous.copy(failed = true, savingBinding = false)
+                }
+            }
+        }
+    }
+
+    internal fun disableStandbyMode() = viewModelScope.launch {
+        // 先确定离开后的页面，再解除根导航覆盖，避免闪回临时待机页或聊天页。
+        openSettings(SETTINGS_SECTION_STANDBY)
+        preferencesRepository.setStandbyMode(false)
+    }
+
+    /** 临时进入待机；返回时恢复原聊天选择和草稿。 */
     internal fun openStandby() = updateRootUiState {
         copy(destination = AppDestination.STANDBY, returnDestination = AppDestination.CHAT)
     }

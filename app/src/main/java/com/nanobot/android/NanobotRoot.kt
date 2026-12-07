@@ -86,6 +86,7 @@ import com.nanobot.android.core.model.displayName
 import com.nanobot.android.core.model.SidebarSortMode
 import com.nanobot.android.core.persistence.DensityPreference
 import com.nanobot.android.core.persistence.ThemePreference
+import com.nanobot.android.core.persistence.UserPreferences
 import com.nanobot.android.core.transport.TransportStatus
 import com.nanobot.android.feature.auth.AuthScreen
 import com.nanobot.android.feature.auth.AuthState
@@ -100,8 +101,11 @@ import com.nanobot.android.feature.settings.SETTINGS_SECTION_MODELS
 import com.nanobot.android.feature.settings.AppUpdateStatus
 import com.nanobot.android.feature.settings.SettingsScreen
 import com.nanobot.android.feature.settings.SettingsViewModel
+import com.nanobot.android.feature.settings.StandbyConversationChoice
+import com.nanobot.android.feature.sidebar.SidebarSnapshotSource
 import com.nanobot.android.feature.sidebar.SidebarUiState
 import com.nanobot.android.standby.StandbyScreen
+import com.nanobot.android.core.network.GatewayVoiceClient
 import com.nanobot.android.widget.WidgetOpenResult
 import com.nanobot.android.widget.resolveWidgetConversation
 import com.nanobot.android.feature.sidebar.SidebarViewModel
@@ -113,9 +117,10 @@ import com.nanobot.android.feature.settings.R as SettingsR
 
 
 @Composable
-fun NanobotRoot(appViewModel: AppViewModel) {
+fun NanobotRoot(appViewModel: AppViewModel, gatewayVoice: GatewayVoiceClient) {
     val authState by appViewModel.authState.collectAsStateWithLifecycle()
-    val preferences by appViewModel.preferences.collectAsStateWithLifecycle()
+    val loadedPreferences by appViewModel.preferences.collectAsStateWithLifecycle()
+    val preferences = loadedPreferences ?: UserPreferences()
     val rootState by appViewModel.rootUiState.collectAsStateWithLifecycle()
     val darkTheme = when (preferences.theme) {
         ThemePreference.SYSTEM -> androidx.compose.foundation.isSystemInDarkTheme()
@@ -124,7 +129,7 @@ fun NanobotRoot(appViewModel: AppViewModel) {
     }
     val view = LocalView.current
     // 待机舞台使用固定深色背景，系统栏图标随当前实际页面调亮，退出后恢复应用主题的对比度。
-    val lightSystemBars = !darkTheme && !(authState is AuthState.Ready && rootState.destination == AppDestination.STANDBY)
+    val lightSystemBars = !darkTheme && !(authState is AuthState.Ready && rootState.effectiveDestination(preferences.standbyMode) == AppDestination.STANDBY)
     // 保持系统状态栏和导航栏可见。应用已经启用了 edge-to-edge，真正需要做的是让
     // 内容避开系统栏，而不是把系统栏隐藏后再依赖固定 dp 偏移模拟安全区域。
     SideEffect {
@@ -148,7 +153,9 @@ fun NanobotRoot(appViewModel: AppViewModel) {
                     onRetry = appViewModel::retry,
                     onLoginAgain = appViewModel::editGatewayConfiguration,
                 )
-                is AuthState.Ready -> ReadyRoot(state, appViewModel)
+                // 等待 DataStore 首次读取，避免开启待机模式的设备冷启动时短暂挂载聊天。
+                is AuthState.Ready -> if (loadedPreferences == null) LoadingScreen()
+                    else ReadyRoot(state, appViewModel, gatewayVoice, preferences)
             }
         }
     }
@@ -281,6 +288,8 @@ internal fun UnreachableScreen(
 private fun ReadyRoot(
     authState: AuthState.Ready,
     appViewModel: AppViewModel,
+    gatewayVoice: GatewayVoiceClient,
+    preferences: UserPreferences,
     sidebarViewModel: SidebarViewModel = hiltViewModel(),
     chatViewModel: ChatViewModel = hiltViewModel(),
     settingsViewModel: SettingsViewModel = hiltViewModel(),
@@ -290,7 +299,25 @@ private fun ReadyRoot(
     val rootUiState by appViewModel.rootUiState.collectAsStateWithLifecycle()
     val gatewayReconfiguration by appViewModel.gatewayReconfiguration.collectAsStateWithLifecycle()
     val selectedKey = rootUiState.selectedKey
-    val destination = rootUiState.destination
+    val standbyMode = preferences.standbyMode
+    val destination = rootUiState.effectiveDestination(standbyMode)
+    val voiceConversation by appViewModel.voiceConversation.collectAsStateWithLifecycle()
+    val voiceBinding = voiceConversation?.takeIf { it.epoch == authState.sessionEpoch }
+    val manualVoiceChatId = voiceBinding?.overrideChatId
+    val manualTargetUnconfirmed = manualVoiceChatId != null &&
+        sidebar.sessions.none { it.chatId == manualVoiceChatId && it.key == "websocket:$manualVoiceChatId" }
+    val boundConversationMissing = manualTargetUnconfirmed && sidebar.source == SidebarSnapshotSource.REMOTE
+    // 先等待侧栏确认显式绑定的身份；如果窗口已消失，停在当前页等待用户重新选择。
+    val voiceChatId = voiceBinding?.chatId?.takeUnless {
+        manualTargetUnconfirmed || voiceBinding?.savingBinding == true
+    }
+    val dedicatedVoiceChatId = voiceBinding?.dedicatedChatId
+    val voiceTitle = stringResource(R.string.standby_voice_conversation)
+    val gatewayReady = transport.status == TransportStatus.OPEN
+    LaunchedEffect(authState.sessionEpoch, destination, gatewayReady) {
+        // 平时恢复绑定以便显示历史窗口；只有进入待机且 Gateway 可用时才申请新会话。
+        appViewModel.prepareVoiceConversation(authState, destination == AppDestination.STANDBY && gatewayReady)
+    }
     val draftingNewTopic = rootUiState.draftingNewTopic
     // 配置尺寸跟随窗口调整，但软键盘弹出不会让输入中的两栏突然切回抽屉。
     val configuration = LocalConfiguration.current
@@ -428,8 +455,12 @@ private fun ReadyRoot(
         sidebarSnackbar.showSnackbar(error)
         sidebarViewModel.clearError()
     }
-    val sortedSessions = remember(sidebar.sessions, sidebar.sidebar) {
-        sortSidebarSessions(sidebar.sessions, sidebar)
+    val sortedSessions = remember(sidebar.sessions, sidebar.sidebar, dedicatedVoiceChatId, voiceTitle) {
+        // 用本地化标题标出该设备的语音历史，保留用户在侧栏设置的显式别名。
+        val sessions = sidebar.sessions.map { session ->
+            if (session.chatId == dedicatedVoiceChatId) session.copy(title = voiceTitle) else session
+        }
+        sortSidebarSessions(sessions, sidebar)
     }
     val visibleSessions = remember(sortedSessions, sidebar.sidebar) {
         sortedSessions.filter { session ->
@@ -439,7 +470,9 @@ private fun ReadyRoot(
     val widgetTarget by appViewModel.pendingWidgetConversation.collectAsStateWithLifecycle()
     val restoredSidebarEpoch by appViewModel.restoredSidebarEpoch.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    LaunchedEffect(visibleSessions, selectedKey, draftingNewTopic, sidebar, authState, widgetTarget, restoredSidebarEpoch) {
+    LaunchedEffect(visibleSessions, selectedKey, draftingNewTopic, sidebar, authState, widgetTarget, restoredSidebarEpoch, destination) {
+        // 待机使用独立目标。保留聊天选择，待机期间也不会消费小组件跳转。
+        if (destination == AppDestination.STANDBY) return@LaunchedEffect
         // 与常规会话选择共用一个 effect，避免冷启动自动选择覆盖已经验证的桌面跳转。
         val target = widgetTarget
         if (target != null) {
@@ -537,9 +570,14 @@ private fun ReadyRoot(
                 )
             }
     }
+    val voiceSummary = sortedSessions.firstOrNull { it.chatId == voiceChatId }
     // 账号切换后即使 Sidebar 选择复用了相同键，也要重新绑定草稿与队列。
     LaunchedEffect(
         authState.sessionEpoch,
+        destination == AppDestination.STANDBY,
+        voiceChatId,
+        voiceSummary?.workspaceScope,
+        voiceSummary?.modelPreset,
         selected?.key,
         selected?.modelPreset,
         selected?.workspaceScope,
@@ -547,6 +585,15 @@ private fun ReadyRoot(
         draftingNewTopic,
         sidebar.loaded,
     ) {
+        if (destination == AppDestination.STANDBY) {
+            // 绑定尚未就绪时禁止回退到普通聊天目标，录音界面也会做相同的身份校验。
+            if (voiceChatId != null) chatViewModel.openVoiceConversation(
+                voiceChatId,
+                voiceSummary?.workspaceScope,
+                voiceSummary?.modelPreset,
+            )
+            return@LaunchedEffect
+        }
         when {
             selected != null -> chatViewModel.open(
                 selected.key,
@@ -557,7 +604,8 @@ private fun ReadyRoot(
             // 删除最后一个已加载会话后，必须把 ChatRepository 也切回新主题，
             // 否则 Root 虽然没有 selectedKey，聊天页仍会持有已删除的 chatId。该分支也会处理
             // 启动时的空选择恢复，因此只能恢复 new-topic 草稿，不能按“用户主动新建”清空输入。
-            sidebar.loaded && selectedKey == null && !draftingNewTopic -> chatViewModel.restoreNewTopic()
+            selectedKey == null && (sidebar.loaded && !draftingNewTopic || chatViewModel.hasStandbyConversation) ->
+                chatViewModel.restoreNewTopic()
         }
     }
 
@@ -694,7 +742,20 @@ private fun ReadyRoot(
                     )
                 }
                 AppDestination.STANDBY -> StandbyScreen(
-                    onExit = { appViewModel.navigateBack(skipSettingsOverview = true) },
+                    chatViewModel = chatViewModel,
+                    gatewayVoice = gatewayVoice,
+                    voiceChatId = voiceChatId,
+                    pinned = standbyMode,
+                    wakeEnabled = preferences.standbyWakeEnabled,
+                    connectionReady = gatewayReady,
+                    sessionFailed = voiceBinding?.failed == true && voiceChatId == null,
+                    boundConversationMissing = boundConversationMissing,
+                    voicePrompt = preferences.standbyPrompt.takeIf { preferences.standbyPromptEnabled }.orEmpty(),
+                    onRetrySession = { appViewModel.prepareVoiceConversation(authState, create = true) },
+                    onExit = {
+                        if (standbyMode) appViewModel.disableStandbyMode()
+                        else appViewModel.navigateBack(skipSettingsOverview = true)
+                    },
                 )
                 AppDestination.SETTINGS -> SettingsScreen(
                     onBack = appViewModel::navigateBack,
@@ -709,6 +770,14 @@ private fun ReadyRoot(
                     connectionStatus = transport.status.displayName(),
                     // 展示认证与网络层实际使用的客户端入口，禁止误用服务端内部监听地址。
                     gatewayEndpoint = appViewModel.gatewayServerUrl,
+                    standbyConversations = sortedSessions
+                        .filter { it.key == "websocket:${it.chatId}" }
+                        .map { StandbyConversationChoice(it.chatId, it.displayTitle(sidebar)) },
+                    standbyConversationId = voiceBinding?.overrideChatId,
+                    standbyConversationError = voiceBinding?.failed == true,
+                    onSelectStandbyConversation = { id ->
+                        appViewModel.selectStandbyConversation(authState, id)
+                    },
                     initialSection = rootUiState.settingsSection,
                     onOpenSection = appViewModel::openSettingsSection,
                     onSectionChange = appViewModel::setSettingsSection,

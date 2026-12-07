@@ -11,9 +11,13 @@ import androidx.appcompat.app.AppCompatActivity
 import com.nanobot.android.widget.ConversationWidget
 import com.nanobot.android.widget.ConversationWidgetLaunchActivity
 import dagger.hilt.android.AndroidEntryPoint
+import com.nanobot.android.core.network.GatewayVoiceClient
+import javax.inject.Inject
 
 @AndroidEntryPoint
 class MainActivity : AppCompatActivity() {
+    // 陪伴页复用 Gateway 的连接和令牌， Activity 注入仅负责把依赖传入界面。
+    @Inject lateinit var gatewayVoice: GatewayVoiceClient
     private val appViewModel: AppViewModel by viewModels()
     private lateinit var connectivityManager: ConnectivityManager
     private var lastWidgetClick: String? = null
@@ -34,7 +38,7 @@ class MainActivity : AppCompatActivity() {
         // 同时让旋转和普通任务恢复沿用已消费状态。
         lastWidgetClick = savedInstanceState?.getString(LAST_WIDGET_CLICK)
         openWidgetConversation(intent)
-        setContent { NanobotRoot(appViewModel) }
+        setContent { NanobotRoot(appViewModel, gatewayVoice) }
     }
 
     override fun onNewIntent(intent: Intent) {

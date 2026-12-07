@@ -4,4 +4,15 @@
     <string name="standby_open">대기 모드</string>
     <string name="standby_exit">대기 모드 종료</string>
     <string name="standby_mascot">앉아 있는 Nanobot</string>
+    <string name="standby_listening">듣는 중</string>
+    <string name="standby_processing">처리 중</string>
+    <string name="standby_speaking">말하는 중</string>
+    <string name="standby_start_voice">음성 대화 시작</string>
+    <string name="standby_send_voice">녹음 보내기</string>
+    <string name="standby_stop_voice">읽어주기 중지</string>
+    <string name="standby_voice_session_required">먼저 기존 대화를 여세요.</string>
+    <string name="standby_voice_failed">음성 요청을 완료하지 못했습니다. 다시 시도하세요.</string>
+    <string name="standby_playback_failed">답변을 재생할 수 없습니다. 화면에서 읽을 수 있습니다.</string>
+    <string name="standby_microphone_denied">녹음하려면 마이크 권한이 필요합니다.</string>
+    <string name="standby_wake_acknowledged">호출됨 · 듣는 중</string>
 </resources>

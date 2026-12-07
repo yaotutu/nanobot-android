@@ -4,4 +4,15 @@
     <string name="standby_open">Mode siaga</string>
     <string name="standby_exit">Keluar dari mode siaga</string>
     <string name="standby_mascot">Nanobot sedang duduk</string>
+    <string name="standby_listening">Mendengarkan</string>
+    <string name="standby_processing">Memproses</string>
+    <string name="standby_speaking">Berbicara</string>
+    <string name="standby_start_voice">Mulai percakapan suara</string>
+    <string name="standby_send_voice">Kirim rekaman</string>
+    <string name="standby_stop_voice">Hentikan pembacaan</string>
+    <string name="standby_voice_session_required">Buka percakapan yang sudah ada terlebih dahulu.</string>
+    <string name="standby_voice_failed">Permintaan suara gagal. Coba lagi.</string>
+    <string name="standby_playback_failed">Balasan tidak dapat diputar. Anda dapat membacanya di layar.</string>
+    <string name="standby_microphone_denied">Izin mikrofon diperlukan untuk merekam.</string>
+    <string name="standby_wake_acknowledged">Aktif · Mendengarkan</string>
 </resources>

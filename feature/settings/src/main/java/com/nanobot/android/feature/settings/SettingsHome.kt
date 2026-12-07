@@ -13,6 +13,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.outlined.Dns
+import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material3.AlertDialog
@@ -52,6 +53,7 @@ internal fun SettingsHomePage(
     onReconnect: () -> Unit,
     onManageGateway: () -> Unit,
     onOpenAppearance: () -> Unit,
+    onOpenStandby: () -> Unit,
     appUpdateState: AppUpdateUiState,
     onOpenAppUpdate: () -> Unit,
     onLogout: () -> Unit,
@@ -88,6 +90,14 @@ internal fun SettingsHomePage(
             selected = selectedSection == SETTINGS_SECTION_APPEARANCE,
             showChevron = grouped,
             onClick = onOpenAppearance,
+        )
+        if (grouped) CardDivider()
+        SettingsRow(
+            icon = Icons.Outlined.Mic,
+            title = stringResource(R.string.settings_standby_mode),
+            selected = selectedSection == SETTINGS_SECTION_STANDBY,
+            showChevron = grouped,
+            onClick = onOpenStandby,
         )
         if (grouped) CardDivider()
         // App 更新是客户端自身能力，必须与既有 Gateway 版本检查分开，避免新增入口时

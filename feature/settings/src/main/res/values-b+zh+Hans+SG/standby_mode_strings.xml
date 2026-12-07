@@ -1,0 +1,21 @@
+<resources>
+    <string name="settings_standby_mode">待机模式</string>
+    <string name="settings_standby_mode_summary">启动后直接进入待机页面，直到手动关闭。</string>
+    <string name="settings_standby_voice_group">语音</string>
+    <string name="settings_standby_voice_service">语音服务（经 Gateway）</string>
+    <string name="settings_standby_wake_word">唤醒词</string>
+    <string name="settings_standby_wake_managed">%1$s · 由语音服务配置</string>
+    <string name="settings_standby_conversation">绑定会话</string>
+    <string name="settings_standby_automatic_conversation">专用语音会话（自动）</string>
+    <string name="settings_standby_conversation_unavailable">绑定会话不可用</string>
+    <string name="settings_standby_binding_error">无法保存绑定，点此重试。</string>
+    <string name="settings_standby_no_conversations">暂无可绑定的会话。</string>
+    <string name="settings_standby_find_conversation">搜索会话</string>
+    <string name="settings_standby_prompt_group">语音提示词</string>
+    <string name="settings_standby_prompt_enabled">附加语音提示词</string>
+    <string name="settings_standby_prompt_summary">将保存的提示词随每条待机语音消息发送，并保存在会话历史中。</string>
+    <string name="settings_standby_prompt_edit">编辑语音提示词</string>
+    <string name="settings_standby_prompt_length">%1$d / %2$d</string>
+    <string name="settings_standby_wake_enabled">语音唤醒</string>
+    <string name="settings_standby_wake_enabled_summary">在待机页面打开时监听唤醒词。</string>
+</resources>

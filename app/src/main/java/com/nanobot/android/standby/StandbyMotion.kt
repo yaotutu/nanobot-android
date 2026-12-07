@@ -61,4 +61,11 @@ internal enum class StandbyMotion(
 
 internal enum class StandbyEyes { Open, Closed, Smile, Asymmetric, Scowl, Worried }
 
+internal fun StandbyVoice.mascotMotion(): StandbyMotion = when (this) {
+    StandbyVoice.Idle -> StandbyMotion.Idle
+    StandbyVoice.Listening -> StandbyMotion.Listening
+    StandbyVoice.Processing -> StandbyMotion.Thinking
+    StandbyVoice.Speaking -> StandbyMotion.Humming
+}
+
 internal val StandbyMotion.faceTarget: Offset get() = Offset(x, y)

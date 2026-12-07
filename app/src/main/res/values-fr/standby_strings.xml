@@ -4,4 +4,15 @@
     <string name="standby_open">Mode veille</string>
     <string name="standby_exit">Quitter le mode veille</string>
     <string name="standby_mascot">Nanobot assis</string>
+    <string name="standby_listening">Écoute en cours</string>
+    <string name="standby_processing">Traitement en cours</string>
+    <string name="standby_speaking">Réponse vocale</string>
+    <string name="standby_start_voice">Démarrer une conversation vocale</string>
+    <string name="standby_send_voice">Envoyer l’enregistrement</string>
+    <string name="standby_stop_voice">Arrêter la lecture</string>
+    <string name="standby_voice_session_required">Ouvrez d’abord une conversation existante.</string>
+    <string name="standby_voice_failed">La demande vocale a échoué. Réessayez.</string>
+    <string name="standby_playback_failed">Lecture impossible. Vous pouvez lire la réponse à l’écran.</string>
+    <string name="standby_microphone_denied">L’autorisation du microphone est nécessaire pour enregistrer.</string>
+    <string name="standby_wake_acknowledged">Activé · Écoute en cours</string>
 </resources>

@@ -1,0 +1,21 @@
+<resources>
+    <string name="settings_standby_mode">Standby mode</string>
+    <string name="settings_standby_mode_summary">Open directly to the standby screen and stay there until you turn it off.</string>
+    <string name="settings_standby_voice_group">Voice</string>
+    <string name="settings_standby_voice_service">Voice service via Gateway</string>
+    <string name="settings_standby_wake_word">Wake word</string>
+    <string name="settings_standby_wake_managed">%1$s · Managed by the voice service</string>
+    <string name="settings_standby_conversation">Voice conversation binding</string>
+    <string name="settings_standby_automatic_conversation">Dedicated voice conversation (automatic)</string>
+    <string name="settings_standby_conversation_unavailable">Bound conversation unavailable</string>
+    <string name="settings_standby_binding_error">Could not save the binding. Tap to try again.</string>
+    <string name="settings_standby_no_conversations">No conversations to bind yet.</string>
+    <string name="settings_standby_find_conversation">Find a conversation</string>
+    <string name="settings_standby_prompt_group">Voice prompt</string>
+    <string name="settings_standby_prompt_enabled">Include the voice prompt</string>
+    <string name="settings_standby_prompt_summary">Send saved instructions with each standby voice message. They appear in conversation history.</string>
+    <string name="settings_standby_prompt_edit">Edit voice prompt</string>
+    <string name="settings_standby_prompt_length">%1$d / %2$d</string>
+    <string name="settings_standby_wake_enabled">Voice wake-up</string>
+    <string name="settings_standby_wake_enabled_summary">Listen for the wake word while the standby screen is open.</string>
+</resources>

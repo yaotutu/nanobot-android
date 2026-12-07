@@ -4,4 +4,15 @@
     <string name="standby_open">待機モード</string>
     <string name="standby_exit">待機モードを終了</string>
     <string name="standby_mascot">座っている Nanobot</string>
+    <string name="standby_listening">聞き取り中</string>
+    <string name="standby_processing">処理中</string>
+    <string name="standby_speaking">応答中</string>
+    <string name="standby_start_voice">音声会話を開始</string>
+    <string name="standby_send_voice">録音を送信</string>
+    <string name="standby_stop_voice">読み上げを停止</string>
+    <string name="standby_voice_session_required">先に既存の会話を開いてください。</string>
+    <string name="standby_voice_failed">音声リクエストを完了できませんでした。もう一度お試しください。</string>
+    <string name="standby_playback_failed">再生できません。画面で返信を読めます。</string>
+    <string name="standby_microphone_denied">録音にはマイクの権限が必要です。</string>
+    <string name="standby_wake_acknowledged">起動しました・聞き取り中</string>
 </resources>

@@ -38,6 +38,9 @@ internal fun StandbyMascot(
     motion: StandbyMotion,
     running: Boolean,
     tap: Int,
+    wakeAcknowledged: Boolean,
+    voice: StandbyVoice,
+    voiceWaveform: () -> FloatArray,
     gaze: Offset?,
     modifier: Modifier = Modifier,
 ) {
@@ -74,6 +77,16 @@ internal fun StandbyMascot(
         bounce.animateTo(0f, spring(dampingRatio = .66f, stiffness = 155f))
     }
 
+    val wakeProgress = remember { Animatable(1f) }
+    LaunchedEffect(wakeAcknowledged, running) {
+        // 每轮实际唤醒只扩散一次。退出录音或关闭系统动效时立即清除残留光环。
+        wakeProgress.snapTo(1f)
+        if (wakeAcknowledged && running) {
+            wakeProgress.snapTo(0f)
+            wakeProgress.animateTo(1f, tween(durationMillis = 680, easing = LinearEasing))
+        }
+    }
+
     Box(modifier.drawWithCache {
         val radius = size.minDimension * .32f
         // 光源绑定在角色自己的坐标系。渐变和线宽放在绘制缓存中，
@@ -95,6 +108,7 @@ internal fun StandbyMascot(
             center = Offset.Zero,
             radius = radius,
         )
+        val voiceHalo = StandbyVoiceHalo()
         val edge = Stroke(radius * .009f)
         val smileStroke = Stroke(radius * .055f, cap = StrokeCap.Round)
         onDrawBehind {
@@ -104,7 +118,8 @@ internal fun StandbyMascot(
             // 所有频率都在 12 秒内完成整数个周期，循环边界不会突然改变姿势。
             val cycle = time * PI.toFloat() * motion.beats / 6f
             val wave = sin(cycle)
-            val breath = sin(time * PI.toFloat() / 3f) * .012f + wave * motion.pulse
+            val pulse = if (voice == StandbyVoice.Speaking) 0f else motion.pulse
+            val breath = sin(time * PI.toFloat() / 3f) * .012f + wave * pulse
             val restingLook = look?.value ?: faceTarget
             val drift = if (gaze == null) {
                 Offset(sin(time * PI.toFloat() / 2f) * .045f + wave * motion.sway, sin(time * PI.toFloat() / 3f) * .035f)
@@ -113,7 +128,10 @@ internal fun StandbyMascot(
             }
             val face = (restingLook + drift) * radius
             val lift = motion.lift * if (running) (.5f + .5f * wave) else 0f
-            val orbCenter = center - Offset(0f, (reaction * .19f + lift) * radius)
+            val wakePhase = if (wakeAcknowledged && running) wakeProgress.value else 1f
+            // 抬眼和光环共享同一个时钟，环扩散到最外侧时角色正好回到聆听姿势。
+            val wakeLift = if (wakePhase < 1f) sin(wakePhase * PI.toFloat()) * .09f else 0f
+            val orbCenter = center - Offset(0f, (reaction * .19f + lift + wakeLift) * radius)
             // 眨眼时快速合拢、稍慢睁开。闭眼类动作本身已有眼睑姿势，无需追加眨眼。
             val blink = if (motion.eyes == StandbyEyes.Closed) 1f else minOf(blinkAt(time, 4.1f), blinkAt(time, 9.7f))
             val eyeTilt = (tilt?.value ?: tiltTarget) + reaction * 9f
@@ -126,7 +144,22 @@ internal fun StandbyMascot(
                     drawCircle(shadow, radius, Offset.Zero, alpha = (1f - reaction * .31f).coerceIn(0f, 1f))
                 }
             }
-            drawStandbyMotionEffect(motion, orbCenter, radius, cycle, running)
+            val audioActive = voice == StandbyVoice.Listening || voice == StandbyVoice.Speaking
+            if (audioActive && running) {
+                // 聆听沿用暖色，播报用清浅的青色；休止时跟随真实包络淡出。
+                val haloColor = if (voice == StandbyVoice.Listening) MascotFill else Color(0xFFA9DDC8)
+                voiceHalo.draw(this, voiceWaveform(), orbCenter, radius, haloColor, time)
+            } else if (!audioActive) {
+                drawStandbyMotionEffect(motion, orbCenter, radius, cycle, running)
+            }
+            if (wakeLift > 0f) {
+                drawCircle(
+                    color = MascotFill.copy(alpha = wakeLift * 5.8f * (1f - wakePhase * .4f)),
+                    radius = radius * (1.05f + wakePhase * .34f),
+                    center = orbCenter,
+                    style = Stroke(radius * .026f),
+                )
+            }
 
             scale(1f + breath - reaction * .05f, 1f + breath + reaction * .075f, orbCenter) {
                 translate(orbCenter.x, orbCenter.y) {

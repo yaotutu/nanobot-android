@@ -43,6 +43,7 @@ internal fun DrawScope.drawSeatedNanobot(
     look: Offset,
     reaction: Float,
     reducedMotion: Boolean,
+    voice: StandbyVoice,
 ) {
     val zoom = size.minDimension / 320f
     val breath = sin(phase * 4 * PI).toFloat()
@@ -77,7 +78,10 @@ internal fun DrawScope.drawSeatedNanobot(
                 degrees = (if (reducedMotion) 0f else look.x * 8f) + tailSway * 1.4f - motion * 4f,
                 pivot = Offset(160f, 176f),
             ) {
-                drawHead(look, blink, reaction, motion)
+                // 角色只展示当前真实音频阶段，播报开始前仍保持处理表情。
+                val mouth = if (voice == StandbyVoice.Speaking) 3f + abs(sin(phase * 56 * PI)).toFloat() * 7f else 0f
+                val attention = if (voice == StandbyVoice.Listening) 0.32f else reaction
+                drawHead(look, blink, attention, motion, mouth)
             }
         }
     }
@@ -86,7 +90,7 @@ internal fun DrawScope.drawSeatedNanobot(
 private fun blinkNear(phase: Float, center: Float): Float =
     (1f - abs(phase - center) / 0.012f).coerceAtLeast(0f)
 
-private fun DrawScope.drawHead(look: Offset, blink: Float, reaction: Float, motion: Float) {
+private fun DrawScope.drawHead(look: Offset, blink: Float, reaction: Float, motion: Float, mouth: Float) {
     val ears = Path().apply {
         moveTo(107f, 124f)
         quadraticTo(91f, 96f, 102f, 80f - motion * 4f)
@@ -107,6 +111,10 @@ private fun DrawScope.drawHead(look: Offset, blink: Float, reaction: Float, moti
     drawEye(141f + gazeX, 150f + gazeY, blink, reaction)
     drawEye(179f + gazeX, 150f + gazeY, blink, reaction)
     val mouthY = 168f + gazeY * 0.45f
+    if (mouth > 0f) {
+        drawOval(eye, Offset(155f + gazeX, mouthY - mouth / 2f), Size(10f, mouth))
+        return
+    }
     drawPath(
         Path().apply {
             moveTo(155f + gazeX, mouthY)

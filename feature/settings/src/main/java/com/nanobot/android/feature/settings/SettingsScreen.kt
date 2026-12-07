@@ -44,6 +44,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 const val SETTINGS_SECTION_OVERVIEW = "Overview"
 const val SETTINGS_SECTION_MODELS = "Models"
 internal const val SETTINGS_SECTION_APPEARANCE = "Appearance"
+const val SETTINGS_SECTION_STANDBY = "Standby"
 internal const val SETTINGS_SECTION_IMAGE = "Image"
 internal const val SETTINGS_SECTION_VOICE = "Voice"
 internal const val SETTINGS_SECTION_WEB = "Web"
@@ -55,6 +56,7 @@ internal val settingsSections =
     setOf(
         SETTINGS_SECTION_OVERVIEW,
         SETTINGS_SECTION_APPEARANCE,
+        SETTINGS_SECTION_STANDBY,
         SETTINGS_SECTION_MODELS,
         SETTINGS_SECTION_IMAGE,
         SETTINGS_SECTION_VOICE,
@@ -96,6 +98,10 @@ fun SettingsScreen(
     gatewayReconfigurationSuccessGeneration: Long = 0L,
     connectionStatus: String = "Unknown",
     gatewayEndpoint: String = "",
+    standbyConversations: List<StandbyConversationChoice> = emptyList(),
+    standbyConversationId: String? = null,
+    standbyConversationError: Boolean = false,
+    onSelectStandbyConversation: (String?) -> Unit = {},
     initialSection: String = SETTINGS_SECTION_OVERVIEW,
     onOpenSection: (String) -> Unit = {},
     onSectionChange: (String) -> Unit = {},
@@ -162,6 +168,9 @@ fun SettingsScreen(
             },
             onOpenAppearance = {
                 if (detailSection != SETTINGS_SECTION_APPEARANCE) onOpenSection(SETTINGS_SECTION_APPEARANCE)
+            },
+            onOpenStandby = {
+                if (detailSection != SETTINGS_SECTION_STANDBY) onOpenSection(SETTINGS_SECTION_STANDBY)
             },
             appUpdateState = appUpdateState,
             onOpenAppUpdate = viewModel::openAppUpdate,
@@ -238,6 +247,15 @@ fun SettingsScreen(
                             when (detailSection) {
                                 SETTINGS_SECTION_OVERVIEW -> home()
                                 SETTINGS_SECTION_APPEARANCE -> AppearancePage(appearance, viewModel)
+                                SETTINGS_SECTION_STANDBY -> StandbySettingsPage(
+                                    preferences = appearance,
+                                    gatewayEndpoint = gatewayEndpoint,
+                                    conversations = standbyConversations,
+                                    selectedConversationId = standbyConversationId,
+                                    conversationError = standbyConversationError,
+                                    onSelectConversation = onSelectStandbyConversation,
+                                    viewModel = viewModel,
+                                )
                                 SETTINGS_SECTION_MODELS -> ModelsPage(state, viewModel, appearance.showBrandLogos)
                                 SETTINGS_SECTION_IMAGE ->
                                     ImageGenerationPage(
@@ -337,6 +355,7 @@ internal fun settingsSectionTitleResource(section: String): Int =
     when (section) {
         SETTINGS_SECTION_OVERVIEW -> R.string.settings_title
         SETTINGS_SECTION_APPEARANCE -> R.string.settings_appearance
+        SETTINGS_SECTION_STANDBY -> R.string.settings_standby_mode
         SETTINGS_SECTION_MODELS -> R.string.settings_models_providers
         SETTINGS_SECTION_IMAGE -> R.string.settings_image_generation
         SETTINGS_SECTION_VOICE -> R.string.settings_voice

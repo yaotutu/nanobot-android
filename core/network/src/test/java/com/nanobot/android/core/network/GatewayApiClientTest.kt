@@ -66,6 +66,28 @@ class GatewayApiClientTest {
     }
 
     @Test
+    fun `voice requests use the existing gateway origin and credentials`() = runBlocking {
+        server.enqueue(jsonResponse("""{"text":"转写结果"}"""))
+        server.enqueue(jsonResponse("""{"audio_base64":"SUQz"}"""))
+        val voice = GatewayVoiceClient(client())
+
+        assertEquals("转写结果", voice.transcribe("data:audio/mp4;base64,AQID"))
+        assertEquals("SUQz", voice.synthesize("待播报回复"))
+
+        // 桥接走已登录的 Gateway，不使用独立语音服务的地址或凭据。
+        val transcript = server.takeRequest()
+        val speech = server.takeRequest()
+        assertEquals("/api/voice/transcribe", transcript.path)
+        assertEquals("/api/voice/speech", speech.path)
+        for (request in listOf(transcript, speech)) {
+            assertEquals("POST", request.method)
+            assertEquals("Bearer api-token", request.getHeader("Authorization"))
+        }
+        assertEquals("""{"data_url":"data:audio/mp4;base64,AQID"}""", transcript.body.readUtf8())
+        assertEquals("""{"text":"待播报回复"}""", speech.body.readUtf8())
+    }
+
+    @Test
     fun `blank provider token fails before network request`() {
         credentials.currentToken = ""
 

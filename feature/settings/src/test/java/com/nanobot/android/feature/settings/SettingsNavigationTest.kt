@@ -22,6 +22,7 @@ class SettingsNavigationTest {
     fun overviewAndOwnedSectionsAreAcceptedBySettingsScreen() {
         assertTrue(SETTINGS_SECTION_OVERVIEW in settingsSections)
         assertTrue(SETTINGS_SECTION_MODELS in settingsSections)
+        assertTrue(SETTINGS_SECTION_STANDBY in settingsSections)
         assertTrue(SETTINGS_SECTION_IMAGE in settingsSections)
         assertTrue(SETTINGS_SECTION_SECURITY in settingsSections)
     }
@@ -72,6 +73,7 @@ class SettingsNavigationTest {
             R.string.settings_gateway_system,
             settingsSectionTitleResource(SETTINGS_SECTION_SYSTEM),
         )
+        assertEquals(R.string.settings_standby_mode, settingsSectionTitleResource(SETTINGS_SECTION_STANDBY))
         assertEquals(R.string.settings_title, settingsSectionTitleResource("unknown"))
     }
 }

@@ -4,4 +4,15 @@
     <string name="standby_open">Modo de espera</string>
     <string name="standby_exit">Sair do modo de espera</string>
     <string name="standby_mascot">Nanobot sentado</string>
+    <string name="standby_listening">Ouvindo</string>
+    <string name="standby_processing">Processando</string>
+    <string name="standby_speaking">Falando</string>
+    <string name="standby_start_voice">Iniciar conversa por voz</string>
+    <string name="standby_send_voice">Enviar gravação</string>
+    <string name="standby_stop_voice">Parar leitura</string>
+    <string name="standby_voice_session_required">Abra primeiro uma conversa existente.</string>
+    <string name="standby_voice_failed">Não foi possível concluir a solicitação de voz. Tente novamente.</string>
+    <string name="standby_playback_failed">Não foi possível reproduzir a resposta. Você pode lê-la na tela.</string>
+    <string name="standby_microphone_denied">A permissão do microfone é necessária para gravar.</string>
+    <string name="standby_wake_acknowledged">Ativado · Ouvindo</string>
 </resources>

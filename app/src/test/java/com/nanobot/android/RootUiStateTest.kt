@@ -5,7 +5,10 @@ import androidx.lifecycle.SavedStateHandle
 import com.nanobot.android.feature.settings.SETTINGS_SECTION_MODELS
 import com.nanobot.android.feature.settings.SETTINGS_SECTION_OVERVIEW
 import com.nanobot.android.feature.settings.SETTINGS_SECTION_SYSTEM
+import com.nanobot.android.standby.isStandbyVoiceTarget
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RootUiStateTest {
@@ -54,6 +57,26 @@ class RootUiStateTest {
         ).readRootUiState()
         assertEquals(AppDestination.STANDBY, restored.destination)
         assertEquals(restored.copy(destination = AppDestination.CHAT), restored.navigateBackState())
+    }
+
+    @Test
+    fun pinnedStandbyOverridesRestoredNavigationWithoutReplacingChatSelection() {
+        // 冷启动、恢复设置路径和小组件切换选择后，固定待机都仍是可见页面。
+        for (destination in AppDestination.entries) {
+            val restored = RootUiState(destination = destination, selectedKey = "websocket:ordinary")
+            assertEquals(AppDestination.STANDBY, restored.effectiveDestination(standbyMode = true))
+            assertEquals(destination, restored.effectiveDestination(standbyMode = false))
+            assertEquals("websocket:ordinary", restored.selectedKey)
+        }
+    }
+
+    @Test
+    fun voiceCaptureRequiresDedicatedIdAndMatchingSessionKey() {
+        // ChatViewModel 尚未完成切换，或缺少身份绑定时，语音录制都不能继续。
+        assertFalse(isStandbyVoiceTarget(null, "ordinary", "websocket:ordinary"))
+        assertFalse(isStandbyVoiceTarget("voice", "ordinary", "websocket:ordinary"))
+        assertFalse(isStandbyVoiceTarget("voice", "voice", "websocket:ordinary"))
+        assertTrue(isStandbyVoiceTarget("voice", "voice", "websocket:voice"))
     }
 
     @Test

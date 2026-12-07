@@ -4,4 +4,15 @@
     <string name="standby_open">Chế độ chờ</string>
     <string name="standby_exit">Thoát chế độ chờ</string>
     <string name="standby_mascot">Nanobot đang ngồi</string>
+    <string name="standby_listening">Đang nghe</string>
+    <string name="standby_processing">Đang xử lý</string>
+    <string name="standby_speaking">Đang nói</string>
+    <string name="standby_start_voice">Bắt đầu trò chuyện bằng giọng nói</string>
+    <string name="standby_send_voice">Gửi bản ghi</string>
+    <string name="standby_stop_voice">Dừng đọc</string>
+    <string name="standby_voice_session_required">Hãy mở một cuộc trò chuyện hiện có trước.</string>
+    <string name="standby_voice_failed">Không thể hoàn thành yêu cầu thoại. Hãy thử lại.</string>
+    <string name="standby_playback_failed">Không thể phát câu trả lời. Bạn có thể đọc trên màn hình.</string>
+    <string name="standby_microphone_denied">Cần cấp quyền micrô để ghi âm.</string>
+    <string name="standby_wake_acknowledged">Đã đánh thức · Đang nghe</string>
 </resources>

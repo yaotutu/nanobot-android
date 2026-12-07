@@ -17,6 +17,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.io.InterruptedIOException
+import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -34,6 +35,7 @@ class GatewayApiClient @Inject constructor(
         query: Map<String, Any?> = emptyMap(),
         body: String? = null,
         headers: Map<String, String> = emptyMap(),
+        timeoutSeconds: Long? = null,
     ): T = withContext(Dispatchers.IO) {
         try {
             val initialToken = credentialProvider.tokenForRequest().requireUsableToken()
@@ -44,6 +46,7 @@ class GatewayApiClient @Inject constructor(
                 body = body,
                 headers = headers,
                 apiToken = initialToken,
+                timeoutSeconds = timeoutSeconds,
             )
 
             if (firstAttempt.code == 401 && isGatewayUnauthorized(firstAttempt.body)) {
@@ -60,6 +63,7 @@ class GatewayApiClient @Inject constructor(
                     body = body,
                     headers = headers,
                     apiToken = refreshedToken,
+                    timeoutSeconds = timeoutSeconds,
                 )
                 if (secondAttempt.code == 401 && isGatewayUnauthorized(secondAttempt.body)) {
                     // 自动恢复严格限制为一次。第二次仍被 Gateway 拒绝时终止重试，防止服务端异常
@@ -88,6 +92,7 @@ class GatewayApiClient @Inject constructor(
         body: String?,
         headers: Map<String, String>,
         apiToken: String,
+        timeoutSeconds: Long?,
     ): RawResponse {
         val base = endpointProvider.baseUrl.trimEnd('/')
         val urlBuilder = (base + path).toHttpUrl().newBuilder()
@@ -116,7 +121,15 @@ class GatewayApiClient @Inject constructor(
             },
         )
 
-        return client.newCall(requestBuilder.build()).await().use { response ->
+        // 异步语音合成可能超过普通 REST 时限。仅延长调用方明确指定的单次请求。
+        val requestClient = timeoutSeconds?.let { seconds ->
+            client.newBuilder()
+                .readTimeout(seconds, TimeUnit.SECONDS)
+                .callTimeout(seconds, TimeUnit.SECONDS)
+                .retryOnConnectionFailure(false)
+                .build()
+        } ?: client
+        return requestClient.newCall(requestBuilder.build()).await().use { response ->
             RawResponse(
                 code = response.code,
                 contentType = response.header("Content-Type").orEmpty(),

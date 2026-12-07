@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -22,7 +21,6 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -78,7 +76,7 @@ internal fun AppearancePage(preferences: UserPreferences, viewModel: SettingsVie
             },
         )
         CardDivider()
-        AppearanceToggle(
+        SettingsToggleRow(
             icon = Icons.Outlined.Image,
             title = stringResource(R.string.settings_brand_logos),
             description = stringResource(R.string.settings_brand_logos_summary),
@@ -117,7 +115,7 @@ internal fun AppearancePage(preferences: UserPreferences, viewModel: SettingsVie
             onSelect = { viewModel.fileEdits(fileEditModes[it]) },
         )
         CardDivider()
-        AppearanceToggle(
+        SettingsToggleRow(
             icon = Icons.Outlined.Code,
             title = stringResource(R.string.settings_code_wrapping),
             description = stringResource(R.string.settings_code_wrapping_summary),
@@ -201,29 +199,4 @@ private fun AppearanceChoice(
             },
         )
     }
-}
-
-@Composable
-private fun AppearanceToggle(
-    icon: ImageVector,
-    title: String,
-    description: String,
-    checked: Boolean,
-    onChange: (Boolean) -> Unit,
-) {
-    // 透明容器色继承外层 NanobotGroupedSurface 的纯白/深阶分组底色，避免绘制出突兀矩形块。
-    ListItem(
-        headlineContent = { Text(title) },
-        supportingContent = { Text(description) },
-        leadingContent = {
-            Icon(
-                icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        },
-        trailingContent = { Switch(checked = checked, onCheckedChange = null) },
-        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-        modifier = Modifier.toggleable(value = checked, role = Role.Switch, onValueChange = onChange),
-    )
 }
