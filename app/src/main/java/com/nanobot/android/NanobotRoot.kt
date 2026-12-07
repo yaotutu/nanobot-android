@@ -116,19 +116,22 @@ import com.nanobot.android.feature.settings.R as SettingsR
 fun NanobotRoot(appViewModel: AppViewModel) {
     val authState by appViewModel.authState.collectAsStateWithLifecycle()
     val preferences by appViewModel.preferences.collectAsStateWithLifecycle()
+    val rootState by appViewModel.rootUiState.collectAsStateWithLifecycle()
     val darkTheme = when (preferences.theme) {
         ThemePreference.SYSTEM -> androidx.compose.foundation.isSystemInDarkTheme()
         ThemePreference.DARK -> true
         ThemePreference.LIGHT -> false
     }
     val view = LocalView.current
+    // 待机舞台使用固定深色背景，系统栏图标随当前实际页面调亮，退出后恢复应用主题的对比度。
+    val lightSystemBars = !darkTheme && !(authState is AuthState.Ready && rootState.destination == AppDestination.STANDBY)
     // 保持系统状态栏和导航栏可见。应用已经启用了 edge-to-edge，真正需要做的是让
     // 内容避开系统栏，而不是把系统栏隐藏后再依赖固定 dp 偏移模拟安全区域。
     SideEffect {
         val window = (view.context as? android.app.Activity)?.window ?: return@SideEffect
         WindowCompat.getInsetsController(window, view).apply {
-            isAppearanceLightStatusBars = !darkTheme
-            isAppearanceLightNavigationBars = !darkTheme
+            isAppearanceLightStatusBars = lightSystemBars
+            isAppearanceLightNavigationBars = lightSystemBars
         }
     }
     NanobotTheme(

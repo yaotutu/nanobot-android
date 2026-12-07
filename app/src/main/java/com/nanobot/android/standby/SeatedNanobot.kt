@@ -1,7 +1,9 @@
 package com.nanobot.android.standby
 
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -14,128 +16,119 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.sin
 
-private val amber = Color(0xFFF4A949)
-private val orange = Color(0xFFEF8E30)
-private val furShade = Color(0xFFD97029)
-private val chest = Color(0xFFFFD69D)
-private val ear = Color(0xFFD66B2C)
-private val ink = Color(0xFF713519)
-private val eyeGlint = Color(0xFFFFF3E2)
+private val shellLight = Color(0xFFFFDDB8)
+private val shellWarm = Color(0xFFE8A778)
+private val shellShade = Color(0xFF925847)
+private val faceplate = Color(0xFF222329)
+private val eye = Color(0xFFCBEACC)
+private val floor = Color(0xFF1C292D)
 
-/** 坐姿以 320×320 为绘制坐标，轮廓沿用 Nanobot 猫脸的暖橙色和折面。 */
-internal fun DrawScope.drawSeatedNanobot(phase: Float, shadow: Color) {
+private val headShell = Brush.linearGradient(
+    colors = listOf(shellLight, shellWarm, shellShade),
+    start = Offset(106f, 84f),
+    end = Offset(224f, 225f),
+)
+private val bodyShell = Brush.linearGradient(
+    colors = listOf(shellLight, shellWarm, shellShade),
+    start = Offset(124f, 173f),
+    end = Offset(199f, 255f),
+)
+
+/**
+ * 角色使用 320×320 的舞台坐标。待机动画控制呼吸、眨眼和尾巴；
+ * 触摸只控制注视与回应，动作完成后回到同一个坐姿。
+ */
+internal fun DrawScope.drawSeatedNanobot(
+    phase: Float,
+    look: Offset,
+    reaction: Float,
+    reducedMotion: Boolean,
+) {
     val zoom = size.minDimension / 320f
-    val breath = sin(phase * 4f * PI).toFloat()
-    val tailSway = sin(phase * 2f * PI).toFloat()
-    val headTilt = sin(phase * 2f * PI).toFloat() * 1.8f
-    // 两次眨眼使用短小、不等间隔的时间窗，循环首尾都是睁眼，避免循环边界跳动。
-    val eyeOpen = 1f - maxOf(blink(phase, 0.30f), blink(phase, 0.73f)) * 0.92f
-
+    val breath = sin(phase * 4 * PI).toFloat()
+    val tailSway = sin(phase * 2 * PI).toFloat()
+    val motion = if (reducedMotion) 0f else reaction
+    val blink = maxOf(blinkNear(phase, 0.26f), blinkNear(phase, 0.71f))
     scale(zoom, zoom, pivot = Offset.Zero) {
-        drawOval(shadow, topLeft = Offset(67f, 257f), size = Size(191f, 20f))
+        // 让阴影固定在脚下。头部和尾巴的变化有明确支点，角色不会整张上下漂浮。
+        drawOval(floor, Offset(75f, 229f), Size(170f, 27f))
+        drawOval(Color(0xFF0B1113), Offset(104f, 239f), Size(120f, 12f))
 
-        // 尾巴只在后方轻摆，根部固定到坐着的身体，脚掌落点也保持不动。
         val tail = Path().apply {
-            moveTo(193f, 234f)
-            cubicTo(228f, 257f, 266f, 252f, 266f + tailSway * 5f, 220f)
-            cubicTo(266f + tailSway * 5f, 206f, 256f + tailSway * 9f, 197f, 246f + tailSway * 9f, 199f)
+            moveTo(183f, 224f)
+            cubicTo(213f, 243f, 247f, 227f, 237f + tailSway * 5f, 207f)
+            quadraticTo(231f + tailSway * 5f, 200f - motion * 9f, 223f + tailSway * 5f, 211f - motion * 7f)
         }
-        drawPath(tail, furShade, style = Stroke(width = 25f, cap = StrokeCap.Round))
-        drawPath(tail, orange, style = Stroke(width = 16f, cap = StrokeCap.Round))
-
-        scale(1f + breath * 0.018f, 1f + breath * 0.025f, pivot = Offset(153f, 252f)) {
-            drawOval(furShade, topLeft = Offset(93f, 166f), size = Size(123f, 97f))
-            drawOval(orange, topLeft = Offset(96f, 159f), size = Size(113f, 99f))
-            drawOval(chest, topLeft = Offset(115f, 175f), size = Size(75f, 79f))
+        drawPath(tail, shellShade, style = Stroke(17f, cap = StrokeCap.Round))
+        translate(top = -2f) {
+            drawPath(tail, shellWarm, style = Stroke(12f, cap = StrokeCap.Round))
         }
-        drawOval(furShade, topLeft = Offset(85f, 226f), size = Size(58f, 35f))
-        drawOval(furShade, topLeft = Offset(168f, 226f), size = Size(58f, 35f))
-        drawOval(amber, topLeft = Offset(105f, 238f), size = Size(44f, 26f))
-        drawOval(amber, topLeft = Offset(162f, 238f), size = Size(44f, 26f))
-        drawLine(furShade, Offset(153f, 229f), Offset(153f, 256f), 2f, StrokeCap.Round)
+        scale(1f + 0.012f * breath, 1f + 0.028f * breath, pivot = Offset(160f, 239f)) {
+            drawOval(bodyShell, Offset(114f, 169f), Size(91f, 76f))
+            drawOval(Color(0xFFF5C999), Offset(137f, 182f), Size(48f, 46f))
+        }
+        drawRoundRect(shellShade, Offset(107f, 222f), Size(44f, 23f), CornerRadius(12f))
+        drawRoundRect(shellShade, Offset(169f, 222f), Size(44f, 23f), CornerRadius(12f))
+        drawRoundRect(shellWarm, Offset(114f, 220f), Size(37f, 20f), CornerRadius(10f))
+        drawRoundRect(shellWarm, Offset(169f, 220f), Size(37f, 20f), CornerRadius(10f))
 
-        // 呼吸带动头部微微起伏，转轴放在脖子上，避免整个角色在地面上下漂浮。
-        translate(top = -breath * 2f) {
-            rotate(headTilt, pivot = Offset(153f, 177f)) {
-                drawHead(eyeOpen)
+        translate(top = -breath * 1.6f - motion * 8f) {
+            rotate(
+                degrees = (if (reducedMotion) 0f else look.x * 8f) + tailSway * 1.4f - motion * 4f,
+                pivot = Offset(160f, 176f),
+            ) {
+                drawHead(look, blink, reaction, motion)
             }
         }
     }
 }
 
-private fun blink(phase: Float, center: Float): Float {
-    val distance = abs(phase - center) / 0.011f
-    return (1f - distance).coerceAtLeast(0f)
+private fun blinkNear(phase: Float, center: Float): Float =
+    (1f - abs(phase - center) / 0.012f).coerceAtLeast(0f)
+
+private fun DrawScope.drawHead(look: Offset, blink: Float, reaction: Float, motion: Float) {
+    val ears = Path().apply {
+        moveTo(107f, 124f)
+        quadraticTo(91f, 96f, 102f, 80f - motion * 4f)
+        quadraticTo(111f, 72f - motion * 7f, 136f, 101f)
+        lineTo(184f, 101f)
+        quadraticTo(210f, 73f - motion * 7f, 219f, 81f - motion * 4f)
+        quadraticTo(229f, 95f, 213f, 124f)
+        close()
+    }
+    drawPath(ears, headShell)
+    drawRoundRect(headShell, Offset(94f, 98f), Size(132f, 104f), CornerRadius(37f))
+    drawRoundRect(Color(0xFFFBE3C6), Offset(106f, 115f), Size(108f, 72f), CornerRadius(29f))
+    drawRoundRect(faceplate, Offset(109f, 117f), Size(102f, 67f), CornerRadius(27f))
+
+    // 眼睛在面罩内部寻找触点，眨眼与喜悦用不同轮廓表达。
+    val gazeX = look.x * 9f
+    val gazeY = look.y * 6f
+    drawEye(141f + gazeX, 150f + gazeY, blink, reaction)
+    drawEye(179f + gazeX, 150f + gazeY, blink, reaction)
+    val mouthY = 168f + gazeY * 0.45f
+    drawPath(
+        Path().apply {
+            moveTo(155f + gazeX, mouthY)
+            quadraticTo(160f + gazeX, mouthY + 5f + reaction * 4f, 165f + gazeX, mouthY)
+        },
+        eye.copy(alpha = 0.84f),
+        style = Stroke(2.2f, cap = StrokeCap.Round),
+    )
 }
 
-private fun DrawScope.drawHead(eyeOpen: Float) {
-    val face = Path().apply {
-        moveTo(73f, 116f)
-        lineTo(75f, 58f)
-        quadraticTo(76f, 48f, 85f, 54f)
-        lineTo(116f, 77f)
-        quadraticTo(151f, 66f, 191f, 77f)
-        lineTo(226f, 54f)
-        quadraticTo(235f, 48f, 235f, 59f)
-        lineTo(236f, 116f)
-        quadraticTo(246f, 157f, 226f, 174f)
-        lineTo(189f, 201f)
-        quadraticTo(176f, 211f, 153f, 211f)
-        quadraticTo(130f, 211f, 116f, 201f)
-        lineTo(81f, 174f)
-        quadraticTo(62f, 157f, 73f, 116f)
-        close()
+private fun DrawScope.drawEye(x: Float, y: Float, blink: Float, reaction: Float) {
+    if (reaction > 0.45f) {
+        drawPath(
+            Path().apply {
+                moveTo(x - 7f, y + 2f)
+                quadraticTo(x, y - 11f, x + 7f, y + 2f)
+            },
+            eye,
+            style = Stroke(3.7f, cap = StrokeCap.Round),
+        )
+    } else {
+        val height = 21f * (1f - blink * 0.87f)
+        drawRoundRect(eye, Offset(x - 6f, y - height / 2), Size(12f, height), CornerRadius(6f))
     }
-    drawPath(face, amber)
-    // 用矢量折面塑形，右颊和额头保留标志的深浅分区。
-    drawPath(Path().apply {
-        moveTo(153f, 72f)
-        quadraticTo(172f, 71f, 191f, 77f)
-        lineTo(226f, 54f)
-        quadraticTo(235f, 48f, 235f, 59f)
-        lineTo(236f, 116f)
-        quadraticTo(246f, 157f, 226f, 174f)
-        lineTo(189f, 201f)
-        quadraticTo(176f, 211f, 153f, 211f)
-        close()
-    }, orange)
-    drawPath(Path().apply {
-        moveTo(85f, 67f)
-        lineTo(103f, 83f)
-        lineTo(84f, 100f)
-        close()
-        moveTo(225f, 67f)
-        lineTo(207f, 83f)
-        lineTo(226f, 100f)
-        close()
-    }, ear)
-    drawPath(Path().apply {
-        moveTo(141f, 74f)
-        lineTo(165f, 74f)
-        lineTo(156f, 112f)
-        quadraticTo(153f, 119f, 150f, 112f)
-        close()
-    }, furShade.copy(alpha = 0.65f))
-    drawOval(chest, topLeft = Offset(113f, 158f), size = Size(80f, 48f))
-    drawOval(eyeGlint.copy(alpha = 0.28f), topLeft = Offset(79f, 145f), size = Size(26f, 15f))
-    drawOval(eyeGlint.copy(alpha = 0.25f), topLeft = Offset(203f, 145f), size = Size(26f, 15f))
-
-    // 高光与眼睛共用开合比例，闭眼时只剩平滑的短线。
-    for (x in listOf(116f, 190f)) {
-        val height = 23f * eyeOpen
-        drawOval(ink, topLeft = Offset(x - 7f, 137f - height / 2), size = Size(14f, height))
-        if (eyeOpen > 0.5f) drawCircle(eyeGlint, 2.5f, Offset(x - 1.5f, 133f))
-    }
-    drawPath(Path().apply {
-        moveTo(143f, 168f)
-        quadraticTo(153f, 164f, 163f, 168f)
-        quadraticTo(153f, 181f, 143f, 168f)
-        close()
-    }, ink)
-    drawPath(Path().apply {
-        moveTo(153f, 175f)
-        quadraticTo(153f, 187f, 142f, 184f)
-        moveTo(153f, 175f)
-        quadraticTo(153f, 187f, 164f, 184f)
-    }, ink, style = Stroke(width = 2f, cap = StrokeCap.Round))
 }
