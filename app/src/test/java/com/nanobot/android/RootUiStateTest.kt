@@ -43,6 +43,20 @@ class RootUiStateTest {
     }
 
     @Test
+    fun standbyRestoresAndReturnsToTheSameConversation() {
+        // 待机只替换根页面，进程恢复和返回都不能清除用户原先的会话或新主题状态。
+        val restored = SavedStateHandle(
+            mapOf(
+                "root.destination" to AppDestination.STANDBY.name,
+                "root.selectedKey" to "webui:conversation",
+                "root.draftingNewTopic" to true,
+            ),
+        ).readRootUiState()
+        assertEquals(AppDestination.STANDBY, restored.destination)
+        assertEquals(restored.copy(destination = AppDestination.CHAT), restored.navigateBackState())
+    }
+
+    @Test
     fun settingsDetailOpenedFromHomeReturnsToSettingsHomeFirst() {
         val restoredDetail = RootUiState(
             destination = AppDestination.SETTINGS,

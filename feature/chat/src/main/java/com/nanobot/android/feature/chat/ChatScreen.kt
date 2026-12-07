@@ -103,6 +103,7 @@ fun ChatScreen(
     onClearConversationMutationError: () -> Unit = {},
     onSessionCreated: (String) -> Unit = {},
     modifier: Modifier = Modifier,
+    topBarAppAction: @Composable () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val composer by viewModel.composer.collectAsStateWithLifecycle()
@@ -387,6 +388,7 @@ fun ChatScreen(
             onOpenDrawer = onOpenDrawer,
             onOpenSessionInfo = { sessionInfoOpen = true },
             modifier = Modifier.dismissImeAfterTouch(),
+            appAction = topBarAppAction,
         )
 
         Box(

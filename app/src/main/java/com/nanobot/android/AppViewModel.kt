@@ -35,7 +35,7 @@ import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 
-internal enum class AppDestination { CHAT, SETTINGS }
+internal enum class AppDestination { CHAT, SETTINGS, STANDBY }
 
 /**
  * Settings 中完整 Gateway 重配操作的 app 级状态。
@@ -95,10 +95,11 @@ internal fun SavedStateHandle.readRootUiState(): RootUiState {
     val retiredSettingsChild =
         savedDestination in setOf("WORKSPACES", "APPS", "SKILLS", "AUTOMATIONS", "CHANNELS", "SECURITY")
     // 升级后仍可能恢复旧任务栈。管理页面回到设置首页；旧会话列表回到保有原选择的聊天。
-    val destination = if (retiredSettingsChild || savedDestination == AppDestination.SETTINGS.name) {
-        AppDestination.SETTINGS
-    } else {
-        AppDestination.CHAT
+    val destination = when {
+        retiredSettingsChild || savedDestination == AppDestination.SETTINGS.name -> AppDestination.SETTINGS
+        // 旋转和进程恢复继续显示用户主动进入的待机页；普通冷启动仍进聊天。
+        savedDestination == AppDestination.STANDBY.name -> AppDestination.STANDBY
+        else -> AppDestination.CHAT
     }
     val settingsSection = if (retiredSettingsChild) SETTINGS_SECTION_OVERVIEW else
         get<String>(ROOT_SETTINGS_SECTION)?.takeIf(String::isNotBlank) ?: SETTINGS_SECTION_OVERVIEW
@@ -413,6 +414,11 @@ class AppViewModel @Inject constructor(
     fun onForeground() = transport.resume()
     fun onBackground() = transport.onBackground()
     fun setNetworkAvailable(available: Boolean) = transport.setNetworkAvailable(available)
+
+    /** 待机是临时展示页，沿用当前会话选择和草稿；正常返回直接回到聊天。 */
+    internal fun openStandby() = updateRootUiState {
+        copy(destination = AppDestination.STANDBY, returnDestination = AppDestination.CHAT)
+    }
 
     /** 从聊天页直接进入 Settings Home 或某个快捷设置，返回时仍回到聊天页。 */
     internal fun openSettings(section: String = SETTINGS_SECTION_OVERVIEW) {

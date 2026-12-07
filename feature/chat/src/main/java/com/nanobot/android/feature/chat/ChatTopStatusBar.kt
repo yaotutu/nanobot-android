@@ -43,6 +43,7 @@ internal fun ChatTopStatusBar(
     onOpenDrawer: (() -> Unit)?,
     onOpenSessionInfo: () -> Unit,
     modifier: Modifier = Modifier,
+    appAction: @Composable () -> Unit = {},
 ) {
     CenterAlignedTopAppBar(
         modifier = modifier,
@@ -112,6 +113,8 @@ internal fun ChatTopStatusBar(
             }
         },
         actions = {
+            // 由应用根提供全局模式入口，聊天组件继续负责自己的会话动作。
+            appAction()
             // 详情仍复用原来的会话面板，在宽窗和窄窗使用同一个入口。
             IconButton(onClick = onOpenSessionInfo) {
                 Icon(

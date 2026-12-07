@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Pets
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.DrawerValue
@@ -34,6 +35,7 @@ import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarDuration
@@ -99,6 +101,7 @@ import com.nanobot.android.feature.settings.AppUpdateStatus
 import com.nanobot.android.feature.settings.SettingsScreen
 import com.nanobot.android.feature.settings.SettingsViewModel
 import com.nanobot.android.feature.sidebar.SidebarUiState
+import com.nanobot.android.standby.StandbyScreen
 import com.nanobot.android.widget.WidgetOpenResult
 import com.nanobot.android.widget.resolveWidgetConversation
 import com.nanobot.android.feature.sidebar.SidebarViewModel
@@ -645,6 +648,20 @@ private fun ReadyRoot(
                         viewModel = chatViewModel,
                         title = selected?.displayTitle(sidebar) ?: stringResource(R.string.new_topic),
                         onOpenDrawer = openDrawer.takeIf { canUseDrawer },
+                        topBarAppAction = {
+                            IconButton(onClick = {
+                                dismissIme()
+                                // 聊天的录音动作随页面离开结束，同时把最后一段输入存回当前草稿。
+                                chatViewModel.onAppBackgrounded()
+                                appViewModel.openStandby()
+                            }) {
+                                Icon(
+                                    Icons.Rounded.Pets,
+                                    contentDescription = stringResource(R.string.standby_open),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        },
                         conversationItems = conversationItems,
                         archivedConversationItems = archivedConversationItems,
                         selectedConversationKey = selectedKey,
@@ -673,6 +690,9 @@ private fun ReadyRoot(
                         },
                     )
                 }
+                AppDestination.STANDBY -> StandbyScreen(
+                    onExit = { appViewModel.navigateBack(skipSettingsOverview = true) },
+                )
                 AppDestination.SETTINGS -> SettingsScreen(
                     onBack = appViewModel::navigateBack,
                     onLogout = appViewModel::logout,
@@ -692,19 +712,22 @@ private fun ReadyRoot(
                     viewModel = settingsViewModel,
                 )
             }
-            // 顶部和底部 Snackbar 需分别避开状态栏与导航栏/软键盘区域，避免边缘提示被遮挡。
-            SnackbarHost(
-                hostState = gatewaySnackbar,
-                modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(16.dp),
-            )
-            SnackbarHost(
-                hostState = sidebarSnackbar,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .imePadding()
-                    .padding(16.dp),
-            )
+            // 待机画面只显示角色和退出操作，连接和会话反馈放回原聊天或设置页处理。
+            if (destination != AppDestination.STANDBY) {
+                // 顶部和底部 Snackbar 需分别避开状态栏与导航栏/软键盘区域，避免边缘提示被遮挡。
+                SnackbarHost(
+                    hostState = gatewaySnackbar,
+                    modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(16.dp),
+                )
+                SnackbarHost(
+                    hostState = sidebarSnackbar,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .imePadding()
+                        .padding(16.dp),
+                )
+            }
         }
     }
 }

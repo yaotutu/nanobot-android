@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 待机页只提供入口、退出及角色的无障碍标签。 -->
+    <string name="standby_open">대기 모드</string>
+    <string name="standby_exit">대기 모드 종료</string>
+    <string name="standby_mascot">앉아 있는 Nanobot</string>
+</resources>
