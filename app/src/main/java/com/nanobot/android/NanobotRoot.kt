@@ -11,7 +11,10 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -49,6 +52,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -57,6 +61,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -64,6 +71,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.Lifecycle
@@ -91,8 +99,11 @@ import com.nanobot.android.feature.settings.AppUpdateStatus
 import com.nanobot.android.feature.settings.SettingsScreen
 import com.nanobot.android.feature.settings.SettingsViewModel
 import com.nanobot.android.feature.sidebar.SidebarUiState
+import com.nanobot.android.widget.WidgetOpenResult
+import com.nanobot.android.widget.resolveWidgetConversation
 import com.nanobot.android.feature.sidebar.SidebarViewModel
 import java.util.Locale
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import com.nanobot.android.core.designsystem.R as DesignR
 import com.nanobot.android.feature.settings.R as SettingsR
@@ -326,8 +337,36 @@ private fun ReadyRoot(
     // 抽屉只属于窄屏聊天。离开该布局时丢弃旧锚点与展开状态，返回时重新从关闭状态开始。
     val drawerState = key(canUseDrawer) { rememberDrawerState(DrawerValue.Closed) }
     val drawerScope = rememberCoroutineScope()
-    val openDrawer: () -> Unit = { drawerScope.launch { drawerState.open() } }
-    val closeDrawer: () -> Unit = { drawerScope.launch { drawerState.close() } }
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val drawerView = LocalView.current
+    val dismissIme: () -> Unit = {
+        // Drawer 与聊天共用同一个窗口。打开面板本身不会让 Compose 结束输入连接，
+        // 显式释放原焦点并请求收起键盘，之后侧栏搜索仍可通过自己的输入框重新打开 IME。
+        focusManager.clearFocus()
+        val window = (drawerView.context as? android.app.Activity)?.window
+        if (window != null) {
+            // IME 尚在展开时，直接更新窗口的 inset 可见性请求，避免旧输入连接的 show 覆盖收起。
+            WindowCompat.getInsetsController(window, drawerView).hide(WindowInsetsCompat.Type.ime())
+        } else {
+            keyboard?.hide()
+        }
+    }
+    val openDrawer: () -> Unit = {
+        dismissIme()
+        drawerScope.launch { drawerState.open() }
+    }
+    val closeDrawer: () -> Unit = {
+        dismissIme()
+        drawerScope.launch { drawerState.close() }
+    }
+    LaunchedEffect(drawerState) {
+        // 抽屉自带遮罩点击和滑动关闭，不走页面的 closeDrawer 回调。只处理后续关闭目标，
+        // 避免初次渲染或布局切换时把仍在编辑的输入框清焦点。
+        snapshotFlow { drawerState.targetValue }.drop(1).collect { target ->
+            if (target == DrawerValue.Closed) dismissIme()
+        }
+    }
     BackHandler(enabled = canUseDrawer && drawerState.isOpen, onBack = closeDrawer)
 
     DisposableEffect(authState.sessionEpoch, chatViewModel) {
@@ -391,7 +430,29 @@ private fun ReadyRoot(
             sidebar.sidebar.view.showArchived || session.key !in sidebar.sidebar.archivedKeys
         }
     }
-    LaunchedEffect(visibleSessions, selectedKey, draftingNewTopic, sidebar.loaded) {
+    val widgetTarget by appViewModel.pendingWidgetConversation.collectAsStateWithLifecycle()
+    val restoredSidebarEpoch by appViewModel.restoredSidebarEpoch.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    LaunchedEffect(visibleSessions, selectedKey, draftingNewTopic, sidebar, authState, widgetTarget, restoredSidebarEpoch) {
+        // 与常规会话选择共用一个 effect，避免冷启动自动选择覆盖已经验证的桌面跳转。
+        val target = widgetTarget
+        if (target != null) {
+            when (resolveWidgetConversation(target, authState, restoredSidebarEpoch, sidebar)) {
+                WidgetOpenResult.WAIT -> Unit
+                WidgetOpenResult.OPEN -> {
+                    if (appViewModel.consumeWidgetConversation(target, authState, open = true)) {
+                        // 桌面快捷入口也会换会话，宽屏没有抽屉可代为结束旧输入连接。
+                        if (canUseDrawer) closeDrawer() else dismissIme()
+                    }
+                }
+                WidgetOpenResult.UNAVAILABLE -> {
+                    if (appViewModel.consumeWidgetConversation(target, authState, open = false)) {
+                        android.widget.Toast.makeText(context, R.string.widget_unavailable, android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+            return@LaunchedEffect
+        }
         val reconciled = reconcileSessionSelection(
             visibleKeys = visibleSessions.map { it.key },
             selectedKey = selectedKey,
@@ -507,14 +568,15 @@ private fun ReadyRoot(
             queryState = conversationQuery,
             containerColor = conversationPaneColor,
             onSelect = { item ->
-                if (!wideChat) closeDrawer()
+                if (wideChat) dismissIme() else closeDrawer()
                 appViewModel.selectSession(item.key)
             },
             onNewTopic = {
-                if (!wideChat) closeDrawer()
+                if (wideChat) dismissIme() else closeDrawer()
                 requestNewConversation()
             },
             onOpenSettings = {
+                dismissIme()
                 if (wideChat) {
                     appViewModel.openSettings()
                 } else {
@@ -630,13 +692,18 @@ private fun ReadyRoot(
                     viewModel = settingsViewModel,
                 )
             }
+            // 顶部和底部 Snackbar 需分别避开状态栏与导航栏/软键盘区域，避免边缘提示被遮挡。
             SnackbarHost(
                 hostState = gatewaySnackbar,
-                modifier = Modifier.align(Alignment.TopCenter).padding(16.dp),
+                modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(16.dp),
             )
             SnackbarHost(
                 hostState = sidebarSnackbar,
-                modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .imePadding()
+                    .padding(16.dp),
             )
         }
     }

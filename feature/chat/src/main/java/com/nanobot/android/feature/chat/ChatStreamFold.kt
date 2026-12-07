@@ -144,7 +144,9 @@ internal class ChatStreamFold(
     private fun foldMessage(event: InboundEvent.Message) {
         val turnId = event.turnId
         if (turnId != null && turnId in completedTurns) return
-        val isProgress = event.kind == "progress" || !event.toolEvents.isNullOrEmpty()
+        // 实时流与历史事件投影共享同一工具活动边界：progress、tool_hint 以及携带 toolEvents 的事件
+        // 都应折叠成 trace 活动行，而不是作为空正文 assistant 正文行输出。
+        val isProgress = event.kind == "progress" || event.kind == "tool_hint" || !event.toolEvents.isNullOrEmpty()
         val existingIndex = findTurnMessageIndex(turnId, preferTrace = isProgress)
         val base = if (existingIndex >= 0) {
             messages[existingIndex]

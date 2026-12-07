@@ -7,7 +7,6 @@
     <string name="conversation_list_title">會話</string>
     <string name="conversation_search_hint">搜尋會話</string>
     <string name="clear_search">清除搜尋</string>
-    <string name="conversation_pinned_section">置頂會話</string>
     <string name="conversation_recent_section">最近會話</string>
     <string name="conversation_empty">還沒有會話</string>
     <string name="conversation_no_results">沒有符合的會話</string>

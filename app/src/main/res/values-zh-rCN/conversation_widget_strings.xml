@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_conversation_name">会话快捷入口</string>
+    <string name="widget_conversation_description">从主屏幕直接打开 Nanobot 会话。</string>
+    <string name="widget_choose_conversation">选择会话</string>
+    <string name="widget_bind_conversation">绑定会话</string>
+    <string name="widget_sign_in_first">请先打开 Nanobot 并登录，再选择会话。</string>
+    <string name="widget_sessions_unavailable">暂时无法加载会话。</string>
+    <string name="widget_no_sessions">暂无可绑定的会话</string>
+    <string name="widget_title_on_home">会话标题将显示在主屏幕上。</string>
+    <string name="widget_search_sessions">搜索标题或会话 ID</string>
+    <string name="widget_clear_search">清除搜索</string>
+    <string name="widget_no_matching_sessions">没有匹配的会话</string>
+    <string name="widget_unavailable">此会话快捷入口已不可用。</string>
+</resources>

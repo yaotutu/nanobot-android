@@ -10,9 +10,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -114,8 +116,13 @@ fun ChannelsScreen(
             )
         },
     ) { padding ->
+        // Scaffold 默认不含 IME inset；先消费系统栏边距再补 imePadding，避免通道列表在软键盘弹出时被遮挡。
         LazyColumn(
-            Modifier.fillMaxSize().padding(padding),
+            Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .consumeWindowInsets(padding)
+                .imePadding(),
             // ListItem 自带标准内边距；与 Divider 配合时不再额外插入整行间距，
             // 避免出现“空白—分隔线—空白”的松散节奏。
             contentPadding = PaddingValues(vertical = 8.dp),

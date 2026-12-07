@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 桌面小组件文案与默认资源逐项对应，覆盖配置、搜索及跳转失败状态。 -->
+    <string name="widget_conversation_name">Pintasan percakapan</string>
+    <string name="widget_conversation_description">Buka percakapan Nanobot dari layar utama.</string>
+    <string name="widget_choose_conversation">Pilih percakapan</string>
+    <string name="widget_bind_conversation">Tautkan percakapan</string>
+    <string name="widget_sign_in_first">Buka Nanobot dan login sebelum memilih percakapan.</string>
+    <string name="widget_sessions_unavailable">Percakapan tidak dapat dimuat.</string>
+    <string name="widget_no_sessions">Tidak ada percakapan aktif</string>
+    <string name="widget_title_on_home">Judul percakapan akan muncul di layar utama.</string>
+    <string name="widget_search_sessions">Telusuri berdasarkan judul atau ID sesi</string>
+    <string name="widget_clear_search">Hapus penelusuran</string>
+    <string name="widget_no_matching_sessions">Tidak ada percakapan yang cocok</string>
+    <string name="widget_unavailable">Pintasan percakapan ini tidak tersedia.</string>
+</resources>

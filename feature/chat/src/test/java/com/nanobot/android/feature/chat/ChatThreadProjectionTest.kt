@@ -75,4 +75,44 @@ class ChatThreadProjectionTest {
         assertEquals(listOf("a.txt" to "success", "b.txt" to "pending"),
             payload.messages.single().fileEdits?.map { it.path to it.status })
     }
+
+    @Test
+    fun `tool_hint 与 progress 事件归一化为 trace 且不丢失工具载荷`() {
+        // 历史事件中的 tool_hint / progress 以及纯 tool_events 消息都必须归一成 kind="trace"，
+        // 否则后续时间轴映射会把它们误当成普通 assistant 正文行而破坏活动聚合。
+        val payload = Json.decodeFromString<WebUiThreadPayload>(
+            """{"schemaVersion":3,"projection":"events","events":[
+            {"event":"user_message","projection_id":"u1","turn_id":"t1","text":"查一下"},
+            {"event":"message","projection_id":"h1","turn_id":"t1","kind":"tool_hint","text":"","tool_events":[{"phase":"start","call_id":"c1","name":"read_file"}]},
+            {"event":"message","projection_id":"p1","turn_id":"t1","kind":"progress","text":"","tool_events":[{"phase":"end","call_id":"c1","name":"read_file"}]},
+            {"event":"message","projection_id":"a1","turn_id":"t1","text":"查到了"},
+            {"event":"turn_end","turn_id":"t1"}]}""",
+        ).projectMessages()
+
+        assertEquals(4, payload.messages.size)
+        assertEquals("trace", payload.messages[1].kind)
+        assertEquals("read_file", payload.messages[1].toolEvents?.single()?.name)
+        assertEquals("trace", payload.messages[2].kind)
+        assertEquals("end", payload.messages[2].toolEvents?.single()?.phase)
+        assertEquals("查到了", payload.messages[3].content)
+    }
+
+    @Test
+    fun `空 stream_end 与无增量的空 reasoning_end 不会生成空助手行`() {
+        // 多轮工具调用中模型在调用工具前常产生空 text="" 的 stream_end 或空 reasoning_end；
+        // 投影收敛后不能留下全空 assistant 行，避免在界面上叠加成一整屏空白。
+        val payload = Json.decodeFromString<WebUiThreadPayload>(
+            """{"schemaVersion":3,"projection":"events","events":[
+            {"event":"user_message","projection_id":"u1","turn_id":"t1","text":"问题"},
+            {"event":"reasoning_end","projection_id":"r_empty","turn_id":"t1","text":""},
+            {"event":"stream_end","projection_id":"s_empty","turn_id":"t1","text":""},
+            {"event":"delta","projection_id":"d_empty","turn_id":"t1","text":""},
+            {"event":"stream_end","turn_id":"t1","text":""},
+            {"event":"message","projection_id":"m_reason","turn_id":"t1","kind":"reasoning","text":""},
+            {"event":"message","projection_id":"a1","turn_id":"t1","text":"最终答复"},
+            {"event":"turn_end","turn_id":"t1"}]}""",
+        ).projectMessages()
+
+        assertEquals(listOf("user" to "问题", "assistant" to "最终答复"), payload.messages.map { it.role to it.content })
+    }
 }

@@ -175,12 +175,17 @@ class ChatTimelineMapperTest {
     }
 
     @Test
-    fun `空 reasoning 占位不会产生无内容活动`() {
-        val items = buildChatTimelineItems(listOf(message("empty", reasoning = "")))
+    fun `空 reasoning 占位不会产生无内容活动或空助手行`() {
+        // 无正文、无思考、非流式且无媒体的空占位行在时间轴中应直接被跳过，避免叠加 0 高度间距；
+        // 只有携带真实正文时才保留为 AssistantMessage（且 reasoning 为空时不创建 AgentActivity）。
+        val emptyItems = buildChatTimelineItems(listOf(message("empty", reasoning = "")))
+        assertTrue(emptyItems.isEmpty())
 
-        assertEquals(1, items.size)
-        assertTrue(items.single() is ChatTimelineItem.AssistantMessage)
-        assertFalse(items.single() is ChatTimelineItem.AgentActivity)
+        val answerOnlyItems =
+            buildChatTimelineItems(listOf(message("answer", content = "正文", reasoning = "")))
+        assertEquals(1, answerOnlyItems.size)
+        assertTrue(answerOnlyItems.single() is ChatTimelineItem.AssistantMessage)
+        assertFalse(answerOnlyItems.single() is ChatTimelineItem.AgentActivity)
     }
 
     @Test
@@ -253,6 +258,54 @@ class ChatTimelineMapperTest {
         val items = buildChatTimelineItems(listOf(message("system", role = "system", content = "notice")))
 
         assertTrue(items.single() is ChatTimelineItem.Marker)
+    }
+
+    @Test
+    fun `旧缓存中的 tool_hint progress 与夹杂的空助手行聚合为单个活动组且不留空白`() {
+        // 复现线上缺陷序列：user -> reasoning -> 空 assistant(stream_end="") -> tool_hint ->
+        // progress -> reasoning -> 空 assistant -> tool_hint -> 最终正文。
+        // 空占位行既不能生成 AssistantMessage，也不能把同轮活动拆成多段零散卡片。
+        val items =
+            buildChatTimelineItems(
+                listOf(
+                    message("u1", role = "user", content = "刚才说的标题那个事情是什么？", turnId = "turn-1", turnSeq = 1),
+                    message("r1", reasoning = "先搜索上下文", turnId = "turn-1", turnSeq = 8),
+                    message("empty-1", content = "", turnId = "turn-1", turnSeq = 9),
+                    message(
+                        "hint-1",
+                        kind = "tool_hint",
+                        turnId = "turn-1",
+                        turnSeq = 10,
+                        toolEvents = listOf(ToolProgressEvent(phase = "start", callId = "c1", name = "exec")),
+                    ),
+                    message(
+                        "prog-1",
+                        kind = "progress",
+                        turnId = "turn-1",
+                        turnSeq = 13,
+                        toolEvents = listOf(ToolProgressEvent(phase = "end", callId = "c1", name = "exec")),
+                    ),
+                    message("r2", reasoning = "继续查代码", turnId = "turn-1", turnSeq = 23),
+                    message("empty-2", content = "", turnId = "turn-1", turnSeq = 24),
+                    message(
+                        "hint-2",
+                        kind = "tool_hint",
+                        turnId = "turn-1",
+                        turnSeq = 25,
+                        toolEvents = listOf(ToolProgressEvent(phase = "start", callId = "c2", name = "read_file")),
+                    ),
+                    message("answer", content = "已经查明结论", turnId = "turn-1", turnSeq = 152),
+                )
+            )
+
+        assertEquals(3, items.size)
+        assertTrue(items[0] is ChatTimelineItem.UserMessage)
+        val activity = items[1] as ChatTimelineItem.AgentActivity
+        assertEquals(listOf("r1", "hint-1", "prog-1", "r2", "hint-2"), activity.messages.map { it.id })
+        val answer = items[2] as ChatTimelineItem.AssistantMessage
+        assertEquals("已经查明结论", answer.message.content)
+        // 验证原始下标未因跳过 empty-1 / empty-2 而发生错位。
+        assertEquals(8, answer.originalIndex)
     }
 
     private fun fileTrace(id: String, segmentId: String, path: String): UiMessage =

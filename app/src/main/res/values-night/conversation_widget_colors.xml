@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 深色卡片采用抬升后的 surface，单独配置描边、按压和标志底色，适配桌面深色壁纸。 -->
+<resources>
+    <color name="widget_background">#262C38</color>
+    <color name="widget_foreground">#E2E6F0</color>
+    <color name="widget_border">#434857</color>
+    <color name="widget_mark_background">#523820</color>
+    <color name="widget_press">#26ADC6FF</color>
+</resources>

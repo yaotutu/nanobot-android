@@ -3,6 +3,7 @@ package com.nanobot.android.feature.auth
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -12,8 +13,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -70,23 +71,29 @@ fun AuthScreen(
         }
     }
 
-    // 键盘缩小可用高度后仍可滚动到提交按钮，平板限制表单行长；底板与居中卡片拉开层次。
-    Box(
+    // 外层先铺满主题底板再用 safeDrawingPadding 避开状态栏、导航栏与软键盘，由外层 BoxWithConstraints 统一承接滚动，
+    // 保证矮屏或弹键盘时既能顺滑滚动到提交按钮，又不会把卡片顶进状态栏。
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .imePadding(),
-        contentAlignment = Alignment.Center,
+            .safeDrawingPadding(),
     ) {
-        Surface(
+        Box(
             modifier = Modifier
+                .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(24.dp)
-                .widthIn(max = 460.dp)
-                .fillMaxWidth(),
-            shape = RoundedCornerShape(28.dp),
-            color = nanobotElevatedGroupColor(),
+                .heightIn(min = maxHeight)
+                .padding(24.dp),
+            contentAlignment = Alignment.Center,
         ) {
+            Surface(
+                modifier = Modifier
+                    .widthIn(max = 460.dp)
+                    .fillMaxWidth(),
+                shape = RoundedCornerShape(28.dp),
+                color = nanobotElevatedGroupColor(),
+            ) {
             Column(
                 modifier = Modifier.padding(28.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -183,6 +190,7 @@ fun AuthScreen(
             }
         }
     }
+}
 }
 
 @Composable

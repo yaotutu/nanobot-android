@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 卡片在桌面格子里垂直居中，平板的高格子不会把快捷入口拉成大块。 -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+    <LinearLayout
+        android:id="@+id/widget_container"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center_vertical"
+        android:background="@drawable/conversation_widget_background"
+        android:gravity="center_vertical"
+        android:minHeight="56dp"
+        android:orientation="horizontal"
+        android:paddingStart="10dp"
+        android:paddingEnd="14dp"
+        android:paddingVertical="8dp">
+        <!-- 直接使用应用的猫脸标志，独立的暖色底座在浅深色壁纸上都能辨认。 -->
+        <ImageView
+            android:id="@+id/widget_mark"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:background="@drawable/conversation_widget_mark_background"
+            android:importantForAccessibility="no"
+            android:padding="8dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/nanobot_mark" />
+        <TextView
+            android:id="@+id/widget_title"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="10dp"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:fontFamily="sans-serif-medium"
+            android:includeFontPadding="false"
+            android:maxLines="2"
+            android:text="@string/widget_conversation_name"
+            android:textColor="@color/widget_foreground"
+            android:textSize="15sp" />
+    </LinearLayout>
+</FrameLayout>

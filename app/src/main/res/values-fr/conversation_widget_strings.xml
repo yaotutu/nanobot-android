@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 桌面小组件文案与默认资源逐项对应，覆盖配置、搜索及跳转失败状态。 -->
+    <string name="widget_conversation_name">Raccourci de conversation</string>
+    <string name="widget_conversation_description">Ouvrez une conversation Nanobot depuis votre écran d’accueil.</string>
+    <string name="widget_choose_conversation">Choisir une conversation</string>
+    <string name="widget_bind_conversation">Associer la conversation</string>
+    <string name="widget_sign_in_first">Ouvrez Nanobot et connectez-vous avant de choisir une conversation.</string>
+    <string name="widget_sessions_unavailable">Impossible de charger les conversations.</string>
+    <string name="widget_no_sessions">Aucune conversation active</string>
+    <string name="widget_title_on_home">Le titre de la conversation apparaîtra sur votre écran d’accueil.</string>
+    <string name="widget_search_sessions">Rechercher par titre ou identifiant de session</string>
+    <string name="widget_clear_search">Effacer la recherche</string>
+    <string name="widget_no_matching_sessions">Aucune conversation correspondante</string>
+    <string name="widget_unavailable">Ce raccourci de conversation est indisponible.</string>
+</resources>

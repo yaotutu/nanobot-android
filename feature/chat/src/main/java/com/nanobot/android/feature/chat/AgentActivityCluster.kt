@@ -116,14 +116,16 @@ private data class ActivityPresentation(
 /**
  * 返回 LazyColumn 实际渲染的时间轴单元。
  *
- * 成功的纯 reasoning/trace Activity 不应生成零高度 item，否则不仅会留下额外间距，还会让
- * Prompt 导航和“回到底部”使用错误索引。该过滤保持为共享纯函数，确保所有滚动入口与渲染列表
- * 使用完全一致的索引体系。
+ * 成功的纯 reasoning/trace Activity 与无任何可展示载荷的空助手消息都不应生成零高度 item，
+ * 否则不仅会按 LazyColumn 间距规则叠加出大段空白，还会让 Prompt 导航和“回到底部”使用错误索引。
+ * 该过滤保持为共享纯函数，确保所有滚动入口与渲染列表使用完全一致的索引体系。
  */
 internal fun visibleChatTimelineItems(items: List<ChatTimelineItem>): List<ChatTimelineItem> =
     items.filterNot { item ->
-        item is ChatTimelineItem.AgentActivity &&
-            activityDisplayMode(item) == ActivityDisplayMode.Hidden
+        (item is ChatTimelineItem.AgentActivity &&
+            activityDisplayMode(item) == ActivityDisplayMode.Hidden) ||
+            (item is ChatTimelineItem.AssistantMessage &&
+                !hasRenderableAssistantContent(item.message))
     }
 
 /**
@@ -534,10 +536,10 @@ private fun buildActivityPresentation(messages: List<com.nanobot.android.core.mo
                 .map(String::trim)
                 .filter(String::isNotBlank)
                 .forEach(::add)
-            // 某些旧历史只有 trace.content，没有 toolEvents。只有缺少结构化数据时才显示该文本，
-            // 避免把工具 hint 与同一工具行重复展示。
+            // 某些旧历史只有 trace/tool_hint/progress 的文本内容，没有 toolEvents。只有缺少结构化数据时
+            // 才显示该文本，避免把工具 hint 与同一工具行重复展示。
             if (!hasStructuredActivity) {
-                messages.filter { it.kind == "trace" && !it.role.equals("tool", ignoreCase = true) }
+                messages.filter { it.kind in ACTIVITY_TRACE_KINDS && !it.role.equals("tool", ignoreCase = true) }
                     .map { it.content.trim() }
                     .filter(String::isNotBlank).forEach(::add)
             }

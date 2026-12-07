@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 桌面小组件文案与默认资源逐项对应，覆盖配置、搜索及跳转失败状态。 -->
+    <string name="widget_conversation_name">대화 바로가기</string>
+    <string name="widget_conversation_description">홈 화면에서 Nanobot 대화를 엽니다.</string>
+    <string name="widget_choose_conversation">대화 선택</string>
+    <string name="widget_bind_conversation">대화 연결</string>
+    <string name="widget_sign_in_first">대화를 선택하기 전에 Nanobot을 열고 로그인하세요.</string>
+    <string name="widget_sessions_unavailable">대화를 불러오지 못했습니다.</string>
+    <string name="widget_no_sessions">활성 대화가 없습니다</string>
+    <string name="widget_title_on_home">대화 제목이 홈 화면에 표시됩니다.</string>
+    <string name="widget_search_sessions">제목 또는 세션 ID로 검색</string>
+    <string name="widget_clear_search">검색어 지우기</string>
+    <string name="widget_no_matching_sessions">검색 조건에 맞는 대화가 없습니다</string>
+    <string name="widget_unavailable">이 대화 바로가기를 사용할 수 없습니다.</string>
+</resources>

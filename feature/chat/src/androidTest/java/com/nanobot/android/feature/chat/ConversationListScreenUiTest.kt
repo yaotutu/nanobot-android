@@ -24,12 +24,13 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.nanobot.android.core.designsystem.NanobotTheme
 import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * 锁定会话列表迁移到 Material 3 ListItem 后的关键行为边界。
+ * 锁定会话列表的布局及关键交互边界。
  *
  * 测试只渲染本地 UI 模型，并通过回调记录选择和置顶请求；它不会读取 Sidebar 状态、修改
  * Gateway 会话或触发 WebSocket，因此可以在模拟器上安全验证列表组件而不产生真实数据副作用。
@@ -121,11 +122,11 @@ class ConversationListScreenUiTest {
     }
 
     @Test
-    fun recentRowsKeepTheSameHeightWithDifferentMetadata() {
+    fun titleOnlyRowIsCompactAndVerticallyCentered() {
         val items = listOf(
             ConversationListItem("with-workspace", "With workspace", "Recent reply", false, workspaceName = "Research"),
             ConversationListItem("preview-only", "Preview only", "Another reply", false),
-            ConversationListItem("empty-preview", "Empty preview", "", false),
+            ConversationListItem("empty-preview", "Empty preview", "  ", false),
         )
         composeRule.setContent {
             NanobotTheme(darkTheme = false, dynamicColor = false) {
@@ -143,14 +144,19 @@ class ConversationListScreenUiTest {
             }
         }
 
-        // 量取整行的点击边界，避免只比较文字高度而漏掉多行模板附加的留白。
+        // 对比整行的点击边界，并在未合并语义树中检查标题相对整行的位置。
         val heights = items.map { item ->
             composeRule.onNodeWithText(item.title)
                 .assertIsDisplayed()
                 .assertHasClickAction()
                 .fetchSemanticsNode().boundsInRoot.height
         }
-        assertEquals(1, heights.distinct().size)
+        assertEquals(heights[0], heights[1], 1f)
+        assertTrue(heights[2] < heights[1])
+        val row = composeRule.onNodeWithText("Empty preview").fetchSemanticsNode().boundsInRoot
+        val title = composeRule.onNodeWithText("Empty preview", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        assertEquals(row.center.y, title.center.y, 1f)
     }
 
     @Test
@@ -205,6 +211,7 @@ class ConversationListScreenUiTest {
     fun pinningMovesItemAfterMenuDismissAndListRemainsInteractive() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val selectedKey = AtomicReference<String?>(null)
+        val pinnedState = AtomicReference(false)
 
         composeRule.setContent {
             var items by remember {
@@ -233,10 +240,12 @@ class ConversationListScreenUiTest {
                     onSelect = { selectedKey.set(it.key) },
                     onNewTopic = {},
                     onTogglePinned = { key ->
-                        // 模拟 Root 收到 optimistic Sidebar 状态后立即把行移入 pinned 分区。
+                        // 模拟 Root 收到 optimistic Sidebar 状态后立即把行移入 pinned 分区，
+                        // 并同步记录 session-1 的置顶态供断言核对（置顶不再单独渲染分组标题）。
                         items = items.map { item ->
                             if (item.key == key) item.copy(pinned = !item.pinned) else item
                         }
+                        pinnedState.set(items.first { it.key == "session-1" }.pinned)
                     },
                     onRename = { _, _ -> },
                     onArchive = {},
@@ -250,7 +259,7 @@ class ConversationListScreenUiTest {
         composeRule.onNodeWithText(context.getString(R.string.pin)).performClick()
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithText(context.getString(R.string.conversation_pinned_section)).assertIsDisplayed()
+        composeRule.runOnIdle { assertTrue(pinnedState.get()) }
         composeRule.onAllNodesWithText(context.getString(R.string.pin)).assertCountEquals(0)
         // Popup 已经退出后，列表中的其他行仍能正常消费点击，锁定“置顶后列表卡死”的回归边界。
         composeRule.onNodeWithText("Still clickable").performClick()

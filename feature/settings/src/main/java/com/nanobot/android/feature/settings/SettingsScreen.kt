@@ -10,8 +10,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -183,8 +185,16 @@ fun SettingsScreen(
             }
         },
     ) { scaffoldPadding ->
-        // 左栏与详情各自滚动。把详情固定在同一个组合位置，窄宽切换时不会重建同一页的表单。
-        Box(Modifier.fillMaxSize().padding(scaffoldPadding), contentAlignment = Alignment.TopCenter) {
+        // 左栏与详情各自滚动。Scaffold 默认 contentWindowInsets 不含 IME，先消费系统栏间距再加 imePadding，
+        // 避免底部导航栏与软键盘产生双倍留白，并让表单在弹键盘时收缩到键盘上方可完整滚动。
+        Box(
+            Modifier
+                .fillMaxSize()
+                .padding(scaffoldPadding)
+                .consumeWindowInsets(scaffoldPadding)
+                .imePadding(),
+            contentAlignment = Alignment.TopCenter,
+        ) {
             Row(
                 modifier = Modifier.widthIn(max = 1040.dp).fillMaxSize(),
                 horizontalArrangement = if (twoPane) Arrangement.spacedBy(16.dp) else Arrangement.Start,

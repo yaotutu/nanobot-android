@@ -17,6 +17,7 @@ import com.nanobot.android.feature.auth.GatewayConfigurationResult
 import com.nanobot.android.feature.auth.GatewayConnectionState
 import com.nanobot.android.feature.auth.GatewayConnectionConfig
 import com.nanobot.android.feature.settings.SETTINGS_SECTION_OVERVIEW
+import com.nanobot.android.widget.WidgetConversation
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -222,6 +223,35 @@ class AppViewModel @Inject constructor(
     private val mutableRootUiState = MutableStateFlow(savedStateHandle.readRootUiState())
     internal val rootUiState: StateFlow<RootUiState> = mutableRootUiState.asStateFlow()
 
+    // 请求在认证或 Sidebar 恢复期间可以跨旋转、跨进程重建保留，消费后即从任务状态移除。
+    private val pendingWidgetState = MutableStateFlow(
+        savedStateHandle.get<ArrayList<String>>("root.widgetConversation")
+            ?.takeIf { it.size == 2 }
+            ?.let { WidgetConversation(it[0], it[1]) },
+    )
+    internal val pendingWidgetConversation = pendingWidgetState.asStateFlow()
+    private val restoredSidebarEpochState = MutableStateFlow<Long?>(null)
+    internal val restoredSidebarEpoch = restoredSidebarEpochState.asStateFlow()
+
+    internal fun requestWidgetConversation(target: WidgetConversation) {
+        savedStateHandle["root.widgetConversation"] = arrayListOf(target.profileId, target.sessionKey)
+        pendingWidgetState.value = target
+    }
+
+    internal fun consumeWidgetConversation(target: WidgetConversation, expected: AuthState.Ready, open: Boolean): Boolean {
+        // 同一帧的旧 Compose effect 不得覆盖新的桌面点击或切换之后的认证身份。
+        if (pendingWidgetState.value != target || !authState.value.matchesReadySession(expected)) return false
+        savedStateHandle.remove<ArrayList<String>>("root.widgetConversation")
+        pendingWidgetState.value = null
+        if (open && target.profileId == expected.profileId) {
+            updateRootUiState {
+                copy(selectedKey = target.sessionKey, draftingNewTopic = false,
+                    destination = AppDestination.CHAT, returnDestination = AppDestination.CHAT)
+            }
+        }
+        return true
+    }
+
     // 重新配置操作属于 app 组合根编排：它同时跨越 Auth、Root 会话状态和 Transport。
     // 这里只保存非敏感结果；Secret 从 Settings 回调直接传入一次性协程，绝不进入 StateFlow。
     private val mutableGatewayReconfiguration = MutableStateFlow(GatewayReconfigurationUiState())
@@ -252,7 +282,11 @@ class AppViewModel @Inject constructor(
                         // 都恢复完成且认证身份仍相同时才登记 epoch，取消后的 ONLINE 状态会重新执行本地阶段。
                         sessionCleanup.onLocalSessionAvailable(state.profileId)
                         restorePersistedSelection(state)
-                        if (authState.value.matchesReadySession(state)) restoredEpoch = state.sessionEpoch
+                        if (authState.value.matchesReadySession(state)) {
+                            restoredEpoch = state.sessionEpoch
+                            // 只有当前身份的本地恢复结束，桌面入口才能读取共享 Sidebar 中的会话。
+                            restoredSidebarEpochState.value = state.sessionEpoch
+                        }
                     }
                     if (state.connection == GatewayConnectionState.ONLINE) {
                         if (authenticatedEpoch != state.sessionEpoch) {
@@ -275,6 +309,7 @@ class AppViewModel @Inject constructor(
                         transport.clearAttachments()
                         hadReadySession = false
                     }
+                    restoredSidebarEpochState.value = null
                     restoredEpoch = null
                     authenticatedEpoch = null
                     transport.close()

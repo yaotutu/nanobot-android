@@ -14,6 +14,7 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,8 +25,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material3.AlertDialog
@@ -158,7 +161,8 @@ fun ChatScreen(
             // Active turn 期间不再接受排队发送，因此时间轴只展示 Repository 的服务端事实。
             visibleChatTimelineItems(timelineItems)
         }
-    val isUserDragging by listState.interactionSource.collectIsDraggedAsState()
+    val isUserDraggingState = listState.interactionSource.collectIsDraggedAsState()
+    val isUserDragging by isUserDraggingState
     var jumpTargetKey by remember { mutableStateOf<String?>(null) }
     var highlightedMessageId by remember { mutableStateOf<String?>(null) }
     var menuDismissSignal by remember { mutableStateOf(0) }
@@ -194,19 +198,27 @@ fun ChatScreen(
             acknowledgedIncomingTurnKeys = incomingTurnKeys.toSet()
         }
     }
-    LaunchedEffect(listState, state.sessionKey, isUserDragging) {
-        snapshotFlow { isUserDragging to listState.canScrollForward }
-            .collect { (dragging, canScrollForward) ->
-                if (dragging) {
-                    // isScrollInProgress 同时包含程序化滚动；若用它判断，首次自动定位和点击“新消息”
-                    // 也会错误关闭 auto-follow。interactionSource 只表示用户手指拖动，因此只有用户
-                    // 真正离开尾部时才暂停跟随；用户在底部轻微拖动但没有离开时仍保持跟随。
-                    autoFollow = !canScrollForward
-                    // 长按菜单锚定在消息附近。用户开始拖动后立即关闭，防止 Popup 悬浮在已经
-                    // 移走的消息位置上；递增信号避免让列表直接持有每条消息的展开状态。
-                    menuDismissSignal += 1
-                }
+    LaunchedEffect(listState, state.sessionKey) {
+        snapshotFlow {
+            Triple(
+                isUserDraggingState.value,
+                listState.isScrollInProgress,
+                listState.canScrollForward,
+            )
+        }.collect { (dragging, scrolling, canScrollForward) ->
+            if (dragging) {
+                // isScrollInProgress 同时包含程序化滚动；若只看它，首次自动定位和点击“新消息”
+                // 也会错误关闭 auto-follow。interactionSource 只表示用户手指拖动，因此只有用户
+                // 真正离开尾部时才暂停跟随；用户在底部轻微拖动但没有离开时仍保持跟随。
+                autoFollow = !canScrollForward
+                // 长按菜单锚定在消息附近。用户开始拖动后立即关闭，防止 Popup 悬浮在已经
+                // 移走的消息位置上；递增信号避免让列表直接持有每条消息的展开状态。
+                menuDismissSignal += 1
+            } else if (!scrolling && !canScrollForward) {
+                // 惯性甩动到底部或屏幕旋转使尾部完全可见后，滚动静止且到达底部时自动恢复跟随。
+                autoFollow = true
             }
+        }
     }
 
     LaunchedEffect(jumpTargetKey, visibleTimelineItems, state.hasMoreBefore) {
@@ -374,6 +386,7 @@ fun ChatScreen(
             transportStatus = transportStatus,
             onOpenDrawer = onOpenDrawer,
             onOpenSessionInfo = { sessionInfoOpen = true },
+            modifier = Modifier.dismissImeAfterTouch(),
         )
 
         Box(
@@ -382,6 +395,7 @@ fun ChatScreen(
                 .align(Alignment.CenterHorizontally)
                 .widthIn(max = CHAT_COLUMN_MAX_WIDTH)
                 .fillMaxWidth()
+                .dismissImeAfterTouch()
                 .then(if (onOpenDrawer != null) Modifier.pointerInput(onOpenDrawer) {
                     // 只监听消息区中部 50% 的右滑，避免抢占系统返回手势边缘；
                     // 阈值略高于 touch slop，防止滚动或点击时误触发 Drawer。
@@ -736,19 +750,28 @@ private fun ChatLoadFailure(
 
 @Composable
 internal fun EmptyChat(modifier: Modifier = Modifier) {
-    // 新主题空会话展示品牌徽章与清晰欢迎提示，让空白视图成为有温度的起点而非冷冰冰的空页。
-    Box(modifier = modifier, contentAlignment = Alignment.Center) {
-        NanobotEmptyState(
-            title = stringResource(R.string.empty_title),
-            description = stringResource(R.string.empty_body),
-            icon = {
-                Icon(
-                    painter = painterResource(DesignR.drawable.nanobot_mark),
-                    contentDescription = null,
-                    modifier = Modifier.size(36.dp),
-                    tint = Color.Unspecified,
-                )
-            },
-        )
+    // 常规高度下居中展示欢迎态；软键盘弹出压缩可视区域后允许垂直滚动，防止图标与文案被裁切。
+    BoxWithConstraints(modifier = modifier) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .heightIn(min = maxHeight)
+                .padding(vertical = 16.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            NanobotEmptyState(
+                title = stringResource(R.string.empty_title),
+                description = stringResource(R.string.empty_body),
+                icon = {
+                    Icon(
+                        painter = painterResource(DesignR.drawable.nanobot_mark),
+                        contentDescription = null,
+                        modifier = Modifier.size(36.dp),
+                        tint = Color.Unspecified,
+                    )
+                },
+            )
+        }
     }
 }

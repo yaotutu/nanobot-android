@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 标志底座使用更小的圆角，给左侧品牌图案留出稳定的辨识区。 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <solid android:color="@color/widget_mark_background" />
+    <corners android:radius="13dp" />
+</shape>

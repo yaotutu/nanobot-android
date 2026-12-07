@@ -21,6 +21,7 @@ import com.nanobot.android.core.transport.NanobotTransport
 import com.nanobot.android.core.transport.WebSocketCredentialProvider
 import com.nanobot.android.core.transport.TransportStatus
 import com.nanobot.android.core.workspace.WorkspaceAccessProvider
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -233,7 +234,11 @@ class DefaultChatRepositoryTest {
     @Test
     fun `active remote thread is never cached and missing remote thread deletes stale cache`() = runBlocking {
         val activeSession = "webui:active"
-        val cache = FakeStartupCacheStore()
+        val releaseNotFound = CountDownLatch(1)
+        val cacheDeleted = CountDownLatch(1)
+        val cache = FakeStartupCacheStore().apply {
+            afterChatDelete = { cacheDeleted.countDown() }
+        }
         server.dispatcher = threadDispatcher { request ->
             when {
                 request.path?.contains("webui%3Aactive") == true -> jsonResponse(
@@ -247,7 +252,13 @@ class DefaultChatRepositoryTest {
                       }]
                     }""".trimIndent(),
                 )
-                else -> MockResponse().setResponseCode(404)
+                else -> {
+                    // 等测试看到缓存态再返回 404，避免 StateFlow 合并过快的状态而漏掉断言窗口。
+                    check(releaseNotFound.await(ASYNC_STATE_TIMEOUT_MS, TimeUnit.MILLISECONDS)) {
+                        "cached thread was not observed before the 404 response"
+                    }
+                    MockResponse().setResponseCode(404)
+                }
             }
         }
         val repository = newRepository(cache = cache, profileId = "profile-a")
@@ -264,9 +275,16 @@ class DefaultChatRepositoryTest {
             contentHash = "stale-hash",
             savedAtEpochMillis = 1L,
         )
-        repository.openSession(missingSession, "missing-chat")
-        awaitState { it.sessionKey == missingSession && it.messages.singleOrNull()?.id == "stale" }
+        try {
+            repository.openSession(missingSession, "missing-chat")
+            awaitState { it.sessionKey == missingSession && it.messages.singleOrNull()?.id == "stale" }
+        } finally {
+            // 即使中间态断言超时，也要解锁 MockWebServer 请求，避免测试清理阶段被挂住。
+            releaseNotFound.countDown()
+        }
         awaitState { it.sessionKey == missingSession && !it.loading && it.messages.isEmpty() }
+        // UI 清空先于磁盘删除，等待存储副作用完成再检查实际删除范围。
+        assertTrue(cacheDeleted.await(ASYNC_STATE_TIMEOUT_MS, TimeUnit.MILLISECONDS))
         // openSession 与 Transport 恢复协调器都可能观察到同一个 404；删除缓存本身是幂等操作，
         // 测试只约束所有删除都指向当前 profile/session，并确认旧快照已经不可再恢复。
         assertEquals(setOf("profile-a" to missingSession), cache.deletedThreads.toSet())
@@ -1358,8 +1376,10 @@ class DefaultChatRepositoryTest {
     private class FakeStartupCacheStore : StartupCacheStore {
         val threads = mutableMapOf<Pair<String, String>, StoredChatThreadSnapshot>()
         val chatSaveCount = AtomicInteger(0)
-        val deletedThreads = mutableListOf<Pair<String, String>>()
+        // IO 线程可能因重连再次记录同一删除，断言线程需要可以安全获取列表快照。
+        val deletedThreads = CopyOnWriteArrayList<Pair<String, String>>()
         var beforeChatLoadReturn: (() -> Unit)? = null
+        var afterChatDelete: (() -> Unit)? = null
 
         override suspend fun loadSidebar(profileId: String): StoredSidebarStartupSnapshot? = null
         override suspend fun saveSidebar(profileId: String, snapshot: SidebarStartupSnapshot, contentHash: String) = Unit
@@ -1391,6 +1411,7 @@ class DefaultChatRepositoryTest {
         override suspend fun deleteChatThread(profileId: String, sessionKey: String) {
             threads.remove(profileId to sessionKey)
             deletedThreads += profileId to sessionKey
+            afterChatDelete?.invoke()
         }
 
         override suspend fun deleteProfile(profileId: String) {
