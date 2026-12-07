@@ -41,8 +41,6 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.TopAppBarDefaults
@@ -213,30 +211,18 @@ fun ConversationListDrawerContent(
                     )
                 }
                 if (archivedMode) return@TopAppBar
-                // 归档图标仅在存在已归档会话时显示数字徽标，零归档时保持顶栏清爽不抢视觉重心。
+                // 归档入口在列表为空时也可打开，顶栏不使用数量提示强调归档状态。
                 IconButton(
                     onClick = {
                         searchExpanded = false
                         archivedMode = true
                     },
                 ) {
-                    BadgedBox(
-                        badge = {
-                            if (archivedItems.isNotEmpty()) {
-                                Badge {
-                                    Text(
-                                        text = if (archivedItems.size > 99) "99+" else archivedItems.size.toString(),
-                                    )
-                                }
-                            }
-                        },
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Archive,
-                            contentDescription = stringResource(R.string.conversation_archived_title),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                    Icon(
+                        imageVector = Icons.Rounded.Archive,
+                        contentDescription = stringResource(R.string.conversation_archived_title),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
                 IconButton(onClick = onOpenSettings) {
                     Icon(
