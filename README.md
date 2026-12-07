@@ -53,9 +53,23 @@
 
 ## 下载与安装
 
-1. 准备一套设备可以访问的 Nanobot Gateway，并取得 Gateway 地址与 Bootstrap Secret。
-2. 从 [正式版](https://github.com/yaotutu/nanobot-android/releases/latest) 或 [测试版](https://github.com/yaotutu/nanobot-android/releases)（标记为 `Pre-release`）下载 APK。设备架构不确定时，选 `app-universal-release.apk` 或 `app-universal-dev.apk`。
-3. 在 Android 确认安装，打开应用并输入 Gateway 地址和 Bootstrap Secret。
+1. 从 [正式版](https://github.com/yaotutu/nanobot-android/releases/latest) 或 [测试版](https://github.com/yaotutu/nanobot-android/releases)（标记为 `Pre-release`）下载 APK。设备架构不确定时，选 `app-universal-release.apk` 或 `app-universal-dev.apk`。
+2. 在 Android 上确认安装，打开应用，按下文连接自己的 Nanobot。
+
+### 连接自己的 Nanobot
+
+在运行 Nanobot 的电脑或服务器上启动 `nanobot webui`。如果使用已有部署，向管理员索取下表中的两项。首次部署时，在 WebUI 的 **Settings → Models** 配置模型，以便连接后发送消息。
+
+| App 输入项 | 填什么 | 从哪里找 |
+| --- | --- | --- |
+| **Gateway 地址** | 手机能访问的 WebUI 基础地址，带 `http://` 或 `https://`。直接连接时填写服务器的可达 IP 或域名及 WebUI 端口，默认端口为 `8765`。 | 使用部署时提供的访问地址。若启动终端显示的地址只能在服务器本机打开，先让 WebUI 监听手机可达的网卡，并检查防火墙是否允许访问该端口。局域网部署时，可先用手机浏览器打开基础地址确认网络可达。 |
+| **引导密钥（Bootstrap Secret）** | 填写服务端配置中的原始密钥值。 | 在该 Nanobot 实例的 `config.json` 中找 `channels.websocket.tokenIssueSecret`，该字段为空时使用 `channels.websocket.token`。如果启动终端给出的登录链接带有 `#/?bootstrapSecret=…`，其中的参数就是引导密钥。若链接中的值经过 URL 编码，直接从配置复制原值。 |
+
+项目验收环境的地址为 `http://192.168.55.195:8765/`。连接自己的部署时，填写你自己的 WebUI 基础地址。将登录链接中 `#` 前的地址和引导密钥分别填入对应字段。模型 Provider API Key 在服务端配置。App 验证成功后会向 Gateway 获取 HTTP 和 WebSocket 令牌。
+
+在 **连接 nanobot** 页面填好两项，点击 **验证并连接**。进入聊天后，新建或打开一个会话，发送一条消息并确认收到回复。需要更换部署或更新密钥时，打开 **设置**，点击手机上的 **服务器连接** 或平板双栏中的 **Gateway**，然后在服务器连接区域选择 **更换 Gateway 配置**。
+
+如果连接超时，先检查手机能否访问 WebUI 地址。若 Gateway 拒绝认证，核对引导密钥与该地址对应的 Nanobot 实例是否一致。登录链接中含有密钥，请勿将完整链接或密钥发到截图、日志或 Issue 中。
 
 ### 选择更新渠道
 
