@@ -234,4 +234,19 @@
     <string name="copy_entire_message">複製整則</string>
     <string name="view_full_message">查看全文</string>
     <string name="message_reader_selection_hint">按住正文即可選取及複製。</string>
+    <string name="activity_preview_exec">正在运行命令</string>
+    <string name="activity_preview_exec_session">等待终端</string>
+    <string name="activity_preview_read">读取文件</string>
+    <string name="activity_preview_edit">修改文件</string>
+    <string name="activity_preview_list">查看目录</string>
+    <string name="activity_preview_search">网页搜索</string>
+    <string name="activity_preview_web_read">正在读取</string>
+    <string name="activity_processing_time">处理中 %1$s</string>
+    <plurals name="activity_script_lines">
+        <item quantity="other">脚本（%1$d 行）</item>
+    </plurals>
+    <string name="activity_record_title">执行记录</string>
+    <string name="activity_open_record">查看执行记录</string>
+    <string name="activity_record_waiting">等待确认</string>
+    <string name="activity_record_failed">执行失败</string>
 </resources>

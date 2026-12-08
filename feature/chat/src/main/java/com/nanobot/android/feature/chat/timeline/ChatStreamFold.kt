@@ -309,7 +309,15 @@ internal class ChatStreamFold(
                 event.callId != null && current.callId == event.callId ||
                     event.callId == null && current.callId == null && current.name == event.name
             }
-            if (index >= 0) merged[index] = event else merged += event
+            if (index >= 0) {
+                val previous = merged[index]
+                // 结束回执可省略名称和参数；保留开始事件的描述，避免同一行在完成时丢失目标。
+                merged[index] = event.copy(
+                    name = event.name ?: previous.name,
+                    arguments = event.arguments ?: previous.arguments,
+                    function = event.function ?: previous.function,
+                )
+            } else merged += event
         }
         return merged
     }

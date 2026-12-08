@@ -161,8 +161,6 @@
     </plurals>
 
     <!-- Message timeline and Agent Activity labels. -->
-    <string name="activity_expand">Expand agent activity</string>
-    <string name="activity_collapse">Collapse agent activity</string>
     <string name="activity_tool">Tool</string>
     <string name="activity_cli">CLI app</string>
     <string name="activity_mcp">MCP</string>
@@ -275,4 +273,19 @@
     <string name="copy_entire_message">Copy full message</string>
     <string name="view_full_message">Read full message</string>
     <string name="message_reader_selection_hint">Touch and hold text to select and copy.</string>
+    <string name="activity_preview_exec">Running command</string>
+    <string name="activity_preview_exec_session">Wait for terminal</string>
+    <string name="activity_preview_read">Read file</string>
+    <string name="activity_preview_edit">Edit file</string>
+    <string name="activity_preview_list">List folder</string>
+    <string name="activity_preview_search">Search the web</string>
+    <string name="activity_preview_web_read">Reading</string>
+    <string name="activity_processing_time">Working %1$s</string>
+    <plurals name="activity_script_lines">
+        <item quantity="other">Script (%1$d lines)</item>
+    </plurals>
+    <string name="activity_record_title">Execution record</string>
+    <string name="activity_open_record">View execution record</string>
+    <string name="activity_record_waiting">Waiting for confirmation</string>
+    <string name="activity_record_failed">Execution failed</string>
 </resources>

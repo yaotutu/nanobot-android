@@ -4,10 +4,10 @@ import com.nanobot.android.feature.chat.R
 import com.nanobot.android.feature.chat.timeline.ACTIVITY_TRACE_KINDS
 import com.nanobot.android.feature.chat.timeline.ChatTimelineItem
 import com.nanobot.android.feature.chat.timeline.hasRenderableAssistantContent
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -16,41 +16,28 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.Extension
-import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material.icons.rounded.Terminal
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.nanobot.android.core.designsystem.NanobotMotion
 import com.nanobot.android.core.designsystem.NanobotThemeDefaults
 import com.nanobot.android.core.model.ToolProgressEvent
 import com.nanobot.android.core.model.UiCliAppAttachment
@@ -72,9 +59,10 @@ private enum class ActivityStatus {
     Completed,
 }
 
-private data class ActivityPresentation(
+internal data class ActivityPresentation(
     val reasoning: List<String>,
     val tools: List<ToolProgressEvent>,
+    val latestTool: ToolActivityPreview?,
     val cliApps: List<UiCliAppAttachment>,
     val mcpPresets: List<UiMcpPresetAttachment>,
     val fileEdits: List<UiFileEdit>,
@@ -105,8 +93,8 @@ private data class ActivityPresentation(
         // 只把服务端明确标记为“等待用户/确认”的 phase 提升为等待状态；普通 pending 仍属于
         // 执行中，避免尚未开始的工具被误报成需要用户操作。
         get() =
-            tools.any { it.phase.isWaitingForUserPhase() } ||
-                fileEdits.any { it.pending == true || it.phase.isWaitingForUserPhase() }
+            tools.any { it.phase.isActivityWaitingPhase() } ||
+                fileEdits.any { it.pending == true || it.phase.isActivityWaitingPhase() }
 
     val hasDurableActivity: Boolean
         // Reasoning 和普通 trace 只解释内部过程，成功后不值得永久占用时间轴；结构化工具、
@@ -151,25 +139,15 @@ internal fun activityDisplayMode(item: ChatTimelineItem.AgentActivity): Activity
 internal fun activityStepCount(item: ChatTimelineItem.AgentActivity): Int =
     buildActivityPresentation(item.messages).itemCount
 
-/** Activity 首次进入时间轴一律折叠；只有用户的显式点击可以改变展开状态。 */
-internal fun resolveActivityExpanded(userExpandedOverride: Boolean?): Boolean =
-    userExpandedOverride ?: false
-
-/**
- * Reasoning、Tool、CLI/MCP 与文件修改的统一活动组。
- *
- * 运行、失败和等待状态仍使用强调容器，但详情默认全部折叠，避免长工具链进入页面时抢占正文空间。
- * 展开权只属于用户点击；流式开始、结束或失败状态变化都不能自动改写用户选择。
- */
+/** 时间线上只呈现一个状态行，记录的显示与滚动由列表外层的弹窗负责。 */
 @Composable
 internal fun AgentActivityCluster(
     item: ChatTimelineItem.AgentActivity,
-    onPreview: (String) -> Unit,
+    onOpenRecord: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val presentation = remember(item.messages) { buildActivityPresentation(item.messages) }
-    val displayMode = activityDisplayMode(item)
-    if (displayMode == ActivityDisplayMode.Hidden) return
+    if (activityDisplayMode(item) == ActivityDisplayMode.Hidden) return
 
     val status =
         when {
@@ -178,8 +156,6 @@ internal fun AgentActivityCluster(
             item.isStreaming -> ActivityStatus.Running
             else -> ActivityStatus.Completed
         }
-    var userExpandedOverride by
-        rememberSaveable(item.key) { mutableStateOf<Boolean?>(null) }
     var nowMs by remember(item.key) { mutableLongStateOf(System.currentTimeMillis()) }
 
     LaunchedEffect(item.isStreaming) {
@@ -189,8 +165,8 @@ internal fun AgentActivityCluster(
         }
     }
 
-    val expanded = resolveActivityExpanded(userExpandedOverride)
     val durationMs = activityDurationMs(item, nowMs)
+    val latestTool = presentation.latestTool.takeIf { status == ActivityStatus.Running }
     val statusText =
         when (status) {
             ActivityStatus.Failed ->
@@ -228,157 +204,40 @@ internal fun AgentActivityCluster(
         } else {
             statusText
         }
-    val emphasized = displayMode == ActivityDisplayMode.Emphasized
-    val compactExpanded = displayMode == ActivityDisplayMode.Compact && expanded
-    val statusColors = NanobotThemeDefaults.statusColors
-    val containerColor =
-        when (status) {
-            ActivityStatus.Failed -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.56f)
-            ActivityStatus.Waiting -> statusColors.warningContainer.copy(alpha = 0.56f)
-            ActivityStatus.Running -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.48f)
-            // 已完成且折叠的 Activity 只是可复查的执行元数据，不再使用整块 tonal 容器抢占
-            // Assistant 正文层级；用户主动展开后才恢复轻量背景，以界定详情内容的阅读边界。
-            ActivityStatus.Completed ->
-                if (compactExpanded) {
-                    MaterialTheme.colorScheme.surfaceContainerLowest
-                } else {
-                    Color.Transparent
-                }
-        }
-
-    // 展开箭头使用快速空间弹簧平滑旋转 180°，避免在两个静态图标之间生硬跳变。
-    val chevronRotation by animateFloatAsState(
-        targetValue = if (expanded) 180f else 0f,
-        animationSpec = NanobotMotion.spatialFast(),
-        label = "activity-chevron-rotation",
-    )
-    val activityBorder = if (emphasized || compactExpanded) {
-        BorderStroke(
-            1.dp,
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
-        )
-    } else {
-        null
-    }
-
-    Surface(
+    val openLabel = stringResource(R.string.activity_open_record)
+    Row(
         modifier = modifier
             .fillMaxWidth()
-            .animateContentSize(animationSpec = NanobotMotion.spatialFast()),
-        color = containerColor,
-        shape = RoundedCornerShape(16.dp),
-        border = activityBorder,
-        tonalElevation = 0.dp,
-        shadowElevation = 0.dp,
+            .heightIn(min = 48.dp)
+            .clickable(enabled = !presentation.isEmpty, role = Role.Button, onClickLabel = openLabel, onClick = onOpenRecord)
+            .semantics { if (latestTool != null) stateDescription = summaryText }
+            .padding(horizontal = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier =
-                    Modifier.fillMaxWidth()
-                        // 强调状态保留稳定的 40dp 状态入口；完成摘要压缩为 36dp 左右的元数据行，
-                        // 但整行仍可点击展开，不依赖较小的尾部箭头作为唯一触控目标。
-                        .heightIn(min = if (emphasized) 40.dp else 36.dp)
-                        .clickable { userExpandedOverride = !expanded }
-                        .padding(
-                            horizontal =
-                                when {
-                                    emphasized -> 12.dp
-                                    compactExpanded -> 10.dp
-                                    else -> 2.dp
-                                },
-                            vertical = if (emphasized) 8.dp else 2.dp,
-                        ),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                ActivityStateIcon(status = status)
-                Text(
-                    text = summaryText,
-                    modifier = Modifier.weight(1f),
-                    color =
-                        if (status == ActivityStatus.Failed) {
-                            MaterialTheme.colorScheme.onErrorContainer
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = if (emphasized) FontWeight.Medium else FontWeight.Normal,
-                )
-                Icon(
-                    imageVector = Icons.Rounded.ExpandMore,
-                    contentDescription =
-                        stringResource(
-                            if (expanded) R.string.activity_collapse else R.string.activity_expand
-                        ),
-                    modifier = Modifier.size(20.dp).rotate(chevronRotation),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-
-            AnimatedVisibility(expanded) {
-                Column(
-                    modifier =
-                        Modifier.fillMaxWidth()
-                            .padding(
-                                start = if (emphasized) 12.dp else 8.dp,
-                                end = if (emphasized) 12.dp else 8.dp,
-                                bottom = 10.dp,
-                            ),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    presentation.reasoning.forEach { reasoning ->
-                        ActivityTextRow(
-                            icon = Icons.Rounded.Psychology,
-                            title = stringResource(R.string.reasoning),
-                            detail = reasoning,
-                        )
-                    }
-                    presentation.tools.forEach { tool -> ToolActivityRow(tool) }
-                    presentation.legacyToolResults.forEach { result ->
-                        ActivityTextRow(
-                            icon = Icons.Rounded.Build,
-                            title = stringResource(R.string.activity_tool),
-                            // 旧历史可能只保留空工具结果；此时仍保留该次执行计数，但不把空白行
-                            // 暴露给用户，而是使用稳定的完成态文案。
-                            detail =
-                                result.takeIf(String::isNotBlank)
-                                    ?: stringResource(R.string.activity_completed),
-                        )
-                    }
-                    presentation.cliApps.forEach { app ->
-                        ActivityTextRow(
-                            icon = Icons.Rounded.Terminal,
-                            title = app.displayName?.takeIf(String::isNotBlank) ?: app.name,
-                            detail = app.category ?: stringResource(R.string.activity_cli),
-                        )
-                    }
-                    presentation.mcpPresets.forEach { preset ->
-                        ActivityTextRow(
-                            icon = Icons.Rounded.Extension,
-                            title = preset.displayName?.takeIf(String::isNotBlank) ?: preset.name,
-                            detail = preset.status ?: preset.transport ?: stringResource(R.string.activity_mcp),
-                        )
-                    }
-                    if (presentation.isEmpty) {
-                        ActivityTextRow(
-                            icon = Icons.Rounded.Build,
-                            title = stringResource(R.string.activity_step),
-                            detail = stringResource(R.string.activity_in_progress),
-                        )
-                    }
-                    presentation.notes.forEach { note ->
-                        ActivityTextRow(
-                            icon = Icons.Rounded.Build,
-                            title = stringResource(R.string.activity_step),
-                            detail = note,
-                        )
-                    }
-                    presentation.fileEdits.forEach { edit ->
-                        FileEditItem(edit = edit, onPreview = onPreview)
-                    }
-                }
-            }
+        ActivityStateIcon(status)
+        if (status == ActivityStatus.Running) {
+            val elapsed = formatMessageLatency(durationMs)
+            // 计时独立于滚动区域，调用切换只替换右侧图标、动作和目标。
+            Text(
+                text = stringResource(R.string.activity_processing_time, elapsed),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+            )
+            latestTool?.let { LatestToolActivity(it, Modifier.weight(1f).padding(start = 4.dp)) }
+        } else {
+            Text(
+                text = summaryText,
+                color = when (status) {
+                    ActivityStatus.Failed -> MaterialTheme.colorScheme.error
+                    ActivityStatus.Waiting -> NanobotThemeDefaults.statusColors.warning
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
@@ -386,12 +245,21 @@ internal fun AgentActivityCluster(
 @Composable
 private fun ActivityStateIcon(status: ActivityStatus) {
     when (status) {
-        ActivityStatus.Running ->
-            CircularProgressIndicator(
-                modifier = Modifier.size(17.dp),
-                strokeWidth = 2.dp,
-                color = MaterialTheme.colorScheme.primary,
-            )
+        ActivityStatus.Running -> {
+            val color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.64f)
+            Canvas(Modifier.size(15.dp)) {
+                // 波形在左侧固定，调用进入和退出时不会挪动计时或状态标记。
+                val path = Path().apply {
+                    moveTo(0f, size.height * 0.55f)
+                    lineTo(size.width * 0.24f, size.height * 0.55f)
+                    lineTo(size.width * 0.37f, size.height * 0.22f)
+                    lineTo(size.width * 0.54f, size.height * 0.82f)
+                    lineTo(size.width * 0.69f, size.height * 0.55f)
+                    lineTo(size.width, size.height * 0.55f)
+                }
+                drawPath(path, color, style = Stroke(width = 1.4.dp.toPx(), cap = StrokeCap.Round))
+            }
+        }
         ActivityStatus.Waiting ->
             Icon(
                 Icons.Rounded.Schedule,
@@ -417,89 +285,7 @@ private fun ActivityStateIcon(status: ActivityStatus) {
     }
 }
 
-@Composable
-private fun ToolActivityRow(tool: ToolProgressEvent) {
-    val failed = tool.error != null || tool.phase.isFailurePhase()
-    val running = tool.phase.isRunningPhase()
-    val detail =
-        when {
-            tool.error != null -> tool.error.toString()
-            // Kotlin 无法跨 JsonElement 分支稳定推断 phase 非空；这里显式收敛为 String，
-            // 同时防止未来服务端把空 phase 传入 Text 导致可空类型泄漏到 Compose。
-            !tool.phase.isNullOrBlank() -> tool.phase.orEmpty()
-            tool.result != null -> stringResource(R.string.activity_completed)
-            else -> stringResource(R.string.activity_tool)
-        }
-    val icon = if (failed) Icons.Rounded.ErrorOutline else Icons.Rounded.Build
-
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.Top,
-        horizontalArrangement = Arrangement.spacedBy(9.dp),
-    ) {
-        if (running) {
-            CircularProgressIndicator(
-                modifier = Modifier.padding(top = 2.dp).size(16.dp),
-                strokeWidth = 2.dp,
-            )
-        } else {
-            Icon(
-                icon,
-                contentDescription = null,
-                modifier = Modifier.padding(top = 1.dp).size(18.dp),
-                tint = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-            )
-        }
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = tool.name?.takeIf(String::isNotBlank) ?: stringResource(R.string.activity_tool),
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium,
-            )
-            Text(
-                text = detail,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
-                color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodySmall,
-            )
-        }
-    }
-}
-
-@Composable
-private fun ActivityTextRow(
-    icon: ImageVector,
-    title: String,
-    detail: String,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.Top,
-        horizontalArrangement = Arrangement.spacedBy(9.dp),
-    ) {
-        Icon(
-            icon,
-            contentDescription = null,
-            modifier = Modifier.padding(top = 1.dp).size(18.dp),
-            tint = MaterialTheme.colorScheme.primary,
-        )
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium,
-            )
-            Text(
-                text = detail,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodySmall,
-            )
-        }
-    }
-}
-
-private fun buildActivityPresentation(messages: List<com.nanobot.android.core.model.UiMessage>): ActivityPresentation {
+internal fun buildActivityPresentation(messages: List<com.nanobot.android.core.model.UiMessage>): ActivityPresentation {
     val reasoning = messages.mapNotNull { it.reasoning?.trim()?.takeIf(String::isNotBlank) }.distinct()
     // 只有缺少结构化载荷的 role=tool 才属于旧工具结果；新协议同样使用 role=tool，但会同时
     // 携带 toolEvents/fileEdits 等字段，若再次按 content 计数会把一次调用重复显示为两个步骤。
@@ -520,7 +306,7 @@ private fun buildActivityPresentation(messages: List<com.nanobot.android.core.mo
     messages.forEach { message ->
         message.toolEvents.orEmpty().forEachIndexed { index, event ->
             // callId 在 start/end 更新之间稳定；旧服务端缺失 callId 时退化到 name+index，仍保持确定顺序。
-            val key = event.callId ?: "${event.name.orEmpty()}:$index"
+            val key = event.callId?.takeIf(String::isNotBlank) ?: "${message.id}:$index"
             toolByKey[key] = event
         }
         message.fileEdits.orEmpty().forEach { edit ->
@@ -552,6 +338,10 @@ private fun buildActivityPresentation(messages: List<com.nanobot.android.core.mo
     return ActivityPresentation(
         reasoning = reasoning,
         tools = toolByKey.values.toList(),
+        // LinkedHashMap 替换同一调用的回执时保留首见顺序，迟到的旧回执不会把预览滚回去。
+        latestTool = toolByKey.entries.lastOrNull()?.let { (key, event) ->
+            event.activityPreview(key)
+        },
         cliApps = cliByName.values.toList(),
         mcpPresets = mcpByName.values.toList(),
         fileEdits = fileByKey.values.toList(),
@@ -572,14 +362,14 @@ private fun activityDurationMs(item: ChatTimelineItem.AgentActivity, nowMs: Long
     return (nowMs - startedAt).coerceAtLeast(0L)
 }
 
-private fun String?.isRunningPhase(): Boolean =
+internal fun String?.isRunningPhase(): Boolean =
     this?.lowercase() in setOf("start", "started", "running", "pending", "in_progress")
 
-private fun String?.isFailurePhase(): Boolean =
+internal fun String?.isFailurePhase(): Boolean =
     this?.lowercase() in setOf("error", "failed", "failure", "cancelled", "canceled")
 
 /** 仅识别服务端明确要求用户介入的阶段；普通 pending 仍归入运行状态。 */
-private fun String?.isWaitingForUserPhase(): Boolean =
+internal fun String?.isActivityWaitingPhase(): Boolean =
     this?.lowercase() in
         setOf(
             "waiting_for_user",

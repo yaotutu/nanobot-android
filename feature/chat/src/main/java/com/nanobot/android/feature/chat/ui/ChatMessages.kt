@@ -28,6 +28,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -95,6 +97,21 @@ internal fun MessageList(
                     previousHeight = height
                 }
             }
+    }
+
+    // 弹窗由列表容器持有。流式回复把原行滚出视口时，用户仍可继续看这次执行。
+    var openedActivity by remember(state.sessionKey, state.chatId) { mutableStateOf<ChatTimelineItem.AgentActivity?>(null) }
+    openedActivity?.let { opened ->
+        val current = timelineItems.filterIsInstance<ChatTimelineItem.AgentActivity>()
+            .firstOrNull { it.key == opened.key } ?: opened
+        AgentActivityRecordDialog(
+            item = current,
+            onDismiss = { openedActivity = null },
+            onPreview = { path ->
+                openedActivity = null
+                onPreview(path)
+            },
+        )
     }
 
     LazyColumn(
@@ -175,7 +192,7 @@ internal fun MessageList(
                     }
 
                     is ChatTimelineItem.AgentActivity ->
-                        AgentActivityCluster(item = item, onPreview = onPreview)
+                        AgentActivityCluster(item = item, onOpenRecord = { openedActivity = item })
 
                     is ChatTimelineItem.Marker -> TimelineMarker(item)
                 }

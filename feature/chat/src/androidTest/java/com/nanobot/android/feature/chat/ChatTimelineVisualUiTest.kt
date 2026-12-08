@@ -120,7 +120,7 @@ class ChatTimelineVisualUiTest {
                                 startedAtMs = null,
                                 isStreaming = false,
                             ),
-                        onPreview = {},
+                        onOpenRecord = {},
                     )
                 }
             }
