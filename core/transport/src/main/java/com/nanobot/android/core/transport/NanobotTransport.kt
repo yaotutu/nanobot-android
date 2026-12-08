@@ -7,6 +7,8 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.net.URLEncoder
 import kotlin.io.encoding.Base64
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.withContext
 import com.nanobot.android.core.model.InboundEvent
 import com.nanobot.android.core.model.OutboundFrame
@@ -474,18 +476,23 @@ class NanobotTransport @Inject constructor(
         synchronized(this) {
             // 发帧前在当前 Socket 的锁内检查请求所属身份，重配后不能发送旧业务操作。
             if (!stillCurrent()) throw GatewayException.AuthenticationRequired("gateway_session_changed")
-            val active = checkNotNull(socket?.takeIf { sessionActive && state.value.status == TransportStatus.OPEN }) {
-                "webui_mutation_not_connected"
-            }
+            val active = socket?.takeIf { sessionActive && state.value.status == TransportStatus.OPEN }
+                ?: throw GatewayException.MutationNotConnected()
             val maxBytes = credentials.maxFrameBytes()
             require(maxBytes == null || encoded.toByteArray(Charsets.UTF_8).size <= maxBytes) { "message_too_big" }
             requests.registerWebUiMutation(id, pending)
             if (!active.send(encoded)) {
                 requests.removeWebUiMutation(id, pending)
-                error("webui_mutation_not_connected")
+                throw GatewayException.MutationNotConnected()
             }
         }
-        return awaitWithTimeout(pending, timeoutMs, "webui_mutation_delivery_unknown") {
+        return try {
+            withTimeout(timeoutMs) { pending.await() }
+        } catch (error: TimeoutCancellationException) {
+            // 已交给 Socket 的帧可能已在服务端生效；超时不能当作拒绝并重发。
+            currentCoroutineContext().ensureActive()
+            throw GatewayException.MutationDeliveryUnknown(error)
+        } finally {
             requests.removeWebUiMutation(id, pending)
         }
     }

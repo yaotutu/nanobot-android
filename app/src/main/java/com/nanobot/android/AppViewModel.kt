@@ -1,5 +1,7 @@
 package com.nanobot.android
 
+import com.nanobot.android.feature.chat.ChatViewModel
+import com.nanobot.android.core.model.ChatSummary
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.os.LocaleListCompat
 import androidx.lifecycle.SavedStateHandle
@@ -34,6 +36,37 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
+
+internal data class SessionSelection(
+    val selectedKey: String?,
+    val draftingNewTopic: Boolean,
+)
+
+internal fun reconcileSessionSelection(
+    visibleKeys: List<String>,
+    selectedKey: String?,
+    draftingNewTopic: Boolean,
+    sidebarLoaded: Boolean = false,
+): SessionSelection {
+    if (draftingNewTopic) {
+        val createdSessionVisible = selectedKey != null && selectedKey in visibleKeys
+        return SessionSelection(
+            selectedKey = selectedKey,
+            draftingNewTopic = !createdSessionVisible,
+        )
+    }
+
+    // 远端或缓存尚未提供列表时保留上次选择，等第一份快照再判断该会话是否存在。
+    if (!sidebarLoaded && visibleKeys.isEmpty() && selectedKey != null) {
+        return SessionSelection(selectedKey = selectedKey, draftingNewTopic = false)
+    }
+
+    val validSelection = selectedKey?.takeIf { it in visibleKeys }
+    return SessionSelection(
+        selectedKey = validSelection ?: visibleKeys.firstOrNull(),
+        draftingNewTopic = false,
+    )
+}
 
 internal enum class AppDestination { CHAT, SETTINGS }
 
@@ -466,6 +499,21 @@ class AppViewModel @Inject constructor(
             destination = AppDestination.CHAT,
             returnDestination = AppDestination.CHAT,
         )
+    }
+
+    /** 仅当前认证代次可以重新绑定聊天；空列表恢复新主题草稿，主动新建仍按用户意图清空。 */
+    internal fun bindChatSelection(
+        expectedAuth: AuthState.Ready,
+        selection: SessionSelection,
+        selected: ChatSummary?,
+        sidebarLoaded: Boolean,
+        chat: ChatViewModel,
+    ) {
+        if (!authState.value.matchesReadySession(expectedAuth)) return
+        when {
+            selected != null -> chat.open(selected.key, selected.chatId, selected.workspaceScope, selected.modelPreset)
+            sidebarLoaded && selection.selectedKey == null && !selection.draftingNewTopic -> chat.restoreNewTopic()
+        }
     }
 
     internal fun updateSessionSelection(selection: SessionSelection) = updateRootUiState {

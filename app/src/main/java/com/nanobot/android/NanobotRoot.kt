@@ -427,13 +427,23 @@ private fun ReadyRoot(
     }
     val visibleSessions = remember(sortedSessions, sidebar.sidebar) {
         sortedSessions.filter { session ->
-            sidebar.sidebar.view.showArchived || session.key !in sidebar.sidebar.archivedKeys
+            sidebar.sidebar.view.showArchived || !session.archived
         }
     }
     val widgetTarget by appViewModel.pendingWidgetConversation.collectAsStateWithLifecycle()
     val restoredSidebarEpoch by appViewModel.restoredSidebarEpoch.collectAsStateWithLifecycle()
+    // 列表筛选、当前会话和 Composer 绑定消费同一个解析结果。
+    // 桌面跳转等待期间保留原选择，由专用流程更新，避免自动回退抢占跳转。
+    val selection = if (widgetTarget == null) {
+        reconcileSessionSelection(
+            visibleKeys = visibleSessions.map { it.key },
+            selectedKey = selectedKey,
+            draftingNewTopic = draftingNewTopic,
+            sidebarLoaded = sidebar.loaded,
+        )
+    } else SessionSelection(selectedKey, draftingNewTopic)
     val context = LocalContext.current
-    LaunchedEffect(visibleSessions, selectedKey, draftingNewTopic, sidebar, authState, widgetTarget, restoredSidebarEpoch) {
+    LaunchedEffect(selection, selectedKey, draftingNewTopic, sidebar, authState, widgetTarget, restoredSidebarEpoch) {
         // 与常规会话选择共用一个 effect，避免冷启动自动选择覆盖已经验证的桌面跳转。
         val target = widgetTarget
         if (target != null) {
@@ -453,17 +463,11 @@ private fun ReadyRoot(
             }
             return@LaunchedEffect
         }
-        val reconciled = reconcileSessionSelection(
-            visibleKeys = visibleSessions.map { it.key },
-            selectedKey = selectedKey,
-            draftingNewTopic = draftingNewTopic,
-            sidebarLoaded = sidebar.loaded,
-        )
-        if (selectedKey != reconciled.selectedKey || draftingNewTopic != reconciled.draftingNewTopic) {
-            appViewModel.updateSessionSelection(reconciled)
+        if (selectedKey != selection.selectedKey || draftingNewTopic != selection.draftingNewTopic) {
+            appViewModel.updateSessionSelection(selection)
         }
     }
-    val selected = visibleSessions.firstOrNull { it.key == selectedKey }
+    val selected = visibleSessions.firstOrNull { it.key == selection.selectedKey }
     // 新会话的候选 Workspace 只来自用户已经拥有的会话元数据；同一路径在多个会话中出现时
     // 只保留一个选项，避免把会话数量误当成 Workspace 数量。
     val requestNewConversation: () -> Unit = {
@@ -499,7 +503,7 @@ private fun ReadyRoot(
     // 快照，归档只是客户端过滤，不改变服务端返回的数据或会话选择算法。
     val conversationItems = remember(sortedSessions, sidebar) {
         sortedSessions
-            .filter { it.key !in sidebar.sidebar.archivedKeys }
+            .filter { !it.archived }
             .map { session ->
                 ConversationListItem(
                     key = session.key,
@@ -516,7 +520,7 @@ private fun ReadyRoot(
     }
     val archivedConversationItems = remember(sortedSessions, sidebar) {
         sortedSessions
-            .filter { it.key in sidebar.sidebar.archivedKeys }
+            .filter { it.archived }
             .map { session ->
                 ConversationListItem(
                     key = session.key,
@@ -531,28 +535,17 @@ private fun ReadyRoot(
                 )
             }
     }
-    // 账号切换后即使 Sidebar 选择复用了相同键，也要重新绑定草稿与队列。
+    // 用解析后的选择直接驱动草稿和队列绑定，避免等待 SavedState 写回后才退出已归档或删除的会话。
     LaunchedEffect(
         authState.sessionEpoch,
         selected?.key,
+        selected?.chatId,
         selected?.modelPreset,
         selected?.workspaceScope,
-        selectedKey,
-        draftingNewTopic,
+        selection,
         sidebar.loaded,
     ) {
-        when {
-            selected != null -> chatViewModel.open(
-                selected.key,
-                selected.chatId,
-                selected.workspaceScope,
-                selected.modelPreset,
-            )
-            // 删除最后一个已加载会话后，必须把 ChatRepository 也切回新主题，
-            // 否则 Root 虽然没有 selectedKey，聊天页仍会持有已删除的 chatId。该分支也会处理
-            // 启动时的空选择恢复，因此只能恢复 new-topic 草稿，不能按“用户主动新建”清空输入。
-            sidebar.loaded && selectedKey == null && !draftingNewTopic -> chatViewModel.restoreNewTopic()
-        }
+        appViewModel.bindChatSelection(authState, selection, selected, sidebar.loaded, chatViewModel)
     }
 
     // 两种容器共用查询、列表快照和回调；窗口变化不触碰当前会话、草稿或 Repository。
@@ -715,40 +708,6 @@ private fun ReadyRoot(
 
 /** 宽窗可容纳 320dp 会话栏与独立阅读区；低矮窗口留下输入与键盘空间。 */
 internal fun showsConversationPane(width: Dp, height: Dp): Boolean = supportsNanobotPanes(width.value, height.value, minimumWidthDp = 840f)
-
-internal data class SessionSelection(
-    val selectedKey: String?,
-    val draftingNewTopic: Boolean,
-)
-
-internal fun reconcileSessionSelection(
-    visibleKeys: List<String>,
-    selectedKey: String?,
-    draftingNewTopic: Boolean,
-    sidebarLoaded: Boolean = false,
-): SessionSelection {
-    if (draftingNewTopic) {
-        val createdSessionVisible = selectedKey != null && selectedKey in visibleKeys
-        return SessionSelection(
-            selectedKey = selectedKey,
-            draftingNewTopic = !createdSessionVisible,
-        )
-    }
-
-    // A restored selection arrives before the first Sidebar refresh completes. Preserve it
-    // while the list is empty so the subsequent loaded list can validate it instead of
-    // prematurely falling back to the first topic.
-    if (!sidebarLoaded && visibleKeys.isEmpty() && selectedKey != null) {
-        return SessionSelection(selectedKey = selectedKey, draftingNewTopic = false)
-    }
-
-    val validSelection = selectedKey?.takeIf { it in visibleKeys }
-    return SessionSelection(
-        selectedKey = validSelection ?: visibleKeys.firstOrNull(),
-        draftingNewTopic = false,
-    )
-}
-
 
 /**
  * 按服务端 Sidebar view 的显式排序模式生成稳定顺序。

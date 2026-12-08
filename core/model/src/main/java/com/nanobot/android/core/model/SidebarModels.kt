@@ -36,7 +36,6 @@ data class SidebarView(
 data class SidebarStatePayload(
     @SerialName("schema_version") val schemaVersion: Int = 1,
     @SerialName("pinned_keys") val pinnedKeys: List<String> = emptyList(),
-    @SerialName("archived_keys") val archivedKeys: List<String> = emptyList(),
     @SerialName("title_overrides") val titleOverrides: Map<String, String> = emptyMap(),
     @SerialName("project_name_overrides") val projectNameOverrides: Map<String, String> = emptyMap(),
     @SerialName("tags_by_key") val tagsByKey: Map<String, List<String>> = emptyMap(),

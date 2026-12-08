@@ -1,5 +1,7 @@
 package com.nanobot.android.core.network
 
+import com.nanobot.android.core.model.SessionDeleteResult
+import com.nanobot.android.core.model.SidebarStatePayload
 import com.nanobot.android.core.model.SettingsPayload
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -47,11 +49,19 @@ class GatewayApiClient @Inject constructor(
         operation: GatewayMutation,
         deserializer: DeserializationStrategy<T>,
         values: Map<String, Any?> = emptyMap(),
+    ): T = mutateAt(captureEndpoint(), operation, deserializer, values)
+
+    private suspend fun <T> mutateAt(
+        endpoint: Endpoint,
+        operation: GatewayMutation,
+        deserializer: DeserializationStrategy<T>,
+        values: Map<String, Any?>,
+        stillCurrent: () -> Boolean = { true },
     ): T {
-        val endpoint = captureEndpoint()
         val request = JsonObject(values.filterValues { it != null }.mapValues { (_, value) -> value.toGatewayJson() })
-        val result = mutationTransport.send(operation.action, request, operation.timeoutMs) { isCurrent(endpoint) }
+        val result = mutationTransport.send(operation.action, request, operation.timeoutMs) { isCurrent(endpoint) && stillCurrent() }
         requireCurrent(endpoint)
+        check(stillCurrent()) { "session_changed" }
         return try {
             json.decodeFromJsonElement(deserializer, result)
         } catch (error: kotlinx.serialization.SerializationException) {
@@ -78,6 +88,73 @@ class GatewayApiClient @Inject constructor(
                 "webui_allow_local_service_access" to allowLocalServices,
             ),
         )
+
+    /** 会话键是原始业务标识，删除选项仅在调用方主动勾选时发送。 */
+    suspend fun deleteSession(key: String, deleteAutomations: Boolean): SessionDeleteResult =
+        mutate(GatewayMutation.SESSION_DELETE, mapOf(
+            "key" to key,
+            "delete_automations" to true.takeIf { deleteAutomations },
+        ))
+
+    /** 归档由会话目录维护，收到回执后调用方才能更新当前可见会话。 */
+    suspend fun setSessionArchived(key: String, archived: Boolean) {
+        mutate<JsonElement>(GatewayMutation.SESSIONS_ARCHIVE, mapOf("keys" to listOf(key), "archived" to archived))
+    }
+
+    /** Sidebar 的读快照仍走 HTTP，所有写入共用 Gateway 定义的对象载荷。 */
+    suspend fun updateSidebarPreferences(
+        previous: SidebarStatePayload,
+        proposed: SidebarStatePayload,
+        stillCurrent: () -> Boolean,
+        removeSessionKey: String? = null,
+    ): SidebarStatePayload {
+        // Gateway 覆盖整个偏好对象。读取原始对象后仅应用本次差异，保留 WebUI 布局、
+        // 自定义顺序，以及 Android 不使用的其他字段。
+        check(stillCurrent()) { "session_changed" }
+        val endpoint = captureEndpoint()
+        val latest = read<JsonObject>(GatewayRead.SIDEBAR_STATE)
+        requireCurrent(endpoint)
+        val serializer = SidebarStatePayload.serializer()
+        val fullJson = Json(json) { encodeDefaults = true }
+        val before = fullJson.encodeToJsonElement(serializer, previous).jsonObject - "archived_keys" - "updated_at"
+        val after = fullJson.encodeToJsonElement(serializer, proposed).jsonObject - "archived_keys" - "updated_at"
+        val updated = latest.toMutableMap()
+        after.forEach { (field, value) ->
+            val old = before[field]
+            if (old == value) return@forEach
+            if (old is JsonObject && value is JsonObject) {
+                val remote = (updated[field] as? JsonObject).orEmpty().toMutableMap()
+                (old.keys + value.keys).forEach { key ->
+                    if (old[key] != value[key]) value[key]?.let { remote[key] = it } ?: remote.remove(key)
+                }
+                updated[field] = JsonObject(remote)
+            } else if (field == "pinned_keys" && old is JsonArray && value is JsonArray) {
+                // 只应用当前设备增删的置顶项，保留其他设备刚写入的会话。
+                val remote = (updated[field] as? JsonArray).orEmpty()
+                updated[field] = JsonArray(((remote - (old - value).toSet()) + (value - old.toSet())).distinct())
+            } else {
+                updated[field] = value
+            }
+        }
+        if (removeSessionKey != null) {
+            (updated["pinned_keys"] as? JsonArray)?.let { pins ->
+                updated["pinned_keys"] = JsonArray(pins.filterNot { it == JsonPrimitive(removeSessionKey) })
+            }
+            listOf("title_overrides", "tags_by_key").forEach { field ->
+                (updated[field] as? JsonObject)?.let { entries -> updated[field] = JsonObject(entries - removeSessionKey) }
+            }
+        }
+        // HTTP 读取和 Socket 写入之间可能退出登录，旧会话的写入必须在此终止。
+        check(stillCurrent()) { "session_changed" }
+        requireCurrent(endpoint)
+        return mutateAt(
+            endpoint,
+            GatewayMutation.SIDEBAR_UPDATE,
+            serializer,
+            mapOf("state" to JsonObject(updated - "archived_keys")),
+            stillCurrent,
+        )
+    }
 
     /** 会话标识和技能名必须作为单一路由段编码，业务调用方传原始值。 */
     suspend fun readThread(

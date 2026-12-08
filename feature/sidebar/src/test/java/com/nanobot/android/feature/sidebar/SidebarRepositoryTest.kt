@@ -138,10 +138,10 @@ class SidebarRepositoryTest {
     }
 
     @Test
-    fun newerRefreshCannotBeOverwrittenByOlderResponse() = runBlocking {
+    fun broadcastDuringRefreshRequestsOneFollowUp() = runBlocking {
         val firstSessionsStarted = CountDownLatch(1)
         val sessionRequestCount = AtomicInteger(0)
-        val secondSessionsStarted = CountDownLatch(1)
+        val events = MutableSharedFlow<InboundEvent>()
 
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
@@ -151,7 +151,6 @@ class SidebarRepositoryTest {
                         jsonResponse("""{"sessions":[{"key":"webui:old","title":"Old"}]}""")
                             .setBodyDelay(500, TimeUnit.MILLISECONDS)
                     } else {
-                        secondSessionsStarted.countDown()
                         jsonResponse("""{"sessions":[{"key":"webui:new","title":"New"}]}""")
                     }
                 }
@@ -160,19 +159,16 @@ class SidebarRepositoryTest {
             }
         }
 
-        val repository = newRepository()
-
-        val first = async(Dispatchers.IO) { repository.refresh() }
+        val repository = newRepository(events)
+        withTimeout(2_000) { events.subscriptionCount.first { it > 0 } }
+        events.emit(InboundEvent.SidebarStateUpdated)
         assertTrue(firstSessionsStarted.await(2, TimeUnit.SECONDS))
 
-        val second = async(Dispatchers.IO) { repository.refresh() }
-        assertTrue(secondSessionsStarted.await(2, TimeUnit.SECONDS))
-        withTimeout(2_000) { second.await() }
-
-        // 第二次请求已经成功后，延迟的第一次响应才返回；最终状态仍必须来自第二代请求。
-        withTimeout(2_000) { first.await() }
-
-        assertEquals(listOf("webui:new"), repository.state.value.sessions.map { it.key })
+        // 新广播发生在首轮请求进行中；首轮应能提交，之后只补读一轮。
+        repeat(3) { events.emit(InboundEvent.SidebarStateUpdated) }
+        awaitSidebarState(repository) { it.sessions.singleOrNull()?.key == "webui:old" }
+        awaitSidebarState(repository) { it.sessions.singleOrNull()?.key == "webui:new" }
+        assertEquals(2, sessionRequestCount.get())
     }
 
     @Test
@@ -369,13 +365,13 @@ class SidebarRepositoryTest {
         })
 
         repository.refresh()
-        assertTrue(repository.state.value.sidebar.archivedKeys.isEmpty())
+        assertTrue(repository.state.value.sessions.filter { it.archived }.map { it.key }.isEmpty())
         repository.toggleArchived(key)
         repository.refresh()
-        assertEquals(listOf(key), repository.state.value.sidebar.archivedKeys)
+        assertEquals(listOf(key), repository.state.value.sessions.filter { it.archived }.map { it.key })
         repository.toggleArchived(key)
         repository.refresh()
-        assertTrue(repository.state.value.sidebar.archivedKeys.isEmpty())
+        assertTrue(repository.state.value.sessions.filter { it.archived }.map { it.key }.isEmpty())
     }
 
     @Test
@@ -402,14 +398,14 @@ class SidebarRepositoryTest {
         try {
             withTimeout(2_000) { requested.await() }
             val pending = repository.state.value
-            // Root 依赖 archivedKeys 筛选当前选择；服务端确认前此键必须仍可见。
+            // 服务端确认前，Root 仍能从会话目录选中当前会话。
             assertTrue(key in pending.pendingKeys)
-            assertFalse(key in pending.sidebar.archivedKeys)
+            assertFalse(pending.sessions.single().archived)
         } finally {
             reject.complete(Unit)
         }
         withTimeout(2_000) { mutation.await() }
-        assertFalse(key in repository.state.value.sidebar.archivedKeys)
+        assertFalse(key in repository.state.value.sessions.filter { it.archived }.map { it.key })
         assertTrue(repository.state.value.pendingKeys.isEmpty())
         assertEquals("unknown WebUI mutation action", repository.state.value.error)
     }
@@ -614,12 +610,11 @@ class SidebarRepositoryTest {
                 override suspend fun tokenForRequest(): String = "test-api-token"
                 override suspend fun tokenAfterUnauthorized(rejectedToken: String): String = "test-api-token"
             },
+            mutationTransport = { action, payload, _, _ -> mutationRequest(action, payload) },
         ),
         activityEvents,
         startupCacheStore,
         profileProvider,
-        json,
-        mutationRequest,
     )
 
     private class FixedProfileProvider(private val profileId: String) : GatewayProfileProvider {

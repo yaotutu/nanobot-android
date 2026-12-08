@@ -1,7 +1,6 @@
 package com.nanobot.android
 
 import com.nanobot.android.core.model.ChatSummary
-import com.nanobot.android.core.model.SidebarStatePayload
 import com.nanobot.android.feature.auth.AuthState
 import com.nanobot.android.feature.auth.GatewayConnectionState
 import com.nanobot.android.feature.sidebar.SidebarSnapshotSource
@@ -47,7 +46,7 @@ class WidgetConversationRoutingTest {
             resolveWidgetConversation(target, auth.copy(profileId = "other"), 2, cached),
         )
         val archived = cached.copy(
-            sidebar = SidebarStatePayload(archivedKeys = listOf(target.sessionKey)),
+            sessions = cached.sessions.map { it.copy(archived = true) },
             source = SidebarSnapshotSource.REMOTE,
         )
         assertEquals(WidgetOpenResult.UNAVAILABLE, resolveWidgetConversation(target, auth, 2, archived))

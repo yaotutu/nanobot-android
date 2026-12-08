@@ -55,6 +55,11 @@ annotation class WebSocketClient
 sealed class GatewayException(message: String, cause: Throwable? = null) : Exception(message, cause) {
     class Http(val status: Int, message: String) : GatewayException(message)
     class AuthenticationRequired(message: String = "authentication_required") : GatewayException(message)
+    /** 已发送写入却未收到可靠回执，必须读取规范状态确认，避免重复写入。 */
+    class MutationDeliveryUnknown(cause: Throwable? = null) :
+        GatewayException("webui_mutation_delivery_unknown", cause)
+
+    class MutationNotConnected : GatewayException("webui_mutation_not_connected")
     class HtmlResponse : GatewayException("gateway_html_response")
     class NonJsonResponse : GatewayException("non_json_response")
     class InvalidPayload(cause: Throwable) : GatewayException("invalid_payload", cause)

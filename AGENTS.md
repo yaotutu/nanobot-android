@@ -94,6 +94,7 @@ adb -s HGR496PP shell am start -W -n com.nanobot.android.debug/com.nanobot.andro
 ```
 
 - 验收前写清入口、前置条件、步骤和预期。核对包名 `com.nanobot.android.debug`、目标地址及受影响的 UI，检查崩溃、ANR、Force Finish 和异常进程死亡。
+- 为 Android 真机验收创建并复用一个专用会话，标题固定为「NanobotKT QA」。Codex 发出的所有测试消息、附件、重试和队列发送均只允许在该会话中进行。首次必须从「新建会话」进入，经确认没有已选中的会话且时间线为空后才可发送首条测试消息。发送后核对新增的会话标识和测试消息再命名，后续用会话标识与首条测试消息核对归属，标题相同不能作为依据。已有历史消息或归属无法确认时，禁止沿用或改名。重命名、归档和删除等验收操作也只针对专用测试会话。用户的其他会话仅可只读查看，禁止发送或修改。
 - 端到端消息必须从平板发出，并在同一时间线确认发送与回复。进程恢复先回 HOME，再用 `adb -s HGR496PP shell am kill com.nanobot.android.debug`，核对旧 PID 消失、新 PID 出现及 `LaunchState: COLD`。
 - 优先使用只读导航与本地操作。真实 Gateway、Provider、渠道或 Automation 写入只做已授权的动作，记录实际影响。证据脱敏后留在仓库外，历史专项参考 [SMOKE_TEST.md](docs/SMOKE_TEST.md)。
 - 平板不可用、安装失败或验收未通过时，报告具体缺口，暂停暂存、提交和推送。

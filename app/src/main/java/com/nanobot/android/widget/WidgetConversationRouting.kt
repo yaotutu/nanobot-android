@@ -17,8 +17,7 @@ internal fun resolveWidgetConversation(
     if (target.profileId != auth.profileId) return WidgetOpenResult.UNAVAILABLE
     if (restoredSidebarEpoch != auth.sessionEpoch) return WidgetOpenResult.WAIT
 
-    val active = sidebar.sessions.any { it.key == target.sessionKey } &&
-        target.sessionKey !in sidebar.sidebar.archivedKeys
+    val active = sidebar.sessions.any { it.key == target.sessionKey && !it.archived }
     // 可见的本地缓存足以打开聊天。缓存缺失时等待首次远端刷新，避免冷启动错误提示会话不存在。
     if (sidebar.loaded && active) return WidgetOpenResult.OPEN
     return if (sidebar.source == SidebarSnapshotSource.REMOTE ||

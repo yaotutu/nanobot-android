@@ -173,7 +173,7 @@ internal class TransportRequestRegistry {
         }
         webUiMutations.entries.forEach { entry ->
             if (webUiMutations.remove(entry.key, entry.value)) {
-                entry.value.completeExceptionally(IllegalStateException("webui_mutation_delivery_unknown"))
+                entry.value.completeExceptionally(com.nanobot.android.core.network.GatewayException.MutationDeliveryUnknown())
             }
         }
         return PendingDisconnectResult(queueIds, deliveryUnknown)
