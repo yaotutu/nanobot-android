@@ -1,0 +1,20 @@
+<resources>
+    <string name="cancel">Cancelar</string>
+    <string name="conversation_list_title">Conversaciones</string>
+    <string name="conversation_search_hint">Buscar conversaciones</string>
+    <string name="clear_search">Borrar búsqueda</string>
+    <string name="conversation_empty">Aún no hay conversaciones.</string>
+    <string name="conversation_no_results">No hay conversaciones coincidentes.</string>
+    <string name="conversation_new_topic">Nuevo tema</string>
+    <string name="topic_actions">Acciones de la conversación</string>
+    <string name="pin">Fijar</string>
+    <string name="unpin">Desfijar</string>
+    <string name="rename">Cambiar nombre</string>
+    <string name="archive">Archivar</string>
+    <string name="delete">Eliminar</string>
+    <string name="delete_topic">¿Eliminar conversación?</string>
+    <string name="delete_topic_confirmation">¿Eliminar “%1$s”? Esta acción no se puede deshacer.</string>
+    <string name="rename_topic">Cambiar nombre de la conversación</string>
+    <string name="save">Guardar</string>
+    <string name="conversation_back">Volver al chat</string>
+</resources>

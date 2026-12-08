@@ -1,4 +1,4 @@
-package com.nanobot.android.feature.chat
+package com.nanobot.android.feature.sidebar
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -74,6 +74,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.nanobot.android.core.designsystem.dismissImeAfterTouch
 import com.nanobot.android.core.designsystem.NanobotMotion
 import com.nanobot.android.core.designsystem.NanobotRowDivider
 import com.nanobot.android.core.designsystem.NanobotSearchBar

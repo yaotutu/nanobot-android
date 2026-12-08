@@ -1,5 +1,6 @@
-package com.nanobot.android.feature.chat
+package com.nanobot.android.feature.chat.timeline
 
+import com.nanobot.android.feature.chat.ChatUiState
 import com.nanobot.android.core.model.UiMessage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull

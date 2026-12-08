@@ -1,5 +1,6 @@
 package com.nanobot.android.feature.chat
 
+import com.nanobot.android.feature.chat.timeline.ChatTimelineItem
 import com.nanobot.android.core.model.ToolProgressEvent
 import com.nanobot.android.core.model.UiFileEdit
 import com.nanobot.android.core.model.UiImage

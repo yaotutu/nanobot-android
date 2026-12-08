@@ -79,9 +79,6 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.nanobot.android.core.designsystem.NanobotTheme
 import com.nanobot.android.core.designsystem.nanobotElevatedGroupColor
-import com.nanobot.android.core.model.ChatSummary
-import com.nanobot.android.core.model.displayName
-import com.nanobot.android.core.model.SidebarSortMode
 import com.nanobot.android.core.persistence.DensityPreference
 import com.nanobot.android.core.persistence.ThemePreference
 import com.nanobot.android.core.transport.TransportStatus
@@ -92,17 +89,16 @@ import com.nanobot.android.feature.auth.GatewayConnectionState
 import com.nanobot.android.feature.auth.gatewayConfigurationErrorMessage
 import com.nanobot.android.feature.chat.ChatScreen
 import com.nanobot.android.feature.chat.ChatViewModel
-import com.nanobot.android.feature.chat.ConversationListItem
-import com.nanobot.android.feature.chat.ConversationListDrawerContent
+import com.nanobot.android.feature.sidebar.ConversationListDrawerContent
+import com.nanobot.android.feature.sidebar.sidebarItems
+import com.nanobot.android.feature.sidebar.sortSidebarSessions
+import com.nanobot.android.feature.sidebar.displayTitle
 import com.nanobot.android.feature.settings.SETTINGS_SECTION_MODELS
 import com.nanobot.android.feature.settings.AppUpdateStatus
 import com.nanobot.android.feature.settings.SettingsScreen
 import com.nanobot.android.feature.settings.SettingsViewModel
-import com.nanobot.android.feature.sidebar.SidebarUiState
 import com.nanobot.android.widget.WidgetOpenResult
-import com.nanobot.android.widget.resolveWidgetConversation
 import com.nanobot.android.feature.sidebar.SidebarViewModel
-import java.util.Locale
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import com.nanobot.android.core.designsystem.R as DesignR
@@ -425,49 +421,20 @@ private fun ReadyRoot(
     val sortedSessions = remember(sidebar.sessions, sidebar.sidebar) {
         sortSidebarSessions(sidebar.sessions, sidebar)
     }
-    val visibleSessions = remember(sortedSessions, sidebar.sidebar) {
-        sortedSessions.filter { session ->
-            sidebar.sidebar.view.showArchived || !session.archived
-        }
-    }
     val widgetTarget by appViewModel.pendingWidgetConversation.collectAsStateWithLifecycle()
     val restoredSidebarEpoch by appViewModel.restoredSidebarEpoch.collectAsStateWithLifecycle()
-    // 列表筛选、当前会话和 Composer 绑定消费同一个解析结果。
-    // 桌面跳转等待期间保留原选择，由专用流程更新，避免自动回退抢占跳转。
-    val selection = if (widgetTarget == null) {
-        reconcileSessionSelection(
-            visibleKeys = visibleSessions.map { it.key },
-            selectedKey = selectedKey,
-            draftingNewTopic = draftingNewTopic,
-            sidebarLoaded = sidebar.loaded,
-        )
-    } else SessionSelection(selectedKey, draftingNewTopic)
     val context = LocalContext.current
-    LaunchedEffect(selection, selectedKey, draftingNewTopic, sidebar, authState, widgetTarget, restoredSidebarEpoch) {
-        // 与常规会话选择共用一个 effect，避免冷启动自动选择覆盖已经验证的桌面跳转。
-        val target = widgetTarget
-        if (target != null) {
-            when (resolveWidgetConversation(target, authState, restoredSidebarEpoch, sidebar)) {
-                WidgetOpenResult.WAIT -> Unit
-                WidgetOpenResult.OPEN -> {
-                    if (appViewModel.consumeWidgetConversation(target, authState, open = true)) {
-                        // 桌面快捷入口也会换会话，宽屏没有抽屉可代为结束旧输入连接。
-                        if (canUseDrawer) closeDrawer() else dismissIme()
-                    }
-                }
-                WidgetOpenResult.UNAVAILABLE -> {
-                    if (appViewModel.consumeWidgetConversation(target, authState, open = false)) {
-                        android.widget.Toast.makeText(context, R.string.widget_unavailable, android.widget.Toast.LENGTH_SHORT).show()
-                    }
-                }
-            }
-            return@LaunchedEffect
-        }
-        if (selectedKey != selection.selectedKey || draftingNewTopic != selection.draftingNewTopic) {
-            appViewModel.updateSessionSelection(selection)
+    LaunchedEffect(sidebar, selectedKey, draftingNewTopic, authState, widgetTarget, restoredSidebarEpoch) {
+        when (appViewModel.synchronizeChatSelection(authState, sidebar, chatViewModel)) {
+            WidgetOpenResult.OPEN -> if (canUseDrawer) closeDrawer() else dismissIme()
+            WidgetOpenResult.UNAVAILABLE ->
+                android.widget.Toast.makeText(context, R.string.widget_unavailable, android.widget.Toast.LENGTH_SHORT).show()
+            else -> Unit
         }
     }
-    val selected = visibleSessions.firstOrNull { it.key == selection.selectedKey }
+    val selected = sortedSessions.firstOrNull {
+        it.key == selectedKey && (sidebar.sidebar.view.showArchived || !it.archived)
+    }
     // 新会话的候选 Workspace 只来自用户已经拥有的会话元数据；同一路径在多个会话中出现时
     // 只保留一个选项，避免把会话数量误当成 Workspace 数量。
     val requestNewConversation: () -> Unit = {
@@ -499,55 +466,9 @@ private fun ReadyRoot(
             sidebarViewModel.markRead(null)
         }
     }
-    // 会话栏需要活跃和归档两种展示集合。两者都来自同一份 Sidebar
-    // 快照，归档只是客户端过滤，不改变服务端返回的数据或会话选择算法。
-    val conversationItems = remember(sortedSessions, sidebar) {
-        sortedSessions
-            .filter { !it.archived }
-            .map { session ->
-                ConversationListItem(
-                    key = session.key,
-                    title = session.displayTitle(sidebar),
-                    preview = session.preview,
-                    workspaceName = session.workspaceScope?.displayName(),
-                    pinned = session.key in sidebar.sidebar.pinnedKeys,
-                    archived = false,
-                    pending = session.key in sidebar.pendingKeys,
-                    running = session.chatId in sidebar.runningChatIds,
-                    unread = session.chatId in sidebar.unreadChatIds,
-                )
-            }
+    val (conversationItems, archivedConversationItems) = remember(sortedSessions, sidebar) {
+        sidebarItems(sortedSessions, sidebar).partition { !it.archived }
     }
-    val archivedConversationItems = remember(sortedSessions, sidebar) {
-        sortedSessions
-            .filter { it.archived }
-            .map { session ->
-                ConversationListItem(
-                    key = session.key,
-                    title = session.displayTitle(sidebar),
-                    preview = session.preview,
-                    workspaceName = session.workspaceScope?.displayName(),
-                    pinned = session.key in sidebar.sidebar.pinnedKeys,
-                    archived = true,
-                    pending = session.key in sidebar.pendingKeys,
-                    running = session.chatId in sidebar.runningChatIds,
-                    unread = session.chatId in sidebar.unreadChatIds,
-                )
-            }
-    }
-    // 用解析后的选择直接驱动草稿和队列绑定，避免等待 SavedState 写回后才退出已归档或删除的会话。
-    LaunchedEffect(
-        authState.sessionEpoch,
-        selected?.key,
-        selected?.chatId,
-        selected?.modelPreset,
-        selected?.workspaceScope,
-        selection,
-        sidebar.loaded,
-    ) {
-        appViewModel.bindChatSelection(authState, selection, selected, sidebar.loaded, chatViewModel)
-    }
-
     // 两种容器共用查询、列表快照和回调；窗口变化不触碰当前会话、草稿或 Repository。
     // 侧栏与抽屉统一使用 `surfaceContainerLow` 作为导航底板，宽窗下聊天阅读区通过左缘 28dp 圆角
     // 的 `surface` 画布自然浮现，取代生硬的 1px 垂直分隔线。
@@ -638,11 +559,9 @@ private fun ReadyRoot(
                         viewModel = chatViewModel,
                         title = selected?.displayTitle(sidebar) ?: stringResource(R.string.new_topic),
                         onOpenDrawer = openDrawer.takeIf { canUseDrawer },
-                        conversationItems = conversationItems,
-                        archivedConversationItems = archivedConversationItems,
-                        selectedConversationKey = selectedKey,
-                        onRenameConversation = { item, title ->
-                            sidebarViewModel.rename(item.key, title)
+                        conversationRenamePending = selected?.key in sidebar.pendingKeys,
+                        onRenameConversation = { key, title ->
+                            if (sidebar.sessions.any { it.key == key }) sidebarViewModel.rename(key, title)
                         },
                         conversationMutationError = sidebar.error,
                         onClearConversationMutationError = sidebarViewModel::clearError,
@@ -708,37 +627,6 @@ private fun ReadyRoot(
 
 /** 宽窗可容纳 320dp 会话栏与独立阅读区；低矮窗口留下输入与键盘空间。 */
 internal fun showsConversationPane(width: Dp, height: Dp): Boolean = supportsNanobotPanes(width.value, height.value, minimumWidthDp = 840f)
-
-/**
- * 按服务端 Sidebar view 的显式排序模式生成稳定顺序。
- *
- * 时间字段是 Gateway 返回的 ISO-8601 字符串，同一格式下可直接按字典序比较；缺失值统一排在末尾，
- * 再以标题和 key 作为稳定 tie-breaker，避免刷新时相同时间的行随机跳动。
- */
-internal fun sortSidebarSessions(
-    sessions: List<ChatSummary>,
-    state: SidebarUiState,
-): List<ChatSummary> {
-    val titleOf: (ChatSummary) -> String = { session ->
-        session.displayTitle(state).lowercase(Locale.ROOT)
-    }
-    val stableTitleComparator = compareBy<ChatSummary>(titleOf).thenBy(ChatSummary::key)
-    val primary = when (state.sidebar.view.sort) {
-        SidebarSortMode.UPDATED_DESC -> compareByDescending<ChatSummary> {
-            it.updatedAt ?: it.createdAt ?: ""
-        }
-        SidebarSortMode.CREATED_DESC -> compareByDescending<ChatSummary> { it.createdAt ?: "" }
-        SidebarSortMode.TITLE_ASC -> stableTitleComparator
-    }
-    return if (state.sidebar.view.sort == SidebarSortMode.TITLE_ASC) {
-        sessions.sortedWith(primary)
-    } else {
-        sessions.sortedWith(primary.then(stableTitleComparator))
-    }
-}
-
-private fun ChatSummary.displayTitle(state: SidebarUiState): String =
-    state.sidebar.titleOverrides[key] ?: title?.takeIf(String::isNotBlank) ?: preview.takeIf(String::isNotBlank) ?: chatId
 
 private fun TransportStatus.displayName(): String = when (this) {
     TransportStatus.OPEN -> "Connected"

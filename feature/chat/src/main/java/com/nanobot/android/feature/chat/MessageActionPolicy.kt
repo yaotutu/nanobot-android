@@ -1,5 +1,6 @@
 package com.nanobot.android.feature.chat
 
+import com.nanobot.android.feature.chat.timeline.UserMessageDeliveryState
 import com.nanobot.android.core.model.UiMessage
 
 /** 长按菜单只暴露用户已确认的四个低频动作。 */

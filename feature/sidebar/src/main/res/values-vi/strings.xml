@@ -1,0 +1,20 @@
+<resources>
+    <string name="cancel">Hủy</string>
+    <string name="conversation_list_title">Cuộc trò chuyện</string>
+    <string name="conversation_search_hint">Tìm kiếm cuộc trò chuyện</string>
+    <string name="clear_search">Xóa tìm kiếm</string>
+    <string name="conversation_empty">Chưa có cuộc trò chuyện nào.</string>
+    <string name="conversation_no_results">Không có cuộc trò chuyện phù hợp.</string>
+    <string name="conversation_new_topic">Chủ đề mới</string>
+    <string name="topic_actions">Thao tác cuộc trò chuyện</string>
+    <string name="pin">Ghim</string>
+    <string name="unpin">Bỏ ghim</string>
+    <string name="rename">Đổi tên</string>
+    <string name="archive">Lưu trữ</string>
+    <string name="delete">Xóa</string>
+    <string name="delete_topic">Xóa cuộc trò chuyện?</string>
+    <string name="delete_topic_confirmation">Xóa “%1$s”? Thao tác này không thể hoàn tác.</string>
+    <string name="rename_topic">Đổi tên cuộc trò chuyện</string>
+    <string name="save">Lưu</string>
+    <string name="conversation_back">Quay lại trò chuyện</string>
+</resources>

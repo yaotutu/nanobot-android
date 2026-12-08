@@ -1,0 +1,26 @@
+<resources>
+    <string name="system_settings">System settings</string>
+    <string name="conversation_list_title">Conversations</string>
+    <string name="conversation_archived_title">Archived</string>
+    <string name="conversation_unarchive">Unarchive</string>
+    <string name="conversation_archive_back">Back to conversations</string>
+    <string name="conversation_search_hint">Search conversations</string>
+    <string name="clear_search">Clear search</string>
+    <string name="conversation_empty">No conversations yet.</string>
+    <string name="conversation_no_results">No matching conversations.</string>
+    <string name="conversation_new_topic">New topic</string>
+    <string name="topic_actions">Conversation actions</string>
+    <string name="pin">Pin</string>
+    <string name="unpin">Unpin</string>
+    <string name="rename">Rename</string>
+    <string name="archive">Archive</string>
+    <string name="delete">Delete</string>
+    <string name="delete_topic">Delete conversation?</string>
+    <string name="delete_topic_confirmation">Delete “%1$s”? This cannot be undone.</string>
+    <string name="rename_topic">Rename conversation</string>
+    <string name="save">Save</string>
+    <string name="conversation_back">Back to chat</string>
+    <string name="cancel">Cancel</string>
+    <string name="conversation_archive_empty">No archived conversations</string>
+    <string name="conversation_unread">Unread</string>
+</resources>

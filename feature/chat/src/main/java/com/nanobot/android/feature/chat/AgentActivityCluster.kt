@@ -1,5 +1,8 @@
 package com.nanobot.android.feature.chat
 
+import com.nanobot.android.feature.chat.timeline.ACTIVITY_TRACE_KINDS
+import com.nanobot.android.feature.chat.timeline.ChatTimelineItem
+import com.nanobot.android.feature.chat.timeline.hasRenderableAssistantContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState

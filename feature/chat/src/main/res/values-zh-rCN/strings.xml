@@ -17,23 +17,7 @@
     <string name="open_conversation_list">打开会话列表</string>
     <string name="conversation_list_title">会话</string>
     <string name="conversation_button_label">会话</string>
-    <string name="conversation_archived_title">已归档</string>
-    <string name="conversation_unarchive">取消归档</string>
-    <string name="conversation_archive_back">返回会话列表</string>
-    <string name="conversation_search_hint">搜索会话</string>
-    <string name="clear_search">清除搜索</string>
     <string name="conversation_recent_section">最近会话</string>
-    <string name="conversation_empty">还没有会话</string>
-    <string name="conversation_no_results">没有匹配的会话</string>
-    <string name="conversation_new_topic">新建会话</string>
-    <string name="topic_actions">会话操作</string>
-    <string name="pin">置顶</string>
-    <string name="unpin">取消置顶</string>
-    <string name="rename">重命名</string>
-    <string name="archive">归档</string>
-    <string name="delete">删除</string>
-    <string name="delete_topic">删除会话？</string>
-    <string name="delete_topic_confirmation">确定删除“%1$s”吗？此操作无法撤销。</string>
     <string name="rename_topic">重命名会话</string>
     <string name="save">保存</string>
     <string name="conversation_back">返回聊天</string>
@@ -273,9 +257,7 @@
     <string name="workspace_open_directory">打开路径</string>
     <string name="workspace_locations">快捷位置</string>
     <string name="workspace_filter_directories">筛选目录</string>
-    <string name="conversation_archive_empty">没有已归档的会话</string>
     <string name="copy_entire_message">复制整条</string>
     <string name="view_full_message">查看全文</string>
     <string name="message_reader_selection_hint">长按正文可选择并复制。</string>
-    <string name="conversation_unread">未读</string>
 </resources>

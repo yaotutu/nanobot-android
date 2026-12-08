@@ -1,5 +1,10 @@
 package com.nanobot.android.feature.chat
 
+import com.nanobot.android.feature.chat.timeline.ChatTimelineState
+import com.nanobot.android.feature.chat.timeline.LocalOutgoingMessage
+import com.nanobot.android.feature.chat.timeline.LocalDeliveryState
+import com.nanobot.android.feature.chat.timeline.ChatTimelineMetadata
+import com.nanobot.android.feature.chat.timeline.reduceChatTimeline
 import com.nanobot.android.core.model.GatewayProfileProvider
 import com.nanobot.android.core.model.GatewayRuntimeSnapshotProvider
 import com.nanobot.android.core.model.CliAppInfo
@@ -240,14 +245,7 @@ class DefaultChatRepository @Inject constructor(
      * 且普通 runBlocking 单元测试不需要安装 Dispatchers.Main。
      */
     private val timelineWriterLock = Any()
-    private val canonical = mutableListOf<UiMessage>()
-    /** 服务端明确确认已完成的 turn；只有这些 turn 才能安全淘汰同 turn 的流式快照。 */
-    private val canonicalCompletedTurnIds = mutableSetOf<String>()
-    /**
-     * 同一 session/chat 内每次 latest 快照提交都会推进时间线代次。
-     * loadOlder 必须携带发起时的代次，避免旧 cursor 响应插入一次较新的 canonical reset。
-     */
-    private var canonicalLineageGeneration = 0L
+    private val timeline = ChatTimelineState()
     private val deliveredTurns = MutableStateFlow<Set<String>>(emptySet())
     override val confirmedDeliveryTurns: StateFlow<Set<String>> = deliveredTurns.asStateFlow()
 
@@ -256,7 +254,6 @@ class DefaultChatRepository @Inject constructor(
         if (turns.isNotEmpty()) deliveredTurns.value = (deliveredTurns.value + turns).toList().takeLast(256).toSet()
     }
 
-    private val optimistic = linkedMapOf<String, LocalOutgoingMessage>()
     private val sideChannelTurnIds = mutableSetOf<String>()
     /**
      * WebSocket 同一条拒绝会同时进入 acceptance Deferred、events 和 errors 三条异步链路。
@@ -264,7 +261,6 @@ class DefaultChatRepository @Inject constructor(
      * 写入全局错误，或在用户已经点击重试后用旧状态覆盖新的时间轴。
      */
     private val locallyHandledAcceptanceFailures = linkedSetOf<String>()
-    private val streamFold = ChatStreamFold()
     private var modelSettings: SettingsPayload? = null
     private var localModelSelection: LocalModelSelection? = null
     private var activeSessionModelPreset: String? = null
@@ -303,7 +299,7 @@ class DefaultChatRepository @Inject constructor(
     private var visibleSettledSnapshot: WebUiThreadPayload? = null
     /** 每次切换/清空时间线递增；阻止上一轮 Room 读取在同名会话重新打开后迟到提交。 */
     private var cacheRestoreGeneration = 0L
-    /** 当前会话若已有远端 canonical 结果，该代次的迟到 Room 快照不得再覆盖它。 */
+    /** 当前会话若已有远端规范历史，该代次的迟到 Room 快照不得再覆盖它。 */
     private var remoteCanonicalGeneration: Long? = null
 
     init {
@@ -521,15 +517,11 @@ class DefaultChatRepository @Inject constructor(
                 profileProvider.currentProfileId() != profileId ||
                 cacheRestoreGeneration != expectedCacheRestoreGeneration ||
                 remoteCanonicalGeneration == expectedCacheRestoreGeneration ||
-                canonical.isNotEmpty()
+                timeline.hasHistory
             ) return
             val payload = normalizeSettledThread(stored.payload)
             visibleSettledSnapshot = payload
-            canonicalLineageGeneration += 1L
-            canonical.clear()
-            canonical.addAll(payload.messages)
-            canonicalCompletedTurnIds.clear()
-            canonicalCompletedTurnIds.addAll(payload.completedTurnIds.orEmpty())
+            timeline.replaceHistory(payload.messages, payload.completedTurnIds.orEmpty())
             publishLocked(
                 loading = false,
                 loadingOlder = false,
@@ -627,7 +619,7 @@ class DefaultChatRepository @Inject constructor(
                 sessionKey = sessionKey,
                 chatId = current.chatId,
                 beforeCursor = beforeCursor,
-                lineageGeneration = canonicalLineageGeneration,
+                lineageGeneration = timeline.canonicalLineageGeneration,
             )
         } ?: return
         scope.launch {
@@ -645,12 +637,7 @@ class DefaultChatRepository @Inject constructor(
                     // 除完整会话身份外还必须核对 latest lineage。同一会话在锁屏恢复后可能已经
                     // 提交了新窗口，旧 cursor 响应此时只能丢弃，不能污染新窗口的分页边界。
                     if (!isCurrentOlderPageRequestLocked(request)) return@synchronized
-                    val merged = prependOlderMessages(canonical, page.messages)
-                    canonical.clear()
-                    canonical.addAll(merged)
-                    val completedTurns = page.completedTurnIds.orEmpty().toSet()
-                    canonicalCompletedTurnIds.addAll(completedTurns)
-                    streamFold.markCompletedTurns(completedTurns)
+                    timeline.prependHistory(page)
                     publishLocked(
                         loadingOlder = false,
                         hasMore = page.page?.hasMoreBefore == true,
@@ -719,7 +706,7 @@ class DefaultChatRepository @Inject constructor(
     override suspend fun retry(messageId: String): ChatSendOutcome {
         check(mutableState.value.activeTurnId == null) { "turn_active" }
         val failedEntry = synchronized(timelineWriterLock) {
-            val entry = optimistic.entries.firstOrNull { (_, outgoing) ->
+            val entry = timeline.optimistic.entries.firstOrNull { (_, outgoing) ->
                 outgoing.message.id == messageId && outgoing.deliveryState == LocalDeliveryState.FAILED
             } ?: error("message_not_found")
             check(
@@ -728,7 +715,7 @@ class DefaultChatRepository @Inject constructor(
             ) { "session_changed" }
             // transport 会为重试生成新的 turnId。先移除旧 FAILED 气泡，新的 optimistic 消息立即接管；
             // 若连 sendMessage 都未能创建请求，则恢复旧记录，避免用户失去唯一可重试副本。
-            optimistic.remove(entry.key)
+            timeline.optimistic.remove(entry.key)
             entry.key to entry.value
         }
         val failed = failedEntry.second
@@ -752,13 +739,13 @@ class DefaultChatRepository @Inject constructor(
                 // 调用方取消不代表服务端拒绝。恢复原 FAILED 记录并继续传播取消，避免把协程
                 // 生命周期事件误报成新的发送失败，也不吞掉结构化并发的取消信号。
                 synchronized(timelineWriterLock) {
-                    optimistic[failedEntry.first] = failed
+                    timeline.optimistic[failedEntry.first] = failed
                     publishLocked()
                 }
                 throw error
             } catch (error: Exception) {
                 synchronized(timelineWriterLock) {
-                    optimistic[failedEntry.first] = failed
+                    timeline.optimistic[failedEntry.first] = failed
                     publishLocked()
                 }
                 throw error
@@ -862,7 +849,7 @@ class DefaultChatRepository @Inject constructor(
                     )
                 }.ifEmpty { null },
         )
-            optimistic[result.turnId] =
+            timeline.optimistic[result.turnId] =
                 LocalOutgoingMessage(
                 sessionKey = current.sessionKey,
                 chatId = chatId,
@@ -917,13 +904,12 @@ class DefaultChatRepository @Inject constructor(
                     cacheRestoreGeneration == pending.generation &&
                         (result.turnId in deliveredTurns.value ||
                             (refresh == CanonicalRefreshResult.AppliedActive && mutableState.value.activeTurnId == result.turnId) ||
-                            result.turnId in canonicalCompletedTurnIds ||
-                            canonical.any { it.role == "user" && it.turnId == result.turnId })
+                            timeline.confirmsDelivery(result.turnId))
                 }
             } == true
             synchronized(timelineWriterLock) {
                 if (cacheRestoreGeneration == pending.generation) {
-                    optimistic.remove(result.turnId)
+                    timeline.optimistic.remove(result.turnId)
                     sideChannelTurnIds.remove(result.turnId)
                     val current = mutableState.value
                     mutableState.value = current.copy(
@@ -941,13 +927,13 @@ class DefaultChatRepository @Inject constructor(
             val reason = error.message ?: "message_send_failed"
             val failedMessageId = synchronized(timelineWriterLock) {
                 if (cacheRestoreGeneration != pending.generation) return@synchronized null
-                val outgoing = optimistic[result.turnId]
+                val outgoing = timeline.optimistic[result.turnId]
                 rememberHandledAcceptanceFailureLocked(result.turnId)
                 val retainFailure = outgoing?.options?.retainFailureInTimeline == true
                 if (outgoing != null && retainFailure) {
-                    optimistic[result.turnId] = outgoing.copy(deliveryState = LocalDeliveryState.FAILED)
+                    timeline.optimistic[result.turnId] = outgoing.copy(deliveryState = LocalDeliveryState.FAILED)
                 } else {
-                    optimistic.remove(result.turnId)
+                    timeline.optimistic.remove(result.turnId)
                 }
                 sideChannelTurnIds.remove(result.turnId)
                 val current = mutableState.value
@@ -993,7 +979,7 @@ class DefaultChatRepository @Inject constructor(
             ) return false
             // 立即折叠流式状态，服务端终态确认前仍保留原活动回合。
             mutableState.value = current.copy(stoppingTurnId = request.turnId, error = null)
-            streamFold.finishTurnLocally(request.turnId)
+            timeline.streamFold.finishTurnLocally(request.turnId)
             publishLocked()
         }
         scope.launch {
@@ -1216,7 +1202,7 @@ class DefaultChatRepository @Inject constructor(
                 latest.canonicalRefreshGeneration != connection.canonicalRefreshGeneration ||
                 (result != CanonicalRefreshResult.AppliedSettled && result != CanonicalRefreshResult.AppliedActive)
             ) QueueInspection.Unavailable
-            else if (id in canonicalCompletedTurnIds || canonical.any { it.role == "user" && it.turnId == id }) QueueInspection.Accepted
+            else if (timeline.confirmsDelivery(id)) QueueInspection.Accepted
             else if (result == CanonicalRefreshResult.AppliedActive || current.activeTurnId != null) QueueInspection.Active
             else if (visibleSettledSnapshot != null && current.sendingTurnIds.isEmpty()) QueueInspection.Idle
             else QueueInspection.Unavailable
@@ -1289,9 +1275,7 @@ class DefaultChatRepository @Inject constructor(
                 synchronized(timelineWriterLock) {
                     if (isCurrentCanonicalRequest(request)) {
                         remoteCanonicalGeneration = requestCacheRestoreGeneration
-                        canonicalLineageGeneration += 1L
-                        canonical.clear()
-                        canonicalCompletedTurnIds.clear()
+                        timeline.replaceHistory(emptyList(), emptyList())
                         visibleSettledSnapshot = null
                         publishLocked(
                             loading = false,
@@ -1340,23 +1324,9 @@ class DefaultChatRepository @Inject constructor(
                         applied = true
                         return@synchronized
                     }
-                    // latest 是新的权威窗口。先推进 lineage，让任何使用旧 cursor 的分页响应失效，
-                    // 再一次性提交规范消息、完成 turn 集合和分页元数据。
-                    canonicalLineageGeneration += 1L
-                    val reconciled = mergeLatestMessages(canonical, canonicalPayload.messages)
-                    canonical.clear()
-                    canonical.addAll(reconciled)
-
-                    val canonicalTurns = canonicalPayload.messages.mapNotNullTo(mutableSetOf(), UiMessage::turnId)
-                    val completedTurns = canonicalPayload.completedTurnIds.orEmpty().toSet()
-                    canonicalCompletedTurnIds.addAll(completedTurns)
+                    timeline.mergeLatestHistory(canonicalPayload)
                     recordDeliveredTurnsLocked(canonicalPayload.messages.filter { it.role == "user" }.mapNotNull(UiMessage::turnId) +
-                        completedTurns + listOfNotNull(canonicalPayload.activeTurnId))
-                    (canonicalTurns + completedTurns).forEach(optimistic::remove)
-
-                    // active/incomplete canonical 可能落后于已接收的 WebSocket delta，不能仅因 canonical
-                    // 中出现同 turn assistant 就丢弃 transient。只有服务端明确完成的 turn 才能淘汰。
-                    streamFold.markCompletedTurns(completedTurns)
+                        canonicalPayload.completedTurnIds.orEmpty() + listOfNotNull(canonicalPayload.activeTurnId))
                     canonicalPayload.workspaceScope?.let { canonicalScope ->
                         mutableState.update { current ->
                             current.copy(workspaceScope = canonicalScope.normalized())
@@ -1527,13 +1497,13 @@ class DefaultChatRepository @Inject constructor(
             is InboundEvent.Message,
             is InboundEvent.StreamEnd,
             -> {
-                streamFold.fold(event)
+                timeline.streamFold.fold(event)
                 publishLocked()
             }
 
             is InboundEvent.TurnEnd -> {
-                streamFold.fold(event)
-                event.turnId?.let(optimistic::remove)
+                timeline.streamFold.fold(event)
+                event.turnId?.let(timeline.optimistic::remove)
                 val current = mutableState.value
                 mutableState.value = current.copy(
                     activeTurnId = current.activeTurnId.takeUnless { activeTurnId ->
@@ -1558,7 +1528,7 @@ class DefaultChatRepository @Inject constructor(
                 // 当前协议允许 goal_status 不携带 turnId；这种事件表示当前 chat 的唯一活动目标
                 // 已回到 idle。无论是否还会收到 turn_end，都必须在同一写锁内先关闭临时流式
                 // 状态、再清理 active/stopping 并发布，避免按钮已恢复但工具卡仍持续转圈。
-                streamFold.finishTurnLocally(event.turnId)
+                timeline.streamFold.finishTurnLocally(event.turnId)
                 mutableState.value = current.copy(
                     activeTurnId = current.activeTurnId.takeUnless { activeTurnId ->
                         event.turnId == null || activeTurnId == event.turnId
@@ -1616,7 +1586,7 @@ class DefaultChatRepository @Inject constructor(
     private fun handleSideChannelEvent(event: InboundEvent, turnId: String, eventChat: String, generation: Long) {
         when (event) {
             is InboundEvent.Message -> {
-                streamFold.fold(event)
+                timeline.streamFold.fold(event)
                 sideChannelTurnIds.remove(turnId)
                 mutableState.update { current ->
                     current.copy(sendingTurnIds = current.sendingTurnIds - turnId)
@@ -1630,7 +1600,7 @@ class DefaultChatRepository @Inject constructor(
 
             is InboundEvent.TurnEnd -> {
                 sideChannelTurnIds.remove(turnId)
-                optimistic.remove(turnId)
+                timeline.optimistic.remove(turnId)
                 mutableState.update { current ->
                     current.copy(sendingTurnIds = current.sendingTurnIds - turnId)
                 }
@@ -1684,17 +1654,7 @@ class DefaultChatRepository @Inject constructor(
         activeTurnId: String? = mutableState.value.activeTurnId,
         userMessageOffset: Int = mutableState.value.userMessageOffset,
     ) {
-        val projection = projectChatTimeline(
-            ChatTimelineInput(
-                canonical = canonical.toList(),
-                optimistic = optimistic.values.map(LocalOutgoingMessage::message),
-                failedMessageIds = optimistic.values
-                    .filter { outgoing -> outgoing.deliveryState == LocalDeliveryState.FAILED }
-                    .mapTo(mutableSetOf()) { outgoing -> outgoing.message.id },
-                transient = streamFold.snapshot(),
-                canonicalCompletedTurnIds = canonicalCompletedTurnIds.toSet(),
-            ),
-        )
+        val projection = timeline.project()
         mutableState.update { current ->
             reduceChatTimeline(
                 current = current,
@@ -1781,20 +1741,16 @@ class DefaultChatRepository @Inject constructor(
         // 远端内容恰好与 A 会话相等时可能错误跳过提交。
         visibleSettledSnapshot = null
         // 会话切换/退出同样属于 lineage reset；在途分页即使 sessionKey 恰好复用，也不能写入。
-        canonicalLineageGeneration += 1L
-        canonical.clear()
-        canonicalCompletedTurnIds.clear()
+        timeline.reset()
         deliveredTurns.value = emptySet()
-        optimistic.clear()
         sideChannelTurnIds.clear()
         locallyHandledAcceptanceFailures.clear()
-        streamFold.reset()
     }
 
     /** 调用方持有 [timelineWriterLock]，用于分页响应提交前的最终身份与 lineage 核验。 */
     private fun isCurrentOlderPageRequestLocked(request: OlderPageRequest): Boolean =
         mutableState.value.matchesSession(request.sessionKey, request.chatId) &&
-            canonicalLineageGeneration == request.lineageGeneration
+            timeline.canonicalLineageGeneration == request.lineageGeneration
 
     /** 只比较会影响恢复请求有效性的状态，过滤每个入站事件产生的 lastActivityAt 高频更新。 */
     private fun isCurrentCanonicalRefreshTrigger(trigger: CanonicalRefreshTrigger): Boolean {
@@ -1864,26 +1820,6 @@ internal fun ChatUiState.syncReopenedWorkspaceScope(workspaceScope: WorkspaceSco
 internal fun ChatUiState.matchesSession(sessionKey: String?, chatId: String?): Boolean =
     this.sessionKey == sessionKey && this.chatId == chatId
 
-
-/**
- * 失败消息必须保留重新发送所需的原始载荷，不能只依赖 [UiMessage.content]：后者已经拼入引用文本，
- * 并且不包含 capability、workspace 和原始附件信息。
- */
-private data class LocalOutgoingMessage(
-    val sessionKey: String?,
-    val chatId: String,
-    val message: UiMessage,
-    val rawText: String,
-    val media: List<OutboundMedia>,
-    val quotedContext: String?,
-    val options: ChatSendOptions,
-    val deliveryState: LocalDeliveryState = LocalDeliveryState.SENDING,
-)
-
-private enum class LocalDeliveryState {
-    SENDING,
-    FAILED,
-}
 
 private data class PendingLocalSend(
     val result: MessageSendResult,

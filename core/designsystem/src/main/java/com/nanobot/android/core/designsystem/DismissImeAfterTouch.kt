@@ -1,4 +1,4 @@
-package com.nanobot.android.feature.chat
+package com.nanobot.android.core.designsystem
 
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -18,7 +18,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 /** 只挂在浏览区域，输入框、候选项和其它编辑控件留在监听范围之外。 */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun Modifier.dismissImeAfterTouch(): Modifier {
+fun Modifier.dismissImeAfterTouch(): Modifier {
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val imeVisible by rememberUpdatedState(WindowInsets.isImeVisible)

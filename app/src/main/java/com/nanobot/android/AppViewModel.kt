@@ -1,5 +1,9 @@
 package com.nanobot.android
 
+import com.nanobot.android.widget.resolveWidgetConversation
+import com.nanobot.android.widget.WidgetOpenResult
+import com.nanobot.android.feature.sidebar.sortSidebarSessions
+import com.nanobot.android.feature.sidebar.SidebarUiState
 import com.nanobot.android.feature.chat.ChatViewModel
 import com.nanobot.android.core.model.ChatSummary
 import androidx.appcompat.app.AppCompatDelegate
@@ -492,6 +496,7 @@ class AppViewModel @Inject constructor(
     }
 
     internal fun beginNewTopic() = updateRootUiState {
+        lastChatBinding = null
         // 新主题由聊天抽屉发起；同一次更新清理选择并进入聊天，避免中间导航态。
         copy(
             selectedKey = null,
@@ -501,20 +506,64 @@ class AppViewModel @Inject constructor(
         )
     }
 
-    /** 仅当前认证代次可以重新绑定聊天；空列表恢复新主题草稿，主动新建仍按用户意图清空。 */
-    internal fun bindChatSelection(
+    /**
+     * 会话选择与聊天绑定在同一入口完成。桌面跳转未完成时保留当前选择，首发尚未出现在目录中时
+     * 保留新主题保护；归档或删除使目录为空时恢复新主题草稿。
+     */
+    internal fun synchronizeChatSelection(
         expectedAuth: AuthState.Ready,
-        selection: SessionSelection,
-        selected: ChatSummary?,
-        sidebarLoaded: Boolean,
+        sidebar: SidebarUiState,
         chat: ChatViewModel,
-    ) {
-        if (!authState.value.matchesReadySession(expectedAuth)) return
-        when {
-            selected != null -> chat.open(selected.key, selected.chatId, selected.workspaceScope, selected.modelPreset)
-            sidebarLoaded && selection.selectedKey == null && !selection.draftingNewTopic -> chat.restoreNewTopic()
+    ): WidgetOpenResult? {
+        if (!authState.value.matchesReadySession(expectedAuth)) return null
+        val target = pendingWidgetState.value
+        val widgetResult = target?.let {
+            resolveWidgetConversation(it, expectedAuth, restoredSidebarEpochState.value, sidebar)
         }
+        when (widgetResult) {
+            WidgetOpenResult.WAIT -> return widgetResult
+            WidgetOpenResult.OPEN -> if (!consumeWidgetConversation(requireNotNull(target), expectedAuth, open = true)) return null
+            WidgetOpenResult.UNAVAILABLE -> if (!consumeWidgetConversation(requireNotNull(target), expectedAuth, open = false)) return null
+            null -> Unit
+        }
+
+        val visible = sortSidebarSessions(sidebar.sessions, sidebar).filter {
+            sidebar.sidebar.view.showArchived || !it.archived
+        }
+        val current = rootUiState.value
+        val selection = reconcileSessionSelection(
+            visible.map(ChatSummary::key), current.selectedKey, current.draftingNewTopic, sidebar.loaded,
+        )
+        updateSessionSelection(selection)
+        val selected = visible.firstOrNull { it.key == selection.selectedKey }
+        val binding = ChatSelectionBinding(expectedAuth.sessionEpoch, selected?.key, selected?.chatId,
+            selected?.workspaceScope, selected?.modelPreset)
+        // 列表预览、未读与刷新状态会变化；只有实际绑定目标变化才重开聊天或恢复草稿。
+        if (lastChatBinding?.first !== chat || lastChatBinding?.second != binding) {
+            when {
+                selected != null -> {
+                    chat.open(selected.key, selected.chatId, selected.workspaceScope, selected.modelPreset)
+                    lastChatBinding = chat to binding
+                }
+                sidebar.loaded && selection.selectedKey == null && !selection.draftingNewTopic -> {
+                    chat.restoreNewTopic()
+                    lastChatBinding = chat to binding
+                }
+                else -> lastChatBinding = null
+            }
+        }
+        return widgetResult
     }
+
+    private data class ChatSelectionBinding(
+        val epoch: Long,
+        val key: String?,
+        val chatId: String?,
+        val workspaceScope: com.nanobot.android.core.model.WorkspaceScope?,
+        val modelPreset: String?,
+    )
+
+    private var lastChatBinding: Pair<ChatViewModel, ChatSelectionBinding>? = null
 
     internal fun updateSessionSelection(selection: SessionSelection) = updateRootUiState {
         copy(

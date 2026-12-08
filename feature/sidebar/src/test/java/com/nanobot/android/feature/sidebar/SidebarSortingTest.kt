@@ -1,10 +1,9 @@
-package com.nanobot.android
+package com.nanobot.android.feature.sidebar
 
 import com.nanobot.android.core.model.ChatSummary
 import com.nanobot.android.core.model.SidebarSortMode
 import com.nanobot.android.core.model.SidebarStatePayload
 import com.nanobot.android.core.model.SidebarView
-import com.nanobot.android.feature.sidebar.SidebarUiState
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

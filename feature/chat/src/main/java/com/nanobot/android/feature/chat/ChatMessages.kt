@@ -1,5 +1,7 @@
 package com.nanobot.android.feature.chat
 
+import com.nanobot.android.feature.chat.timeline.ChatTimelineItem
+import com.nanobot.android.feature.chat.timeline.UserMessageDeliveryState
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box

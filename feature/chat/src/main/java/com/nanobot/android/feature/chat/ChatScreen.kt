@@ -1,5 +1,7 @@
 package com.nanobot.android.feature.chat
 
+import com.nanobot.android.feature.chat.timeline.ChatTimelineItem
+import com.nanobot.android.feature.chat.timeline.buildChatTimelineItems
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -64,6 +66,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nanobot.android.core.designsystem.dismissImeAfterTouch
 import com.nanobot.android.core.designsystem.NanobotEmptyState
 import com.nanobot.android.core.designsystem.NanobotErrorState
 import com.nanobot.android.core.designsystem.NanobotMotion
@@ -95,10 +98,8 @@ fun ChatScreen(
     onOpenModelSettings: () -> Unit,
     onToggleTheme: () -> Unit = {},
     transportStatus: TransportStatus,
-    conversationItems: List<ConversationListItem> = emptyList(),
-    archivedConversationItems: List<ConversationListItem> = emptyList(),
-    selectedConversationKey: String? = null,
-    onRenameConversation: (ConversationListItem, String) -> Unit = { _, _ -> },
+    conversationRenamePending: Boolean = false,
+    onRenameConversation: (String, String) -> Unit = { _, _ -> },
     conversationMutationError: String? = null,
     onClearConversationMutationError: () -> Unit = {},
     onSessionCreated: (String) -> Unit = {},
@@ -316,13 +317,6 @@ fun ChatScreen(
     }
 
     val activeWorkspaceScope = state.workspaceScope ?: state.workspaces?.defaultScope
-    val currentConversation =
-        remember(conversationItems, state.sessionKey, selectedConversationKey) {
-            // 已持久化会话可能先出现在 ChatRepository、稍后才进入 Sidebar；只有找到 Sidebar
-            // 对应项时才开放重命名，确保修改继续复用同一条乐观更新和失败回滚链路。
-            val currentKey = state.sessionKey ?: selectedConversationKey
-            (conversationItems + archivedConversationItems).firstOrNull { item -> item.key == currentKey }
-        }
     val workspaceEditable =
         // 选择器只属于尚未创建 chatId 的新主题，并额外读取 Gateway 的项目切换能力。
         // 首发期间锁住选择，避免可见工作区与已经提交的请求快照指向不同目录。
@@ -520,14 +514,13 @@ fun ChatScreen(
         transportStatus = transportStatus,
         hasPromptNavigator = state.sessionKey != null && hasUserPrompts,
         hasWorkspaceAccess = activeWorkspaceScope != null,
-        renamePending = currentConversation?.pending == true,
+        renamePending = conversationRenamePending,
         renameFailed = conversationMutationError != null,
         loadJobs = viewModel.loadSessionAutomations,
         visible = sessionInfoOpen,
         onRename = { updatedTitle ->
-            // 不在 Chat 内直接写标题；Sidebar item 是跨入口共享的 UI 契约，重命名后顶部、
-            // 会话列表和持久化状态会沿同一条 Repository 流同步或一起回滚。
-            currentConversation?.let { item -> onRenameConversation(item, updatedTitle) }
+            // 标题写入交给会话列表，并携带时间线当前身份，避免切换期间改到另一条会话。
+            state.sessionKey?.let { onRenameConversation(it, updatedTitle) }
         },
         onClearRenameError = onClearConversationMutationError,
         onOpenPromptNavigator = {

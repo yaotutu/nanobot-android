@@ -102,6 +102,18 @@ sh gradlew test --no-parallel --console=plain
 
 Debug APK 位于 `app/build/outputs/apk/debug/`。设备、Gateway 地址与验证约定见 [工程协作规范](AGENTS.md)。
 
+## 根目录导航
+
+| 路径 | 用途 |
+| --- | --- |
+| `app/`、`feature/`、`core/` | 应用组装、业务模块和共享底层代码 |
+| `docs/`、`scripts/` | 项目文档、验收说明和维护脚本 |
+| `gradle/`、`gradlew`、`gradlew.bat` | Gradle Wrapper 和依赖版本目录 |
+| `settings.gradle.kts`、`build.gradle.kts`、`gradle.properties`、`version.properties` | 模块声明、根构建配置和版本基线 |
+| `.github/`、`.agents/`、`.codex/` | CI 发布和项目协作配置 |
+
+Gradle 缓存、构建输出、机器专属配置和本地签名文件均由 Git 忽略。
+
 ## 技术架构
 
 **主要技术栈**

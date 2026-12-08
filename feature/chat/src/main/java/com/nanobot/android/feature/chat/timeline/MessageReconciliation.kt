@@ -1,4 +1,4 @@
-﻿package com.nanobot.android.feature.chat
+package com.nanobot.android.feature.chat.timeline
 
 import com.nanobot.android.core.model.UiMessage
 

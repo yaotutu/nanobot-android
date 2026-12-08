@@ -1,5 +1,7 @@
 package com.nanobot.android.feature.chat
 
+import com.nanobot.android.feature.chat.timeline.ChatTimelineItem
+import com.nanobot.android.feature.chat.timeline.buildChatTimelineItems
 import com.nanobot.android.core.model.GatewayProfileProvider
 import com.nanobot.android.core.model.GatewayRuntimeSnapshot
 import com.nanobot.android.core.model.GatewayRuntimeSnapshotProvider

@@ -1,12 +1,6 @@
 package com.nanobot.android.core.transport
 
 import com.nanobot.android.core.model.UploadedMedia
-import com.nanobot.android.core.network.await
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.RequestBody.Companion.toRequestBody
-import java.net.URLEncoder
-import kotlin.io.encoding.Base64
-import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.withContext
@@ -103,14 +97,7 @@ class NanobotTransport @Inject constructor(
     private val requests = TransportRequestRegistry()
     // 授权使用 Socket 对象作身份，重连时不复用旧连接上传的临时文件引用。
     private val uploadGrant = MutableStateFlow<Pair<WebSocket, InboundEvent.AttachmentUploadGrant>?>(null)
-    private val uploadClient by lazy {
-        client.newBuilder()
-            .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
-            .callTimeout(315, TimeUnit.SECONDS)
-            .writeTimeout(300, TimeUnit.SECONDS)
-            .readTimeout(300, TimeUnit.SECONDS)
-            .build()
-    }
+    private val attachmentUploader = AttachmentUploader(client, json)
 
     class PreparedMedia internal constructor(
         internal val socket: WebSocket,
@@ -129,29 +116,9 @@ class NanobotTransport @Inject constructor(
         val url = owner.request().url.newBuilder().encodedPath(grant.path).query(null).build()
         return withContext(Dispatchers.IO) {
             val uploaded = media.map { entry ->
-                // 草稿中仍用 data URL 做本地预览；上传时解码成二进制，URL 不携带 Socket 令牌。
+                // 每个文件上传前检查 Socket 身份，发送前还会校验整批引用的归属。
                 check(synchronized(this@NanobotTransport) { socket === owner }) { "attachment_connection_changed" }
-                val (header, base64) = entry.dataUrl.split(',', limit = 2).also {
-                    require(it.size == 2) { "attachment_invalid_payload" }
-                }
-                require(header.startsWith("data:") && header.endsWith(";base64")) { "attachment_invalid_payload" }
-                val mime = header.removePrefix("data:").removeSuffix(";base64").toMediaType()
-                val bytes = Base64.decode(base64)
-                val request = Request.Builder().url(url)
-                    .header("Authorization", "Bearer ${grant.token}")
-                    .apply {
-                        entry.name?.let {
-                            header("X-Attachment-Name", URLEncoder.encode(it, Charsets.UTF_8.name()).replace("+", "%20"))
-                        }
-                    }
-                    .post(bytes.toRequestBody(mime))
-                    .build()
-                val reference = uploadClient.newCall(request).await().use { response ->
-                    check(response.isSuccessful) { "attachment_upload_failed_${response.code}" }
-                    json.decodeFromString<UploadedMedia>(response.body?.string().orEmpty()).reference
-                }
-                check(reference.isNotBlank()) { "attachment_invalid_payload" }
-                UploadedMedia(reference, entry.name)
+                attachmentUploader.upload(url, grant.token, entry)
             }
             PreparedMedia(owner, uploaded)
         }

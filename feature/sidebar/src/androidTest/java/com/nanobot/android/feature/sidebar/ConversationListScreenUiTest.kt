@@ -1,4 +1,4 @@
-package com.nanobot.android.feature.chat
+package com.nanobot.android.feature.sidebar
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
