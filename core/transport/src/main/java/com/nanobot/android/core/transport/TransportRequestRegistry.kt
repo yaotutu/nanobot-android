@@ -151,13 +151,15 @@ internal class TransportRequestRegistry {
         messages.entries.forEach { entry ->
             if (!messages.remove(entry.key, entry.value)) return@forEach
             queueIds += "message:${entry.key}"
-            val message = when {
-                messageTooBig -> "message_too_big"
-                entry.value.sent -> "socket_delivery_unknown"
-                else -> "connection_closed"
+            // 已交给 Socket 的帧在断线后需要对账；明确未发送的帧才可当作普通失败。
+            val failure = when {
+                // 1009 是整条连接的错误，不能确认是哪一个已写出的回合触发的。
+                entry.value.sent -> MessageDeliveryUnknownException()
+                messageTooBig -> IllegalStateException("message_too_big")
+                else -> IllegalStateException("connection_closed")
             }
-            entry.value.accepted.completeExceptionally(IllegalStateException(message))
-            if (entry.value.sent) deliveryUnknown += entry.value
+            entry.value.accepted.completeExceptionally(failure)
+            if (failure is MessageDeliveryUnknownException) deliveryUnknown += entry.value
         }
         systemCommands.entries.forEach { entry ->
             if (!systemCommands.remove(entry.key, entry.value)) return@forEach
@@ -194,3 +196,6 @@ internal data class PendingDisconnectResult(
     val queueIds: Set<String>,
     val deliveryUnknown: List<PendingTransportMessage>,
 )
+
+/** Socket 已接管帧，客户端尚未看到 Gateway 确认，需用原回合 ID 核对。 */
+class MessageDeliveryUnknownException : IllegalStateException("socket_delivery_unknown")

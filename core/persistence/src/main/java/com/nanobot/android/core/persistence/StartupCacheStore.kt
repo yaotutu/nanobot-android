@@ -201,10 +201,13 @@ internal class RoomStartupCacheStore(
     }
 
     override suspend fun saveSidebar(profileId: String, snapshot: SidebarStartupSnapshot, contentHash: String) {
+        val payload = json.encodeToString(SidebarStartupSnapshot.serializer(), snapshot)
+        // 启动缓存允许缺失，限制单行编码大小以确保可以从 CursorWindow 读取。
+        if (payload.toByteArray(Charsets.UTF_8).size > MAX_SNAPSHOT_BYTES) return
         dao.saveSidebar(
             SidebarSnapshotEntity(
                 profileId = profileId,
-                payloadJson = json.encodeToString(SidebarStartupSnapshot.serializer(), snapshot),
+                payloadJson = payload,
                 contentHash = contentHash,
                 savedAtEpochMillis = nextCacheTimestamp(),
             )
@@ -246,7 +249,7 @@ internal class RoomStartupCacheStore(
     ) {
         val payloadJson = json.encodeToString(WebUiThreadPayload.serializer(), payload)
         // Room 中的大字符串最终仍会占用内存；超过上限只放弃缓存，不把远端成功降级成聊天错误。
-        if (payloadJson.toByteArray(Charsets.UTF_8).size > MAX_CHAT_SNAPSHOT_BYTES) return
+        if (payloadJson.toByteArray(Charsets.UTF_8).size > MAX_SNAPSHOT_BYTES) return
         val now = nextCacheTimestamp()
         dao.saveChatThreadUnlessRetired(
             ChatThreadSnapshotEntity(profileId, sessionKey, chatId, payloadJson, contentHash, now, now)
@@ -273,7 +276,7 @@ internal class RoomStartupCacheStore(
     }
 
     private companion object {
-        const val MAX_CHAT_SNAPSHOT_BYTES = 4 * 1024 * 1024
+        const val MAX_SNAPSHOT_BYTES = 1024 * 1024
         const val MAX_CHAT_SNAPSHOT_COUNT = 10
     }
 }

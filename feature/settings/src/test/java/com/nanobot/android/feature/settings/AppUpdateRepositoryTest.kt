@@ -121,7 +121,7 @@ class AppUpdateRepositoryTest {
             }
         }
         val store = FakeCheckStore()
-        val dev = repository(service = service, checkStore = store, channel = AppReleaseChannel.DEV)
+        val dev = repository(service = service, checkStore = store, channel = AppReleaseChannel.DEV, archiveVersion = 7)
         dev.check(manual = true)
         dev.download()
         assertTrue(dev.state.value.status is AppUpdateStatus.Downloaded)
@@ -144,7 +144,7 @@ class AppUpdateRepositoryTest {
         assertEquals(true, repository.state.value.receiveDevUpdates)
         assertEquals(AppReleaseChannel.DEV, (repository.state.value.status as AppUpdateStatus.UpdateAvailable).update.channel)
         repository.download()
-        // 模拟滚动入口返回了不同版本，安装阶段必须拦截并要求重新查询。
+        // 模拟滚动入口返回了不同版本，下载完成时即拦截并要求重新查询。
         assertEquals(null, repository.requestInstall())
         assertEquals(AppUpdateRetryAction.CHECK, (repository.state.value.status as AppUpdateStatus.Error).retryAction)
     }
@@ -197,6 +197,7 @@ class AppUpdateRepositoryTest {
         checkStore: FakeCheckStore = FakeCheckStore(),
         nowMillis: () -> Long = { NOW_MILLIS },
         channel: AppReleaseChannel = AppReleaseChannel.RELEASE,
+        archiveVersion: Long? = null,
     ): DefaultAppUpdateRepository = DefaultAppUpdateRepository(
         releaseService = service,
         checkStore = checkStore,
@@ -205,7 +206,7 @@ class AppUpdateRepositoryTest {
             override fun nowMillis(): Long = nowMillis.invoke()
         },
         installer = object : AppUpdateInstallCoordinator {
-            override fun archiveVersionCode(apk: File): Long? = null
+            override fun archiveVersionCode(apk: File): Long? = archiveVersion
             override fun canInstallPackages(): Boolean = true
             override fun permissionIntent(): Intent = error("本测试不进入安装权限流程")
             override fun installerIntent(apk: File): Intent = error("本测试不启动系统安装器")

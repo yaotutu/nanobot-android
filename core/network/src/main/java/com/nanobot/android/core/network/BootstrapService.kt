@@ -14,9 +14,12 @@ import javax.inject.Singleton
 
 @Singleton
 class BootstrapService @Inject constructor(
-    @param:RestClient private val client: OkHttpClient,
+    @param:RestClient client: OkHttpClient,
     private val json: Json,
 ) {
+    // Bootstrap Secret 使用自定义头，必须拒绝所有重定向，防止凭据离开配置入口。
+    private val client = client.newBuilder().followRedirects(false).followSslRedirects(false).build()
+
     suspend fun fetch(baseUrl: String, secret: String): BootstrapResponse = withContext(Dispatchers.IO) {
         val request = Request.Builder()
             .url(baseUrl.trimEnd('/').plus("/webui/bootstrap").toHttpUrl())
@@ -50,19 +53,13 @@ class BootstrapService @Inject constructor(
     }
 
     fun deriveWebSocketUrl(baseUrl: String, payload: BootstrapResponse): String {
-        // OkHttp's HttpUrl only accepts http/https schemes (the WebSocket upgrade
-        // is handled transparently), so map ws/wss back to http/https.
-        val base = payload.wsUrl?.takeIf { url ->
-            url.startsWith("ws://", ignoreCase = true) || url.startsWith("wss://", ignoreCase = true)
-        }?.let { wsUrl ->
-            val secure = wsUrl.startsWith("wss://", ignoreCase = true)
-            wsUrl.replaceFirst(if (secure) "wss" else "ws", if (secure) "https" else "http", ignoreCase = true)
-        } ?: run {
-            val http = baseUrl.toHttpUrl()
-            http.newBuilder()
-                .encodedPath(if (payload.wsPath.startsWith('/')) payload.wsPath else "/${payload.wsPath}")
-                .build().toString()
-        }
-        return base.toHttpUrl().newBuilder().addQueryParameter("token", payload.token).build().toString()
+        // Bootstrap 只决定网关上的路径和一次性令牌。绝对 ws_url 可能指向代理的内部监听地址，
+        // Android 必须沿用 REST 的主机和端口，避免把这次连接的令牌发送到其他入口。
+        val path = if (payload.wsPath.startsWith('/')) payload.wsPath else "/${payload.wsPath}"
+        return baseUrl.toHttpUrl().newBuilder()
+            .encodedPath(path)
+            .addQueryParameter("token", payload.token)
+            .build()
+            .toString()
     }
 }

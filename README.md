@@ -58,6 +58,8 @@
 
 ### 连接自己的 Nanobot
 
+**服务端版本要求**。本项目的 Android 测试版要求 Nanobot Gateway 更新到 **v0.5.0**。已有部署请先升级服务端并重启 Gateway，再连接 Android 客户端。可在服务端运行 `nanobot --version` 确认安装的版本。会话归档、取消归档及管理操作使用该版本的 WebUI 协议。 [Nanobot v0.5.0 发布页](https://github.com/HKUDS/nanobot/releases/tag/v0.5.0)
+
 在运行 Nanobot 的电脑或服务器上启动 `nanobot webui`。如果使用已有部署，向管理员索取下表中的两项。首次部署时，在 WebUI 的 **Settings → Models** 配置模型，以便连接后发送消息。
 
 | App 输入项 | 填什么 | 从哪里找 |

@@ -9,7 +9,7 @@ import com.nanobot.android.core.persistence.ThemePreference
 import com.nanobot.android.core.persistence.UserPreferences
 import com.nanobot.android.core.persistence.UserPreferencesRepository
 import com.nanobot.android.core.transport.NanobotTransport
-import com.nanobot.android.core.transport.TransportState
+import com.nanobot.android.core.transport.TransportStatus
 import com.nanobot.android.feature.auth.AuthSessionRepository
 import com.nanobot.android.feature.auth.AuthState
 import com.nanobot.android.feature.auth.GatewayConfigurationError
@@ -209,7 +209,10 @@ class AppViewModel @Inject constructor(
         SharingStarted.WhileSubscribed(5_000),
         UserPreferences(),
     )
-    val transportState: StateFlow<TransportState> = transport.state
+    // 聊天增量持续更新活动时间；Root 只订阅状态，连接保持打开时不会反复重组。
+    val transportStatus: StateFlow<TransportStatus> = transport.state
+        .map { it.status }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, transport.state.value.status)
 
     /**
      * 当前认证会话真正使用的 Gateway 入口。
@@ -289,11 +292,12 @@ class AppViewModel @Inject constructor(
                         }
                     }
                     if (state.connection == GatewayConnectionState.ONLINE) {
+                        // 实时聊天连接独立于会话列表的 HTTP 刷新，慢请求不能阻塞 Socket。
+                        if (authState.value.matchesReadySession(state)) transport.connect()
                         if (authenticatedEpoch != state.sessionEpoch) {
                             sessionCleanup.onAuthenticated(state.sessionEpoch)
                             if (authState.value.matchesReadySession(state)) authenticatedEpoch = state.sessionEpoch
                         }
-                        if (authState.value.matchesReadySession(state)) transport.connect()
                     } else {
                         // CONNECTING/OFFLINE 仍保留缓存 Root，但严格禁止提前建立实时连接。
                         transport.close()
@@ -383,7 +387,7 @@ class AppViewModel @Inject constructor(
         }
     }
 
-    fun logout() {
+    fun logout(awaitChatScopeWrites: suspend () -> Unit = {}) {
         val oldProfileId = (authState.value as? AuthState.Ready)?.profileId
         invalidateSelectionPersistence()
         scheduleLogoutCleanup(
@@ -396,7 +400,10 @@ class AppViewModel @Inject constructor(
             // 登记，避免新账号建立 WebSocket 时自动恢复旧账号的会话。
             clearAttachments = transport::clearAttachments,
             closeTransport = transport::close,
-            clearComposerDrafts = { clearPersistedSessionAfterSelectionWrites(oldProfileId) },
+            clearComposerDrafts = {
+                awaitChatScopeWrites()
+                clearPersistedSessionAfterSelectionWrites(oldProfileId)
+            },
             logout = authRepository::logout,
         )
     }

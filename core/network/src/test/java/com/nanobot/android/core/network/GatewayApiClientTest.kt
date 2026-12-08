@@ -46,6 +46,44 @@ class GatewayApiClientTest {
     }
 
     @Test
+    fun `mutation encodes structured values and uses the shared socket without HTTP`() = runBlocking {
+        val api = GatewayApiClient(
+            OkHttpClient(), json, endpoint, credentials,
+            GatewayMutationTransport { action, payload, timeout, stillCurrent ->
+                assertEquals("settings.channel.configure", action)
+                assertEquals(150_000L, timeout)
+                assertTrue(stillCurrent())
+                assertEquals(
+                    json.parseToJsonElement("""{"name":"demo","enable":false,"values":{"items":[1,"two"]}}"""),
+                    payload,
+                )
+                json.parseToJsonElement("""{"value":"ok"}""")
+            },
+        )
+        val result = api.mutate<TestPayload>(
+            GatewayMutation.SETTINGS_CHANNEL_CONFIGURE,
+            mapOf("name" to "demo", "enable" to false, "values" to mapOf("items" to listOf(1, "two")), "instance_id" to null),
+        )
+        assertEquals("ok", result.value)
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun `same endpoint with replaced credentials rejects an old mutation response`() {
+        val api = GatewayApiClient(
+            OkHttpClient(), json, endpoint, credentials,
+            GatewayMutationTransport { _, _, _, stillCurrent ->
+                endpoint.requestGeneration += 1
+                assertTrue(!stillCurrent())
+                json.parseToJsonElement("""{"value":"old-account"}""")
+            },
+        )
+        assertThrows(GatewayException.AuthenticationRequired::class.java) {
+            runBlocking { api.mutate<TestPayload>(GatewayMutation.SIDEBAR_UPDATE) }
+        }
+    }
+
+    @Test
     fun `get obtains token and preserves explicit empty query parameters`() = runBlocking {
         server.enqueue(jsonResponse("""{"value":"ok"}"""))
 
@@ -276,6 +314,7 @@ class GatewayApiClientTest {
 
     private data class MutableEndpointProvider(
         override var baseUrl: String,
+        override var requestGeneration: Long = 0,
     ) : GatewayEndpointProvider
 
     private class FakeCredentialProvider(

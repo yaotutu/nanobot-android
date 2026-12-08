@@ -4,6 +4,8 @@ import com.nanobot.android.core.model.CliAppsPayload
 import com.nanobot.android.core.model.McpPresetsPayload
 import com.nanobot.android.core.model.SlashCommandsPayload
 import com.nanobot.android.core.network.GatewayApiClient
+import com.nanobot.android.core.network.GatewayMutation
+import com.nanobot.android.core.network.GatewayRead
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -14,10 +16,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
-import kotlinx.serialization.json.putJsonArray
 import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -87,9 +85,9 @@ class DefaultAppsRepository @Inject constructor(
         updateIfCurrent(expectedSession, generation) { it.copy(loading = true, error = null) }
         try {
             val result = coroutineScope {
-                val cli = async { api.get<CliAppsPayload>("/api/settings/cli-apps") }
-                val mcp = async { api.get<McpPresetsPayload>("/api/settings/mcp-presets") }
-                val commands = async { api.get<SlashCommandsPayload>("/api/commands") }
+                val cli = async { api.read<CliAppsPayload>(GatewayRead.CLI_APPS) }
+                val mcp = async { api.read<McpPresetsPayload>(GatewayRead.MCP_PRESETS) }
+                val commands = async { api.read<SlashCommandsPayload>(GatewayRead.COMMANDS) }
                 Triple(cli.await(), mcp.await(), commands.await())
             }
             updateIfCurrent(expectedSession, generation) { current ->
@@ -113,79 +111,47 @@ class DefaultAppsRepository @Inject constructor(
 
     override suspend fun cliAction(action: String, name: String) =
         mutate("cli:$name") {
-            val payload = api.get<CliAppsPayload>(
-                "/api/settings/cli-apps/$action",
-                mapOf("name" to name),
-            )
+            val payload = api.mutate<CliAppsPayload>(GatewayMutation.cliApp(action), mapOf("name" to name))
             mutable.value.copy(cli = payload)
         }
 
     override suspend fun mcpAction(action: String, name: String, values: Map<String, String>) =
         mutate("mcp:$name") {
-            val payload = api.request(
-                "/api/settings/mcp-presets/$action",
-                McpPresetsPayload.serializer(),
-                query = mapOf("name" to name),
-                headers = mcpHeader(values),
+            val payload = api.mutate<McpPresetsPayload>(
+                GatewayMutation.mcp(action), compactMcpValues(values) + ("name" to name),
             )
             mutable.value.copy(mcp = payload)
         }
 
     override suspend fun saveCustom(values: Map<String, String>) =
         mutate("mcp:custom") {
-            val payload = api.request(
-                "/api/settings/mcp-presets/custom",
-                McpPresetsPayload.serializer(),
-                headers = mcpHeader(values),
-            )
+            val payload = api.mutate<McpPresetsPayload>(GatewayMutation.SETTINGS_MCP_CUSTOM, compactMcpValues(values))
             mutable.value.copy(mcp = payload)
         }
 
     override suspend fun importConfig(config: String) =
         mutate("mcp:import") {
-            val payload = api.request(
-                "/api/settings/mcp-presets/import",
-                McpPresetsPayload.serializer(),
-                headers = mcpHeader(mapOf("config" to config)),
-            )
+            val payload = api.mutate<McpPresetsPayload>(GatewayMutation.SETTINGS_MCP_IMPORT, mapOf("config" to config.trim()))
             mutable.value.copy(mcp = payload)
         }
 
     override suspend fun importCursorConfig(config: String) =
         mutate("mcp:import-cursor") {
-            // Cursor 配置与普通 MCP JSON 导入虽然共享 JSON 结构，但服务端提供了
-            // 独立契约；保留独立路径可以让服务端按 Cursor 语义校验并便于审计。
-            val payload = api.request(
-                "/api/settings/mcp-presets/import-cursor",
-                McpPresetsPayload.serializer(),
-                headers = mcpHeader(mapOf("config" to config)),
-            )
+            val payload = api.mutate<McpPresetsPayload>(GatewayMutation.SETTINGS_MCP_IMPORT_CURSOR, mapOf("config" to config.trim()))
             mutable.value.copy(mcp = payload)
         }
 
     override suspend fun updateTools(name: String, tools: List<String>) =
         mutate("mcp:$name") {
-            val body = buildJsonObject {
-                put("name", name)
-                putJsonArray("enabled_tools") {
-                    tools.forEach { add(JsonPrimitive(it)) }
-                }
-            }
-            val payload = api.request(
-                "/api/settings/mcp-presets/tools",
-                McpPresetsPayload.serializer(),
-                headers = mapOf("X-Nanobot-MCP-Values" to json.encodeToString(body)),
+            // 工具列表在 WebUI 请求中是 JSON 数组，空列表表示清空而不是省略。
+            val payload = api.mutate<McpPresetsPayload>(
+                GatewayMutation.SETTINGS_MCP_TOOLS, mapOf("name" to name, "enabled_tools" to tools),
             )
             mutable.value.copy(mcp = payload)
         }
 
-    private fun mcpHeader(values: Map<String, String>): Map<String, String> =
-        values
-            .mapValues { (_, value) -> value.trim() }
-            .filterValues { it.isNotEmpty() }
-            .takeIf { it.isNotEmpty() }
-            ?.let { mapOf("X-Nanobot-MCP-Values" to json.encodeToString(it)) }
-            .orEmpty()
+    private fun compactMcpValues(values: Map<String, String>): Map<String, String> =
+        values.mapValues { (_, value) -> value.trim() }.filterValues(String::isNotEmpty)
 
     /**
      * 检查代际和写入状态必须在同一个锁内完成，否则新 refresh 可能恰好在检查后

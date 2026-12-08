@@ -2,6 +2,9 @@ package com.nanobot.android.feature.automations
 
 import com.nanobot.android.core.model.AutomationSchedule
 import com.nanobot.android.core.model.AutomationUpdatePayload
+import com.nanobot.android.core.network.await
+import com.nanobot.android.core.network.GatewayMutationTransport
+import com.nanobot.android.core.network.GatewayException
 import com.nanobot.android.core.network.ApiCredentialProvider
 import com.nanobot.android.core.network.GatewayEndpointProvider
 import com.nanobot.android.core.network.GatewayApiClient
@@ -11,6 +14,10 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.coroutines.withContext
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -43,12 +50,12 @@ class AutomationsRepositoryTest {
     }
 
     @Test
-    fun everyActionUsesItsEndpointAndEncodedIdQuery() = runBlocking {
+    fun everyActionSendsItsWireActionAndRawId() = runBlocking {
         val actions = listOf("enable", "disable", "delete", "run")
         val id = "job 1/2"
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
-                request.requestUrl?.encodedPath in actions.map { "/api/webui/automations/$it" } ->
+                request.requestUrl?.encodedPath in actions.map { "/socket/automation.$it" } ->
                     jsonResponse(jobPayload(name = "action"))
                 request.requestUrl?.encodedPath == "/api/webui/automations" ->
                     jsonResponse(jobPayload(name = "refresh"))
@@ -62,13 +69,9 @@ class AutomationsRepositoryTest {
 
             val request = server.takeRequest(2, TimeUnit.SECONDS)
                 ?: error("$action request was not received")
-            assertEquals("GET", request.method)
-            assertEquals("application/json", request.getHeader("Accept"))
-            assertEquals("", request.body.readUtf8())
-            assertEquals("/api/webui/automations/$action", request.requestUrl?.encodedPath)
-            assertEquals(id, request.requestUrl?.queryParameter("id"))
-            // id 同时包含空格和斜杠；它们必须留在 query 中并完成 URL 编码，不能改写成路径。
-            assertTrue(request.requestUrl?.encodedQuery.orEmpty().contains("job%201%2F2"))
+            assertEquals("POST", request.method)
+            assertEquals("/socket/automation.$action", request.requestUrl?.encodedPath)
+            assertEquals(id, request.fields()["id"]?.toString()?.trim('"'))
 
             val refresh = server.takeRequest(2, TimeUnit.SECONDS)
                 ?: error("$action refresh request was not received")
@@ -84,7 +87,7 @@ class AutomationsRepositoryTest {
         val actionCalls = AtomicInteger(0)
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
-                request.requestUrl?.encodedPath == "/api/webui/automations/run" -> {
+                request.requestUrl?.encodedPath == "/socket/automation.run" -> {
                     if (actionCalls.incrementAndGet() == 1) {
                         firstActionStarted.countDown()
                         assertTrue(releaseFirstAction.await(2, TimeUnit.SECONDS))
@@ -132,7 +135,7 @@ class AutomationsRepositoryTest {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 requests += request.path.orEmpty()
                 return when {
-                    request.path?.startsWith("/api/webui/automations/run") == true ->
+                    request.path?.startsWith("/socket/automation.run") == true ->
                         jsonResponse(jobPayload(name = "from-action"))
                     request.path == "/api/webui/automations" ->
                         jsonResponse(jobPayload(name = "from-refresh"))
@@ -144,7 +147,7 @@ class AutomationsRepositoryTest {
         val repository = repository()
         repository.action("run", "job-1")
 
-        assertEquals(listOf("/api/webui/automations/run?id=job-1", "/api/webui/automations"), requests)
+        assertEquals(listOf("/socket/automation.run", "/api/webui/automations"), requests)
         assertEquals("from-refresh", repository.state.value.payload?.jobs?.single()?.name)
         assertFalse(repository.state.value.pending.contains("job-1"))
         assertEquals(null, repository.state.value.error)
@@ -209,7 +212,7 @@ class AutomationsRepositoryTest {
         val actionCalls = AtomicInteger(0)
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
-                request.path?.startsWith("/api/webui/automations/run") == true -> {
+                request.path?.startsWith("/socket/automation.run") == true -> {
                     if (actionCalls.incrementAndGet() == 1) {
                         firstActionStarted.countDown()
                         releaseFirstAction.await(2, TimeUnit.SECONDS)
@@ -297,7 +300,7 @@ class AutomationsRepositoryTest {
         val actionCalls = AtomicInteger(0)
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
-                request.path?.startsWith("/api/webui/automations/run") == true ->
+                request.path?.startsWith("/socket/automation.run") == true ->
                     if (actionCalls.incrementAndGet() == 1) {
                         MockResponse().setResponseCode(500).setBody("first action failed")
                     } else {
@@ -325,7 +328,7 @@ class AutomationsRepositoryTest {
         val updateCalls = AtomicInteger(0)
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
-                request.path?.startsWith("/api/webui/automations/update") == true ->
+                request.path?.startsWith("/socket/automation.update") == true ->
                     if (updateCalls.incrementAndGet() == 1) {
                         MockResponse().setResponseCode(500).setBody("first update failed")
                     } else {
@@ -356,7 +359,7 @@ class AutomationsRepositoryTest {
         val actionCount = AtomicInteger(0)
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
-                request.path?.startsWith("/api/webui/automations/run") == true -> {
+                request.path?.startsWith("/socket/automation.run") == true -> {
                     actionCount.incrementAndGet()
                     actionStarted.countDown()
                     releaseAction.await(2, TimeUnit.SECONDS)
@@ -380,7 +383,7 @@ class AutomationsRepositoryTest {
     }
 
     @Test
-    fun updateSendsDecodedExactPayloadForEveryCronAndAtAndEncodesId() = runBlocking {
+    fun updateSendsExactPayloadForEveryCronAndAt() = runBlocking {
         val id = "job 1/2"
         val expectedPayloads = listOf(
             AutomationUpdatePayload(
@@ -407,11 +410,9 @@ class AutomationsRepositoryTest {
         var refreshCount = 0
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
-                if (request.requestUrl?.encodedPath == "/api/webui/automations/update") {
-                    assertEquals(id, request.requestUrl?.queryParameter("id"))
-                    // URL 查询参数必须保持编码，尤其不能把 id 中的斜杠当成路径分隔符。
-                    assertTrue(request.requestUrl?.encodedQuery.orEmpty().contains("%2F"))
-                    receivedHeaders += request.getHeader("X-Nanobot-Automation-Values").orEmpty()
+                if (request.requestUrl?.encodedPath == "/socket/automation.update") {
+                    assertEquals(id, request.fields()["id"]?.toString()?.trim('"'))
+                    receivedHeaders += request.fields()["values"].toString()
                     return jsonResponse(jobPayload(name = "updated"))
                 }
                 if (request.requestUrl?.encodedPath == "/api/webui/automations") {
@@ -446,6 +447,23 @@ class AutomationsRepositoryTest {
         assertTrue(repository.state.value.pending.isEmpty())
     }
 
+    // 仅测试用：把动作和原始 JSON 送入同一 MockWebServer 记录器，便于验证次序和挂起期间的状态。
+    private val mutationRecorder = GatewayMutationTransport { action, payload, _, _ ->
+        withContext(Dispatchers.IO) {
+            val request = Request.Builder()
+                .url(server.url("/socket/$action"))
+                .post(payload.toString().toRequestBody())
+                .build()
+            OkHttpClient().newCall(request).await().use { response ->
+                val body = response.body?.string().orEmpty()
+                if (!response.isSuccessful) throw GatewayException.Http(response.code, body)
+                Json.parseToJsonElement(body)
+            }
+        }
+    }
+
+    private fun RecordedRequest.fields() = Json.parseToJsonElement(body.clone().readUtf8()).jsonObject
+
     private fun repository(): DefaultAutomationsRepository = DefaultAutomationsRepository(
         GatewayApiClient(
             OkHttpClient(),
@@ -457,6 +475,7 @@ class AutomationsRepositoryTest {
                 override suspend fun tokenForRequest(): String = "test-api-token"
                 override suspend fun tokenAfterUnauthorized(rejectedToken: String): String = "test-api-token"
             },
+            mutationRecorder,
         ),
     )
 

@@ -1,17 +1,16 @@
 package com.nanobot.android.feature.settings
 
-import com.nanobot.android.core.model.ApiServicePayload
 import com.nanobot.android.core.model.ProviderModelsPayload
 import com.nanobot.android.core.model.ProviderOAuthResult
 import com.nanobot.android.core.model.SettingsPayload
 import com.nanobot.android.core.model.VersionCheckResult
 import com.nanobot.android.core.network.GatewayApiClient
+import com.nanobot.android.core.network.GatewayMutation
+import com.nanobot.android.core.network.GatewayRead
 import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -133,7 +132,6 @@ data class TranscriptionSettingsUpdate(
 
 data class SettingsUiState(
     val payload: SettingsPayload? = null,
-    val apiService: ApiServicePayload? = null,
     val versionCheck: VersionCheckResult? = null,
     val providerModels: ProviderModelsPayload? = null,
     val oauth: ProviderOAuthResult? = null,
@@ -162,8 +160,6 @@ interface SettingsRepository {
     suspend fun oauthComplete(provider: String, flowId: String, code: String?)
     suspend fun oauthLogout(provider: String)
     suspend fun checkVersion()
-    suspend fun startApiService(host: String, port: Int, timeout: Int, apiKey: String?)
-    suspend fun stopApiService()
     suspend fun networkSafety(local: Boolean, mode: String)
     suspend fun updateWebSearch(update: WebSearchSettingsUpdate)
     suspend fun updateImage(update: ImageGenerationSettingsUpdate)
@@ -189,23 +185,10 @@ class DefaultSettingsRepository @Inject constructor(
 
         mutable.value = old.copy(loading = true, error = null)
         try {
-            val pair = coroutineScope {
-                val settings = async { api.get<SettingsPayload>("/api/settings") }
-                val service = async {
-                    try {
-                        api.get<ApiServicePayload>("/api/settings/api-service")
-                    } catch (error: CancellationException) {
-                        throw error
-                    } catch (_: Exception) {
-                        null
-                    }
-                }
-                settings.await() to service.await()
-            }
+            val settings = api.read<SettingsPayload>(GatewayRead.SETTINGS)
             updateIfCurrent(expectedSession, expectedRefresh) { current ->
                 current.copy(
-                    payload = pair.first,
-                    apiService = pair.second,
+                    payload = settings,
                     loading = false,
                     error = null,
                 )
@@ -243,7 +226,7 @@ class DefaultSettingsRepository @Inject constructor(
             update.botIcon?.let { put("bot_icon", it) }
             update.toolHintMaxLength?.let { put("tool_hint_max_length", it) }
         }
-        replace(session, api.request("/api/settings/update", SettingsPayload.serializer(), query = query))
+        replace(session, api.mutate(GatewayMutation.SETTINGS_AGENT_UPDATE, SettingsPayload.serializer(), values = query))
     }
 
     override suspend fun updateProvider(update: ProviderUpdate) = mutate("provider:${update.provider}") { session ->
@@ -262,17 +245,7 @@ class DefaultSettingsRepository @Inject constructor(
         }
         replace(
             session,
-            api.request(
-                "/api/settings/provider/update",
-                SettingsPayload.serializer(),
-                query = mapOf("provider" to update.provider),
-                headers = mapOf(
-                    "X-Nanobot-Provider-Values" to java.net.URLEncoder.encode(
-                        json.encodeToString(values),
-                        Charsets.UTF_8.name(),
-                    ),
-                ),
-            ),
+            api.mutate(GatewayMutation.SETTINGS_PROVIDER_UPDATE, SettingsPayload.serializer(), values + ("provider" to update.provider)),
         )
     }
 
@@ -289,7 +262,7 @@ class DefaultSettingsRepository @Inject constructor(
         }
         replace(
             session,
-            api.request("/api/settings/model-configurations/create", SettingsPayload.serializer(), query = query),
+            api.mutate(GatewayMutation.SETTINGS_MODEL_CONFIGURATION_CREATE, SettingsPayload.serializer(), values = query),
         )
     }
 
@@ -307,17 +280,17 @@ class DefaultSettingsRepository @Inject constructor(
         }
         replace(
             session,
-            api.request("/api/settings/model-configurations/update", SettingsPayload.serializer(), query = query),
+            api.mutate(GatewayMutation.SETTINGS_MODEL_CONFIGURATION_UPDATE, SettingsPayload.serializer(), values = query),
         )
     }
 
     override suspend fun deleteModelConfiguration(name: String) = mutate("model-configuration") { session ->
         replace(
             session,
-            api.request(
-                "/api/settings/model-configurations/delete",
+            api.mutate(
+                GatewayMutation.SETTINGS_MODEL_CONFIGURATION_DELETE,
                 SettingsPayload.serializer(),
-                query = mapOf("name" to name),
+                values = mapOf("name" to name),
             ),
         )
     }
@@ -326,8 +299,8 @@ class DefaultSettingsRepository @Inject constructor(
         // 旧版 inline primary/fallback 配置必须由服务端迁移，客户端不复制其推断逻辑。
         replace(
             session,
-            api.request(
-                "/api/settings/model-configurations/migrate",
+            api.mutate(
+                GatewayMutation.SETTINGS_MODEL_CONFIGURATION_MIGRATE,
                 SettingsPayload.serializer(),
             ),
         )
@@ -335,10 +308,10 @@ class DefaultSettingsRepository @Inject constructor(
 
     override suspend fun updateModelCallOrder(update: ModelCallOrderUpdate) = mutate("model-call-order") { session ->
         require(update.presetNames.isNotEmpty()) { "model call order must not be empty" }
-        val query = mapOf("order" to json.encodeToString(update.presetNames))
+        val query = mapOf("order" to update.presetNames)
         replace(
             session,
-            api.request("/api/settings/model-call-order/update", SettingsPayload.serializer(), query = query),
+            api.mutate(GatewayMutation.SETTINGS_MODEL_CALL_ORDER_UPDATE, SettingsPayload.serializer(), values = query),
         )
     }
 
@@ -354,82 +327,41 @@ class DefaultSettingsRepository @Inject constructor(
         }
         replace(
             session,
-            api.request(
-                "/api/settings/provider/create",
-                SettingsPayload.serializer(),
-                query = mapOf("name" to create.displayName),
-                headers = mapOf(
-                    "X-Nanobot-Provider-Values" to java.net.URLEncoder.encode(
-                        json.encodeToString(values),
-                        Charsets.UTF_8.name(),
-                    ),
-                ),
-            ),
+            api.mutate(GatewayMutation.SETTINGS_PROVIDER_CREATE, SettingsPayload.serializer(), values + ("name" to create.displayName)),
         )
     }
 
     override suspend fun providerModels(provider: String) = mutate("provider-models", refreshAfter = false) { session ->
-        val models = api.get<ProviderModelsPayload>("/api/settings/provider-models", mapOf("provider" to provider))
+        val models = api.read<ProviderModelsPayload>(GatewayRead.PROVIDER_MODELS, mapOf("provider" to provider))
         updateIfSession(session) { it.copy(providerModels = models) }
     }
 
     override suspend fun oauthLogin(provider: String) = mutate("oauth:$provider", refreshAfter = false) { session ->
-        val result = api.get<JsonElement>("/api/settings/provider/oauth-login", mapOf("provider" to provider))
+        val result = api.mutate<JsonElement>(GatewayMutation.SETTINGS_PROVIDER_OAUTH_LOGIN, mapOf("provider" to provider))
         applyOAuthResponse(session, result)
     }
 
     override suspend fun oauthComplete(provider: String, flowId: String, code: String?) =
         mutate("oauth:$provider", refreshAfter = false) { session ->
-            val result = api.request(
-                "/api/settings/provider/oauth-login/complete",
-                JsonElement.serializer(),
-                query = mapOf("provider" to provider, "flow_id" to flowId),
-                headers = code?.let { mapOf("X-Nanobot-OAuth-Code" to it) }.orEmpty(),
+            val result = api.mutate<JsonElement>(
+                GatewayMutation.SETTINGS_PROVIDER_OAUTH_COMPLETE,
+                mapOf("provider" to provider, "flow_id" to flowId, "authorization_response" to code),
             )
             applyOAuthResponse(session, result)
         }
 
     override suspend fun oauthLogout(provider: String) = mutate("oauth:$provider") { session ->
-        replace(session, api.get("/api/settings/provider/oauth-logout", mapOf("provider" to provider)))
+        replace(session, api.mutate(GatewayMutation.SETTINGS_PROVIDER_OAUTH_LOGOUT, mapOf("provider" to provider)))
         updateIfSession(session) { it.copy(oauth = null) }
     }
 
     override suspend fun checkVersion() = mutate("version", refreshAfter = false) { session ->
-        val result = api.get<VersionCheckResult>("/api/settings/version-check")
+        val result = api.read<VersionCheckResult>(GatewayRead.VERSION_CHECK)
         updateIfSession(session) { it.copy(versionCheck = result) }
     }
 
-    override suspend fun startApiService(host: String, port: Int, timeout: Int, apiKey: String?) =
-        mutate("api-service", refreshAfter = false) { session ->
-            val headers = apiKey?.let {
-                mapOf("X-Nanobot-API-Service-Values" to json.encodeToString(mapOf("api_key" to it)))
-            }.orEmpty()
-            val result = api.request(
-                "/api/settings/api-service/start",
-                ApiServicePayload.serializer(),
-                query = mapOf("host" to host, "port" to port, "timeout" to timeout),
-                headers = headers,
-            )
-            updateIfSession(session) { it.copy(apiService = result) }
-        }
-
-    override suspend fun stopApiService() = mutate("api-service", refreshAfter = false) { session ->
-        val result = api.get<ApiServicePayload>("/api/settings/api-service/stop")
-        updateIfSession(session) { it.copy(apiService = result) }
-    }
-
     override suspend fun networkSafety(local: Boolean, mode: String) = mutate("network") { session ->
-        replace(
-            session,
-            api.request(
-                "/api/settings/network-safety/update",
-                SettingsPayload.serializer(),
-                query = mapOf(
-                    "webui_allow_local_service_access" to local,
-                    "webui_default_access_mode" to mode,
-                ),
-            ),
-        )
+        replace(session, api.updateNetworkSafety(mode, allowLocalServices = local))
     }
 
     override suspend fun updateWebSearch(update: WebSearchSettingsUpdate) = mutate("web") { session ->
@@ -442,7 +374,7 @@ class DefaultSettingsRepository @Inject constructor(
             update.timeout?.let { put("timeout", it) }
             update.useJinaReader?.let { put("use_jina_reader", it) }
         }
-        replace(session, api.request("/api/settings/web-search/update", SettingsPayload.serializer(), query = query))
+        replace(session, api.mutate(GatewayMutation.SETTINGS_WEB_SEARCH_UPDATE, SettingsPayload.serializer(), values = query))
     }
 
     override suspend fun updateImage(update: ImageGenerationSettingsUpdate) = mutate("image") { session ->
@@ -456,10 +388,10 @@ class DefaultSettingsRepository @Inject constructor(
         }
         replace(
             session,
-            api.request(
-                "/api/settings/image-generation/update",
+            api.mutate(
+                GatewayMutation.SETTINGS_IMAGE_GENERATION_UPDATE,
                 SettingsPayload.serializer(),
-                query = query,
+                values = query,
             ),
         )
     }
@@ -475,10 +407,10 @@ class DefaultSettingsRepository @Inject constructor(
         }
         replace(
             session,
-            api.request(
-                "/api/settings/transcription/update",
+            api.mutate(
+                GatewayMutation.SETTINGS_TRANSCRIPTION_UPDATE,
                 SettingsPayload.serializer(),
-                query = query,
+                values = query,
             ),
         )
     }

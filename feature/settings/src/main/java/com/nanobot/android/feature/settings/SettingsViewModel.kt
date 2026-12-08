@@ -2,7 +2,6 @@ package com.nanobot.android.feature.settings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.nanobot.android.core.model.ApiServicePayload
 import com.nanobot.android.core.persistence.DensityPreference
 import com.nanobot.android.core.persistence.FileEditDisplay
 import com.nanobot.android.core.persistence.ThemePreference
@@ -172,32 +171,6 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    fun apiService(
-        start: Boolean,
-        host: String? = null,
-        port: Int? = null,
-        timeout: Int? = null,
-        key: String? = null,
-    ) = viewModelScope.launch {
-        if (start) {
-            val request = resolveApiServiceStartRequest(
-                current = state.value.apiService,
-                host = host,
-                port = port,
-                timeout = timeout,
-                key = key,
-            )
-            repository.startApiService(
-                host = request.host,
-                port = request.port,
-                timeout = request.timeout,
-                apiKey = request.apiKey,
-            )
-        } else {
-            repository.stopApiService()
-        }
-    }
-
     fun network(local: Boolean, mode: String) = viewModelScope.launch {
         repository.networkSafety(local, mode)
     }
@@ -222,33 +195,3 @@ class SettingsViewModel @Inject constructor(
     fun logos(value: Boolean) = viewModelScope.launch { preferences.setShowBrandLogos(value) }
     fun fileEdits(value: FileEditDisplay) = viewModelScope.launch { preferences.setFileEditDisplay(value) }
 }
-
-
-internal data class ApiServiceStartRequest(
-    val host: String,
-    val port: Int,
-    val timeout: Int,
-    val apiKey: String?,
-)
-
-/**
- * 根据网关当前返回的 API service 配置补齐启动参数。
- *
- * System 页面只有 Start/Stop 开关时，不能因为缺少表单输入而把服务
- * 重置为固定的 localhost、默认端口和默认超时；null 表示沿用当前配置，
- * 也让服务端在未提供私密 header 时保留已有 API key。
- */
-internal fun resolveApiServiceStartRequest(
-    current: ApiServicePayload?,
-    host: String?,
-    port: Int?,
-    timeout: Int?,
-    key: String?,
-): ApiServiceStartRequest = ApiServiceStartRequest(
-    host = host?.takeIf(String::isNotBlank)
-        ?: current?.host?.takeIf(String::isNotBlank)
-        ?: "127.0.0.1",
-    port = port?.takeIf { it > 0 } ?: current?.port?.takeIf { it > 0 } ?: 18765,
-    timeout = timeout?.takeIf { it > 0 } ?: current?.timeout?.takeIf { it > 0 } ?: 120,
-    apiKey = key,
-)

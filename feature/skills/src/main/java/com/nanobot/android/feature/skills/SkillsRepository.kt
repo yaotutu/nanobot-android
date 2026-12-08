@@ -1,9 +1,9 @@
 package com.nanobot.android.feature.skills
 
+import com.nanobot.android.core.network.GatewayRead
 import com.nanobot.android.core.model.SkillDetail
 import com.nanobot.android.core.model.SkillsPayload
 import com.nanobot.android.core.network.GatewayApiClient
-import java.net.URLEncoder
 import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -70,7 +70,7 @@ class DefaultSkillsRepository @Inject constructor(private val api: GatewayApiCli
         val oldSkills = mutable.value.skills
         updateIfCurrent(expectedSession, expectedRefresh) { it.copy(loading = true, error = null) }
         try {
-            val skills = api.get<SkillsPayload>("/api/webui/skills")
+            val skills = api.read<SkillsPayload>(GatewayRead.SKILLS)
             updateIfCurrent(expectedSession, expectedRefresh) {
                 it.copy(skills = skills, loading = false, error = null)
             }
@@ -87,11 +87,7 @@ class DefaultSkillsRepository @Inject constructor(private val api: GatewayApiCli
         }
     }
 
-    override suspend fun loadDetail(name: String): SkillDetail {
-        // Skill 名称是单个 path segment；不能让斜杠或空格改变 Gateway 路由边界。
-        val encoded = URLEncoder.encode(name, "UTF-8").replace("+", "%20")
-        return api.get("/api/webui/skills/$encoded")
-    }
+    override suspend fun loadDetail(name: String): SkillDetail = api.readSkill(name)
 
     private fun updateIfCurrent(
         expectedSession: Long,

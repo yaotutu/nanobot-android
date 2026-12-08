@@ -105,6 +105,12 @@ internal fun resolveChatErrorPresentation(error: ChatErrorSignal): ChatErrorPres
                 R.string.chat_error_model_body,
             )
 
+        normalized.contains("socket_delivery_unknown") ->
+            presentation(
+                R.string.chat_error_delivery_unknown_title,
+                R.string.chat_error_delivery_unknown_body,
+            )
+
         normalized.containsAny(
             "network",
             "timeout",

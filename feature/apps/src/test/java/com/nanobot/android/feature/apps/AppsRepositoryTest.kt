@@ -1,5 +1,8 @@
 package com.nanobot.android.feature.apps
 
+import com.nanobot.android.core.network.await
+import com.nanobot.android.core.network.GatewayMutationTransport
+import com.nanobot.android.core.network.GatewayException
 import com.nanobot.android.core.network.ApiCredentialProvider
 import com.nanobot.android.core.network.GatewayEndpointProvider
 import com.nanobot.android.core.network.GatewayApiClient
@@ -8,6 +11,10 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.coroutines.withContext
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -39,28 +46,26 @@ class AppsRepositoryTest {
     }
 
     @Test
-    fun cliActionUsesEndpointQueryAndClearsPending() = runBlocking {
+    fun cliActionSendsInstallWithNameAndClearsPending() = runBlocking {
         configureMutationResponses(
-            actionPath = "/api/settings/cli-apps/enable",
+            actionPath = "/socket/settings.cli_app.install",
             actionPayload = """{"apps":[{"name":"action-result"}]}""",
         )
 
         val repository = repository()
-        repository.cliAction(action = "enable", name = "demo")
+        repository.cliAction(action = "install", name = "demo")
 
         val request = server.takeRequest(2, TimeUnit.SECONDS)
             ?: error("cliAction request was not received")
-        assertGetWithoutHttpBody(request)
-        assertEquals("/api/settings/cli-apps/enable", request.requestUrl?.encodedPath)
-        assertEquals("demo", request.requestUrl?.queryParameter("name"))
-        assertNull(request.getHeader("X-Nanobot-MCP-Values"))
+        assertEquals("/socket/settings.cli_app.install", request.requestUrl?.encodedPath)
+        assertEquals("demo", request.fields()["name"]?.toString()?.trim('"'))
         assertMutationFinished(repository, "cli:demo")
     }
 
     @Test
-    fun mcpActionUsesEndpointQueryAndTrimmedValuesHeader() = runBlocking {
+    fun mcpActionSendsNameAndTrimmedValues() = runBlocking {
         configureMutationResponses(
-            actionPath = "/api/settings/mcp-presets/enable",
+            actionPath = "/socket/settings.mcp.enable",
             actionPayload = """{"presets":[]}""",
         )
 
@@ -73,17 +78,16 @@ class AppsRepositoryTest {
 
         val request = server.takeRequest(2, TimeUnit.SECONDS)
             ?: error("mcpAction request was not received")
-        assertGetWithoutHttpBody(request)
-        assertEquals("/api/settings/mcp-presets/enable", request.requestUrl?.encodedPath)
-        assertEquals("demo", request.requestUrl?.queryParameter("name"))
-        assertEquals("""{"token":"secret-token"}""", request.getHeader("X-Nanobot-MCP-Values"))
+        assertEquals("/socket/settings.mcp.enable", request.requestUrl?.encodedPath)
+        assertEquals("demo", request.fields()["name"]?.toString()?.trim('"'))
+        assertEquals("secret-token", request.fields()["token"]?.toString()?.trim('"'))
         assertMutationFinished(repository, "mcp:demo")
     }
 
     @Test
-    fun saveCustomUsesEndpointAndValuesHeaderWithoutQuery() = runBlocking {
+    fun saveCustomSendsTrimmedValuesWithoutName() = runBlocking {
         configureMutationResponses(
-            actionPath = "/api/settings/mcp-presets/custom",
+            actionPath = "/socket/settings.mcp.custom",
             actionPayload = """{"presets":[]}""",
         )
 
@@ -92,20 +96,19 @@ class AppsRepositoryTest {
 
         val request = server.takeRequest(2, TimeUnit.SECONDS)
             ?: error("saveCustom request was not received")
-        assertGetWithoutHttpBody(request)
-        assertEquals("/api/settings/mcp-presets/custom", request.requestUrl?.encodedPath)
-        assertNull(request.requestUrl?.queryParameter("name"))
+        assertEquals("/socket/settings.mcp.custom", request.requestUrl?.encodedPath)
+        assertNull(request.fields()["name"]?.toString()?.trim('"'))
         assertEquals(
             """{"command":"npx demo","url":"https://example.test"}""",
-            request.getHeader("X-Nanobot-MCP-Values"),
+            request.fields().toString(),
         )
         assertMutationFinished(repository, "mcp:custom")
     }
 
     @Test
-    fun importConfigUsesTrimmedConfigInValuesHeader() = runBlocking {
+    fun importConfigSendsTrimmedConfig() = runBlocking {
         configureMutationResponses(
-            actionPath = "/api/settings/mcp-presets/import",
+            actionPath = "/socket/settings.mcp.import",
             actionPayload = """{"presets":[]}""",
         )
 
@@ -114,20 +117,19 @@ class AppsRepositoryTest {
 
         val request = server.takeRequest(2, TimeUnit.SECONDS)
             ?: error("importConfig request was not received")
-        assertGetWithoutHttpBody(request)
-        assertEquals("/api/settings/mcp-presets/import", request.requestUrl?.encodedPath)
-        assertNull(request.requestUrl?.queryParameter("name"))
+        assertEquals("/socket/settings.mcp.import", request.requestUrl?.encodedPath)
+        assertNull(request.fields()["name"]?.toString()?.trim('"'))
         assertEquals(
             Json.parseToJsonElement("""{"config":"{\"mcpServers\":{}}"}"""),
-            Json.parseToJsonElement(requireNotNull(request.getHeader("X-Nanobot-MCP-Values"))),
+            Json.parseToJsonElement(requireNotNull(request.fields().toString())),
         )
         assertMutationFinished(repository, "mcp:import")
     }
 
     @Test
-    fun importCursorConfigUsesDedicatedEndpointAndValuesHeader() = runBlocking {
+    fun importCursorConfigUsesDedicatedAction() = runBlocking {
         configureMutationResponses(
-            actionPath = "/api/settings/mcp-presets/import-cursor",
+            actionPath = "/socket/settings.mcp.import_cursor",
             actionPayload = """{"presets":[],"requires_restart":true}""",
         )
 
@@ -136,20 +138,19 @@ class AppsRepositoryTest {
 
         val request = server.takeRequest(2, TimeUnit.SECONDS)
             ?: error("importCursorConfig request was not received")
-        assertGetWithoutHttpBody(request)
-        assertEquals("/api/settings/mcp-presets/import-cursor", request.requestUrl?.encodedPath)
-        assertNull(request.requestUrl?.queryParameter("name"))
+        assertEquals("/socket/settings.mcp.import_cursor", request.requestUrl?.encodedPath)
+        assertNull(request.fields()["name"]?.toString()?.trim('"'))
         assertEquals(
             Json.parseToJsonElement("""{"config":"{\"mcpServers\":{}}"}"""),
-            Json.parseToJsonElement(requireNotNull(request.getHeader("X-Nanobot-MCP-Values"))),
+            Json.parseToJsonElement(requireNotNull(request.fields().toString())),
         )
         assertMutationFinished(repository, "mcp:import-cursor")
     }
 
     @Test
-    fun updateToolsEncodesNameAndToolsInValuesHeader() = runBlocking {
+    fun updateToolsSendsNameAndToolArray() = runBlocking {
         configureMutationResponses(
-            actionPath = "/api/settings/mcp-presets/tools",
+            actionPath = "/socket/settings.mcp.tools",
             actionPayload = """{"presets":[]}""",
         )
 
@@ -158,12 +159,10 @@ class AppsRepositoryTest {
 
         val request = server.takeRequest(2, TimeUnit.SECONDS)
             ?: error("updateTools request was not received")
-        assertGetWithoutHttpBody(request)
-        assertEquals("/api/settings/mcp-presets/tools", request.requestUrl?.encodedPath)
-        assertNull(request.requestUrl?.queryParameter("name"))
+        assertEquals("/socket/settings.mcp.tools", request.requestUrl?.encodedPath)
         assertEquals(
             Json.parseToJsonElement("""{"name":"demo","enabled_tools":["read","write"]}"""),
-            Json.parseToJsonElement(requireNotNull(request.getHeader("X-Nanobot-MCP-Values"))),
+            Json.parseToJsonElement(requireNotNull(request.fields().toString())),
         )
         assertMutationFinished(repository, "mcp:demo")
     }
@@ -175,7 +174,7 @@ class AppsRepositoryTest {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse =
                 when (request.requestUrl?.encodedPath) {
-                    "/api/settings/cli-apps/enable" -> {
+                    "/socket/settings.cli_app.install" -> {
                         requestStarted.countDown()
                         assertTrue(responseRelease.await(2, TimeUnit.SECONDS))
                         jsonResponse("""{"apps":[]}""")
@@ -188,7 +187,7 @@ class AppsRepositoryTest {
         }
 
         val repository = repository()
-        val mutation = async(Dispatchers.IO) { repository.cliAction("enable", "demo") }
+        val mutation = async(Dispatchers.IO) { repository.cliAction("install", "demo") }
         assertTrue(requestStarted.await(2, TimeUnit.SECONDS))
         // 网络请求尚未返回时，UI 必须能看到精确的 action key，才能禁用对应按钮。
         assertTrue(repository.state.value.pending.contains("cli:demo"))
@@ -204,7 +203,7 @@ class AppsRepositoryTest {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse =
                 when (request.requestUrl?.encodedPath) {
-                    "/api/settings/cli-apps/enable" ->
+                    "/socket/settings.cli_app.install" ->
                         if (actionCount.incrementAndGet() == 1) {
                             MockResponse().setResponseCode(503).setBody("service unavailable")
                         } else {
@@ -218,12 +217,12 @@ class AppsRepositoryTest {
         }
 
         val repository = repository()
-        repository.cliAction("enable", "demo")
+        repository.cliAction("install", "demo")
         assertFalse(repository.state.value.pending.contains("cli:demo"))
         assertEquals("service unavailable", repository.state.value.error)
 
         // 下一次 action 开始前会清掉旧错误，成功后 finally 也必须清掉 pending。
-        repository.cliAction("enable", "demo")
+        repository.cliAction("install", "demo")
         assertMutationFinished(repository, "cli:demo")
     }
 
@@ -293,7 +292,7 @@ class AppsRepositoryTest {
         val responseRelease = CountDownLatch(1)
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse =
-                if (request.requestUrl?.encodedPath == "/api/settings/cli-apps/enable") {
+                if (request.requestUrl?.encodedPath == "/socket/settings.cli_app.install") {
                     requestStarted.countDown()
                     assertTrue(responseRelease.await(2, TimeUnit.SECONDS))
                     jsonResponse("""{"apps":[{"name":"stale"}]}""")
@@ -303,7 +302,7 @@ class AppsRepositoryTest {
         }
 
         val repository = repository()
-        val mutation = async(Dispatchers.IO) { repository.cliAction("enable", "demo") }
+        val mutation = async(Dispatchers.IO) { repository.cliAction("install", "demo") }
         assertTrue(requestStarted.await(2, TimeUnit.SECONDS))
         assertTrue(repository.state.value.pending.contains("cli:demo"))
 
@@ -322,7 +321,7 @@ class AppsRepositoryTest {
         val responseRelease = CountDownLatch(1)
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse =
-                if (request.requestUrl?.encodedPath == "/api/settings/cli-apps/enable") {
+                if (request.requestUrl?.encodedPath == "/socket/settings.cli_app.install") {
                     requestStarted.countDown()
                     assertTrue(responseRelease.await(2, TimeUnit.SECONDS))
                     MockResponse().setResponseCode(503).setBody("stale mutation failure")
@@ -332,7 +331,7 @@ class AppsRepositoryTest {
         }
 
         val repository = repository()
-        val mutation = async(Dispatchers.IO) { repository.cliAction("enable", "demo") }
+        val mutation = async(Dispatchers.IO) { repository.cliAction("install", "demo") }
         assertTrue(requestStarted.await(2, TimeUnit.SECONDS))
         assertTrue(repository.state.value.pending.contains("cli:demo"))
 
@@ -452,22 +451,29 @@ class AppsRepositoryTest {
         }
     }
 
-    /**
-     * AppsRepository 的 mutation 当前使用 GET，将 MCP 参数放在自定义 header 中，
-     * 因此契约上既不能误发 HTTP body，也不能漏掉通用 Accept header。
-     */
-    private fun assertGetWithoutHttpBody(request: RecordedRequest) {
-        assertEquals("GET", request.method)
-        assertEquals("application/json", request.getHeader("Accept"))
-        assertNull(request.getHeader("Content-Type"))
-        assertEquals("", request.body.readUtf8())
-    }
 
     private fun assertMutationFinished(repository: DefaultAppsRepository, key: String) {
         assertFalse(repository.state.value.pending.contains(key))
         assertTrue(repository.state.value.pending.isEmpty())
         assertNull(repository.state.value.error)
     }
+
+    // 仅测试用：把动作和原始 JSON 送入同一 MockWebServer 记录器，便于验证次序和挂起期间的状态。
+    private val mutationRecorder = GatewayMutationTransport { action, payload, _, _ ->
+        withContext(Dispatchers.IO) {
+            val request = Request.Builder()
+                .url(server.url("/socket/$action"))
+                .post(payload.toString().toRequestBody())
+                .build()
+            OkHttpClient().newCall(request).await().use { response ->
+                val body = response.body?.string().orEmpty()
+                if (!response.isSuccessful) throw GatewayException.Http(response.code, body)
+                Json.parseToJsonElement(body)
+            }
+        }
+    }
+
+    private fun RecordedRequest.fields() = Json.parseToJsonElement(body.clone().readUtf8()).jsonObject
 
     private fun repository(): DefaultAppsRepository = DefaultAppsRepository(
         api = GatewayApiClient(
@@ -480,6 +486,7 @@ class AppsRepositoryTest {
                 override suspend fun tokenForRequest(): String = "test-api-token"
                 override suspend fun tokenAfterUnauthorized(rejectedToken: String): String = "test-api-token"
             },
+            mutationRecorder,
         ),
         json = Json { ignoreUnknownKeys = true; explicitNulls = false },
     )

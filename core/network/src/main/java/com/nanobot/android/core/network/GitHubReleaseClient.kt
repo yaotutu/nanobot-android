@@ -4,10 +4,14 @@ import java.io.File
 import java.io.IOException
 import java.io.InterruptedIOException
 import java.util.concurrent.TimeUnit
+import java.security.MessageDigest
+import okio.ByteString.Companion.toByteString
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -35,6 +39,7 @@ data class GitHubReleaseAsset(
     val name: String,
     val downloadUrl: String,
     val sizeBytes: Long?,
+    val sha256: String? = null,
 )
 
 /** 网络层完成字段校验与 universal APK 选择后暴露给更新 Repository 的稳定模型。 */
@@ -95,6 +100,7 @@ internal data class GitHubReleaseAssetPayload(
     val name: String? = null,
     @SerialName("browser_download_url") val browserDownloadUrl: String? = null,
     val size: Long? = null,
+    val digest: String? = null,
 )
 
 /**
@@ -194,10 +200,15 @@ internal object GitHubReleaseParser {
         if (name.isBlank() || rawUrl.isBlank()) return null
         val url = runCatching { rawUrl.toHttpUrl() }.getOrNull() ?: return null
         if (!isExpectedReleaseAssetUrl(url)) return null
+        val sha256 = payload.digest?.let { digest ->
+            if (!digest.matches(Regex("sha256:[a-fA-F0-9]{64}"))) return null
+            digest.substringAfter(':')
+        }
         return GitHubReleaseAsset(
             name = name,
             downloadUrl = url.toString(),
             sizeBytes = payload.size?.takeIf { it > 0L },
+            sha256 = sha256,
         )
     }
 
@@ -302,7 +313,8 @@ class GitHubReleaseClient @Inject constructor(
             .build()
 
         try {
-            downloadClient.newCall(request).await().use { response ->
+            val downloadContext = currentCoroutineContext()
+            downloadClient.newCall(request).consumeResponse { response ->
                 when (response.code) {
                     403, 429 -> throw GitHubReleaseException.RateLimited()
                     404 -> throw GitHubReleaseException.DownloadUnavailable(response.code)
@@ -313,14 +325,17 @@ class GitHubReleaseClient @Inject constructor(
                 }
                 val body = response.body ?: throw GitHubReleaseException.EmptyDownload()
                 val totalBytes = body.contentLength().takeIf { it > 0L } ?: asset.sizeBytes
+                val digest = asset.sha256?.let { MessageDigest.getInstance("SHA-256") }
                 body.byteStream().use { input ->
                     destination.outputStream().buffered().use { output ->
                         val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
                         var downloaded = 0L
                         while (true) {
+                            downloadContext.ensureActive()
                             val read = input.read(buffer)
                             if (read < 0) break
                             output.write(buffer, 0, read)
+                            digest?.update(buffer, 0, read)
                             downloaded += read
                             onProgress(downloaded, totalBytes)
                         }
@@ -329,6 +344,15 @@ class GitHubReleaseClient @Inject constructor(
                 if (!destination.isFile || destination.length() <= 0L) {
                     destination.delete()
                     throw GitHubReleaseException.EmptyDownload()
+                }
+                // GitHub 公布的文件大小与 HTTP 长度都可约束下载结果，短文件不能进入安装流程。
+                val actualSize = destination.length()
+                if (listOfNotNull(totalBytes, asset.sizeBytes).any { it != actualSize }) {
+                    throw GitHubReleaseException.InvalidRelease("apk_size_mismatch")
+                }
+                // Release 提供摘要时，下载内容必须逐字节匹配后才能交给安装流程。
+                if (digest != null && !digest.digest().toByteString().hex().equals(asset.sha256, ignoreCase = true)) {
+                    throw GitHubReleaseException.InvalidRelease("apk_digest_mismatch")
                 }
             }
         } catch (error: CancellationException) {
@@ -339,9 +363,11 @@ class GitHubReleaseClient @Inject constructor(
             throw error
         } catch (error: InterruptedIOException) {
             destination.delete()
+            currentCoroutineContext().ensureActive()
             throw GitHubReleaseException.Timeout(error)
         } catch (error: IOException) {
             destination.delete()
+            currentCoroutineContext().ensureActive()
             throw GitHubReleaseException.Network(error)
         }
     }

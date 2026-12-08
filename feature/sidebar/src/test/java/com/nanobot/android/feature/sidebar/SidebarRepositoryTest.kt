@@ -12,6 +12,7 @@ import com.nanobot.android.core.persistence.SidebarStartupSnapshot
 import com.nanobot.android.core.persistence.StartupCacheStore
 import com.nanobot.android.core.persistence.StoredChatThreadSnapshot
 import com.nanobot.android.core.persistence.StoredSidebarStartupSnapshot
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
@@ -35,7 +36,6 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -177,10 +177,13 @@ class SidebarRepositoryTest {
 
     @Test
     fun firstRenameSendsAndKeepsTitleOverride() = runBlocking {
+        server.enqueue(jsonResponse("""{"session_order":["webui:other"],"workbench":{"layout":"test"}}"""))
         val key = "websocket:rename-test"
         val repository = newRepository(mutationRequest = { action, payload ->
             assertEquals("sidebar.update", action)
             val proposed = requireNotNull(payload["state"])
+            assertEquals(json.parseToJsonElement("""["webui:other"]"""), (proposed as JsonObject)["session_order"])
+            assertEquals(json.parseToJsonElement("""{"layout":"test"}"""), proposed["workbench"])
             val state = json.decodeFromJsonElement(SidebarStatePayload.serializer(), proposed)
             // 首次改名没有旧 override；新标题仍须进入 Gateway 请求，不能在本地被删掉。
             assertEquals(mapOf(key to "测试标题"), state.titleOverrides)
@@ -195,6 +198,7 @@ class SidebarRepositoryTest {
 
     @Test
     fun mutationFailureClearsPendingKeyAndExposesError() = runBlocking {
+        server.enqueue(jsonResponse("{}"))
         val key = "webui:folder /中文"
         val requests = mutableListOf<Pair<String, JsonObject>>()
         val repository = newRepository(mutationRequest = { action, payload ->
@@ -217,11 +221,12 @@ class SidebarRepositoryTest {
         )
         // 中文和斜杠作为对象载荷保留，不经过 HTTP 查询字符串。
         assertEquals(listOf(key), proposedState.pinnedKeys)
-        assertEquals(0, server.requestCount)
+        assertEquals(1, server.requestCount)
     }
 
     @Test
     fun resetInvalidatesLateMutationSuccessWithoutRefreshingOrRestoringState() = runBlocking {
+        server.enqueue(jsonResponse("{}"))
         val key = "webui:late-mutation"
         val requestStarted = CountDownLatch(1)
         val releaseResponse = CountDownLatch(1)
@@ -241,7 +246,7 @@ class SidebarRepositoryTest {
         withTimeout(2_000) { mutation.await() }
 
         assertEquals(SidebarUiState(), repository.state.value)
-        assertEquals(0, server.requestCount)
+        assertEquals(1, server.requestCount)
     }
 
     @Test
@@ -345,66 +350,90 @@ class SidebarRepositoryTest {
     }
 
     @Test
-    fun restoringLastArchiveSendsExplicitEmptyArchiveList() = runBlocking {
-        val key = "websocket:archive-test"
-        val updates = mutableListOf<JsonObject>()
-        val repository = newRepository(mutationRequest = { _, payload ->
-            val proposed = payload["state"] as JsonObject
-            updates.add(proposed)
-            proposed
+    fun archiveUsesSessionMutationAndSurvivesLatestSnapshot() = runBlocking {
+        val key = "webui:archive-test"
+        var archived = false
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                "/api/sessions" -> jsonResponse("""{"sessions":[{"key":"$key","archived":$archived}]}""")
+                // 旧偏好残留与新版明确的 false 冲突时，以会话字段为准。
+                "/api/webui/sidebar-state" -> jsonResponse("""{"archived_keys":["$key"]}""")
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        val repository = newRepository(mutationRequest = { action, payload ->
+            assertEquals("sessions.archive", action)
+            assertEquals(json.parseToJsonElement("""["$key"]"""), payload["keys"])
+            archived = payload["archived"] == JsonPrimitive(true)
+            json.parseToJsonElement("""{"ok":true}""")
         })
 
+        repository.refresh()
+        assertTrue(repository.state.value.sidebar.archivedKeys.isEmpty())
         repository.toggleArchived(key)
+        repository.refresh()
+        assertEquals(listOf(key), repository.state.value.sidebar.archivedKeys)
         repository.toggleArchived(key)
-
-        // 省略字段和显式空集合对 Gateway 的更新语义不同，回归测试直接检查序列化载荷。
-        assertEquals(json.parseToJsonElement("[]"), updates.last()["archived_keys"])
+        repository.refresh()
         assertTrue(repository.state.value.sidebar.archivedKeys.isEmpty())
     }
 
     @Test
-    fun togglePinnedAndArchivedUsesOptimisticStateAndCanonicalResponseWithoutExtraRefresh() = runBlocking {
+    fun rejectedArchiveKeepsSessionVisibleBeforeAndAfterResponse() = runBlocking {
+        val key = "webui:current-session"
+        val requested = CompletableDeferred<Unit>()
+        val reject = CompletableDeferred<Unit>()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                "/api/sessions" -> jsonResponse("""{"sessions":[{"key":"$key","archived":false}]}""")
+                "/api/webui/sidebar-state" -> jsonResponse("{}")
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        val repository = newRepository(mutationRequest = { action, _ ->
+            assertEquals("sessions.archive", action)
+            requested.complete(Unit)
+            reject.await()
+            error("unknown WebUI mutation action")
+        })
+
+        repository.refresh()
+        val mutation = async { repository.toggleArchived(key) }
+        try {
+            withTimeout(2_000) { requested.await() }
+            val pending = repository.state.value
+            // Root 依赖 archivedKeys 筛选当前选择；服务端确认前此键必须仍可见。
+            assertTrue(key in pending.pendingKeys)
+            assertFalse(key in pending.sidebar.archivedKeys)
+        } finally {
+            reject.complete(Unit)
+        }
+        withTimeout(2_000) { mutation.await() }
+        assertFalse(key in repository.state.value.sidebar.archivedKeys)
+        assertTrue(repository.state.value.pendingKeys.isEmpty())
+        assertEquals("unknown WebUI mutation action", repository.state.value.error)
+    }
+
+    @Test
+    fun togglePinnedUsesOptimisticStateAndCanonicalResponse() = runBlocking {
         val key = "webui:folder /中文"
+        server.enqueue(jsonResponse("{}"))
         val requestStarted = CountDownLatch(1)
         val releaseResponse = CountDownLatch(1)
-        val updateRequests = Collections.synchronizedList(mutableListOf<JsonObject>())
         val repository = newRepository(mutationRequest = { action, payload ->
             assertEquals("sidebar.update", action)
-            updateRequests += payload
             requestStarted.countDown()
             releaseResponse.await(2, TimeUnit.SECONDS)
-            // 回显服务端的规范状态，确保无需额外的 GET 即可提交置顶或归档结果。
             requireNotNull(payload["state"])
         })
         val pinJob = async(Dispatchers.IO) { repository.togglePinned(key) }
         assertTrue(requestStarted.await(2, TimeUnit.SECONDS))
-
-        // 网络响应尚未返回时，行已经移动到置顶分组并进入 pending，提供即时反馈且禁止重复操作。
         assertEquals(listOf(key), repository.state.value.sidebar.pinnedKeys)
         assertTrue(key in repository.state.value.pendingKeys)
         releaseResponse.countDown()
         withTimeout(2_000) { pinJob.await() }
-
-        repository.toggleArchived(key)
-        assertEquals(listOf(key), repository.state.value.sidebar.archivedKeys)
-        assertTrue(repository.state.value.sidebar.pinnedKeys.isEmpty())
         assertFalse(repository.state.value.pendingKeys.contains(key))
-
-        assertEquals(2, updateRequests.size)
-        val pinnedProposal = json.decodeFromJsonElement(
-            SidebarStatePayload.serializer(),
-            requireNotNull(updateRequests[0]["state"]),
-        )
-        val archivedProposal = json.decodeFromJsonElement(
-            SidebarStatePayload.serializer(),
-            requireNotNull(updateRequests[1]["state"]),
-        )
-        assertEquals(listOf(key), pinnedProposal.pinnedKeys)
-        assertTrue(pinnedProposal.archivedKeys.isEmpty())
-        assertEquals(listOf(key), archivedProposal.archivedKeys)
-        assertTrue(archivedProposal.pinnedKeys.isEmpty())
-        // 两次 mutation 各自只发一次 update；旧实现额外触发的 sessions/sidebar GET 已被移除。
-        assertEquals(0, server.requestCount)
+        assertEquals(1, server.requestCount)
     }
 
     @Test

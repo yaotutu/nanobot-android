@@ -74,6 +74,11 @@ internal class ChatQueueCoordinator(
         queueJobs.values.toList().forEach { it.cancel() }
     }
 
+    /** 清理前等候已取消的认领和持久化工作结束，防止晚到写入复活旧队列。 */
+    suspend fun awaitPendingWrites() {
+        queueJobs.values.toList().forEach { it.join() }
+    }
+
     fun resumeAfterManualSend() {
         stoppedQueueSession = null
     }
@@ -94,7 +99,10 @@ internal class ChatQueueCoordinator(
         }
     }
 
-    private fun changeQueue(operation: suspend (ComposerQueueStore) -> ComposerQueue) {
+    private fun changeQueue(
+        failed: () -> Boolean = { false },
+        operation: suspend (ComposerQueueStore) -> ComposerQueue,
+    ) {
         val store = queueStore ?: return
         val before = mutableQueue.value
         val key = before.scope ?: return
@@ -105,12 +113,21 @@ internal class ChatQueueCoordinator(
             try {
                 val result = operation(store)
                 if (mutableQueue.value === pending && profileProvider.currentProfileId() == key.profileId) {
-                    mutableQueue.value = before.copy(queue = result, failed = false)
+                    mutableQueue.value = before.copy(queue = result, failed = failed())
                 }
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
-                if (mutableQueue.value === pending) mutableQueue.value = before.copy(failed = true)
+                // 失败可能发生在数据库提交之后，按磁盘恢复队首，不能把已认领的条目恢复为自动发送。
+                val recovered = try {
+                    store.recover(key)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    val paused = before.queue.recover()
+                    paused.copy(items = paused.items.map { it.copy(autoSend = false) })
+                }
+                if (mutableQueue.value === pending) mutableQueue.value = before.copy(queue = recovered, failed = true)
             } finally {
                 // 快速切回时，等待中的恢复任务已经接管该会话的登记。
                 if (queueJobs[key] === coroutineContext[Job]) queueJobs.remove(key)
@@ -185,7 +202,8 @@ internal class ChatQueueCoordinator(
             composerCoordinator.value.sending || (automatic && head.delivery == ComposerQueueDelivery.WAITING &&
                 (!head.autoSend || stoppedQueueSession == key || chat.activeTurnId != null))
         ) return
-        changeQueue { store ->
+        var sendFailed = false
+        changeQueue(failed = { sendFailed }) { store ->
             val inspected = repository.inspectQueue(guard, id)
             if (mutableQueue.value.scope != owner || state.value.sessionKey != key ||
                 profileProvider.currentProfileId() != owner.profileId) return@changeQueue queueState.queue
@@ -203,30 +221,44 @@ internal class ChatQueueCoordinator(
                 (automatic && (stoppedQueueSession == key || !visible.value))
             ) return@changeQueue store.releaseUnsent(owner, id)
             val payload = item.payload
-            try {
-                when (repository.send(
+            val outcome = try {
+                repository.send(
                     text = payload.text,
                     media = payload.attachments.map { it.outbound },
                     quotedContext = payload.quotedContext,
                     options = ChatSendOptions(
                         continueActiveTurn = guide, retainFailureInTimeline = false,
                         sessionGuard = guard, persistedTurnId = id,
+                        expectedActiveTurnId = chat.activeTurnId.takeIf { guide },
                     ),
-                )) {
-                    ChatSendOutcome.Accepted -> store.acknowledge(owner, id)
-                    is ChatSendOutcome.FailedRetained -> store.markUnknown(owner, id)
-                }
+                )
             } catch (error: CancellationException) {
-                // 磁盘仍为发送中，冷启动将其变为待核对而不会重复发出。
+                // 取消时不推断帧是否写出，恢复时仍从 Gateway 历史核对原队首。
                 throw error
             } catch (_: Exception) {
-                store.markUnknown(owner, id)
+                // 未被发送契约分类的异常保守保留原队首；只有明确的 NotAccepted 才归还。
+                sendFailed = true
+                return@changeQueue store.markUnknown(owner, id)
             }
+
+            // 持久化操作与发送异常分开，acknowledge 落盘失败也不能把已送达帧当成未发出。
+            when (outcome) {
+                ChatSendOutcome.Accepted -> store.acknowledge(owner, id)
+                is ChatSendOutcome.DeliveryUnconfirmed -> store.markUnknown(owner, id)
+                is ChatSendOutcome.NotAccepted,
+                is ChatSendOutcome.FailedRetained -> {
+                    sendFailed = true
+                    store.releaseUnsent(owner, id, requireManualRetry = true)
+                }
+            }
+
         }
     }
 
     fun stop() {
         // Stop 只停止当前服务端 turn，绝不修改用户正在编辑的下一份 Draft。
+        // 在点击时捕获 Socket 和会话回合。等待磁盘期间不得重新采样为新连接。
+        val request = repository.captureStopRequest()
         val key = state.value.sessionKey
         stoppedQueueSession = key
         val owner = mutableQueue.value.scope?.takeIf {
@@ -234,11 +266,9 @@ internal class ChatQueueCoordinator(
         }
         val store = queueStore
         if (owner == null || store == null) {
-            repository.stop()
+            request?.let(repository::stop)
             return
         }
-        val chatId = state.value.chatId
-        val turnId = state.value.activeTurnId
         scope.launch {
             try {
                 // 先落盘暂停意图，再发 Stop。即使回执前进程被杀，恢复后也不会自动出队。
@@ -252,11 +282,9 @@ internal class ChatQueueCoordinator(
                 // 保留进行中操作的状态实例，避免其完成时无法释放 busy。
                 if (ui.scope == owner && !ui.busy) mutableQueue.value = ui.copy(failed = true)
             }
-            // 本地队列读取失败时仍应停止原回合，切换会话或回合后则放弃迟到的停止动作。
-            if (profileProvider.currentProfileId() == owner.profileId && state.value.sessionKey == key &&
-                state.value.chatId == chatId && state.value.activeTurnId == turnId) {
-                repository.stop()
-            }
+            // 磁盘失败时仍可尝试停止；Repository 负责核对点击时的全部身份。
+            if (profileProvider.currentProfileId() == owner.profileId) request?.let(repository::stop)
+
         }
     }
 

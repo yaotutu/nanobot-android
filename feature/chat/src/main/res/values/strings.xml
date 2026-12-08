@@ -250,6 +250,8 @@
     <string name="chat_error_attachment_empty_body">Choose a non-empty file.</string>
     <string name="chat_error_model_title">Couldn’t change model</string>
     <string name="chat_error_model_body">The previous model remains active. Try again later.</string>
+    <string name="chat_error_delivery_unknown_title">Delivery unconfirmed</string>
+    <string name="chat_error_delivery_unknown_body">Check the conversation for this message before sending it again.</string>
     <string name="chat_error_connection_title">Connection problem</string>
     <string name="chat_error_connection_body">Check the connection and try again.</string>
     <string name="chat_error_new_conversation_title">Couldn’t create a new conversation</string>

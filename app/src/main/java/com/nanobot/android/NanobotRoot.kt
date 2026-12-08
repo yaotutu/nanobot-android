@@ -280,7 +280,7 @@ private fun ReadyRoot(
     settingsViewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val sidebar by sidebarViewModel.state.collectAsStateWithLifecycle()
-    val transport by appViewModel.transportState.collectAsStateWithLifecycle()
+    val transportStatus by appViewModel.transportStatus.collectAsStateWithLifecycle()
     val rootUiState by appViewModel.rootUiState.collectAsStateWithLifecycle()
     val gatewayReconfiguration by appViewModel.gatewayReconfiguration.collectAsStateWithLifecycle()
     val selectedKey = rootUiState.selectedKey
@@ -371,7 +371,7 @@ private fun ReadyRoot(
 
     DisposableEffect(authState.sessionEpoch, chatViewModel) {
         // ChatViewModel 由 Activity 持有；离开当前认证范围时清除队列快照和在途操作。
-        onDispose { chatViewModel.clearQueueScope() }
+        onDispose { chatViewModel.clearChatScope() }
     }
 
     DisposableEffect(lifecycleOwner, chatViewModel, destination) {
@@ -660,7 +660,7 @@ private fun ReadyRoot(
                         },
                         // Chat feature 只接收 TransportStatus 这一最小只读边界，用于顶部状态展示；
                         // WebSocket 重连与生命周期仍由 AppViewModel/Transport 管理，避免 UI 产生第二状态源。
-                        transportStatus = transport.status,
+                        transportStatus = transportStatus,
                         onSessionCreated = { key ->
                             if (selectedKey != key) {
                                 // 新会话出现在 Sidebar 前继续保留 drafting guard，避免传播窗口内
@@ -675,7 +675,11 @@ private fun ReadyRoot(
                 }
                 AppDestination.SETTINGS -> SettingsScreen(
                     onBack = appViewModel::navigateBack,
-                    onLogout = appViewModel::logout,
+                    onLogout = {
+                        // 先停止旧 Composer 和队列，再等待其本地写入完成并删除该身份的数据。
+                        chatViewModel.clearChatScope()
+                        appViewModel.logout(chatViewModel::awaitChatScopeWrites)
+                    },
                     onReconnect = appViewModel::reconnect,
                     onReconfigureGateway = appViewModel::reconfigureGateway,
                     gatewayReconfigurationInProgress = gatewayReconfiguration.submitting,
@@ -683,7 +687,7 @@ private fun ReadyRoot(
                         gatewayConfigurationErrorMessage(error)
                     },
                     gatewayReconfigurationSuccessGeneration = gatewayReconfiguration.successGeneration,
-                    connectionStatus = transport.status.displayName(),
+                    connectionStatus = transportStatus.displayName(),
                     // 展示认证与网络层实际使用的客户端入口，禁止误用服务端内部监听地址。
                     gatewayEndpoint = appViewModel.gatewayServerUrl,
                     initialSection = rootUiState.settingsSection,

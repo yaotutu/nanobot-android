@@ -163,6 +163,8 @@
     <string name="chat_error_attachment_empty_body">請選擇包含內容的檔案。</string>
     <string name="chat_error_model_title">無法切換模型</string>
     <string name="chat_error_model_body">仍會使用先前的模型，請稍後再試。</string>
+    <string name="chat_error_delivery_unknown_title">訊息送達待確認</string>
+    <string name="chat_error_delivery_unknown_body">請先在對話記錄中查看這則訊息，再決定是否重新傳送。</string>
     <string name="chat_error_connection_title">連線發生問題</string>
     <string name="chat_error_connection_body">請檢查連線後再試。</string>
     <string name="chat_error_new_conversation_title">無法建立新會話</string>

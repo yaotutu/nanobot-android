@@ -8,6 +8,14 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import com.nanobot.android.core.network.GatewayMutationTransport
+import com.nanobot.android.core.network.GatewayException
+import com.nanobot.android.core.network.await
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -53,7 +61,6 @@ class SettingsRepositoryTest {
                         jsonResponse("""{"agent":{"model":"new"}}""")
                     }
                 }
-                "/api/settings/api-service" -> jsonResponse("{}")
                 else -> MockResponse().setResponseCode(404)
             }
         }
@@ -88,12 +95,11 @@ class SettingsRepositoryTest {
         val updateRequest = java.util.concurrent.atomic.AtomicReference<RecordedRequest>()
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when (request.requestUrl?.encodedPath) {
-                "/api/settings/web-search/update" -> {
+                "/socket/settings.web_search.update" -> {
                     updateRequest.set(request)
                     jsonResponse("""{"agent":{"model":"updated"}}""")
                 }
                 "/api/settings" -> jsonResponse("""{"agent":{"model":"refreshed"}}""")
-                "/api/settings/api-service" -> jsonResponse("{}")
                 else -> MockResponse().setResponseCode(404)
             }
         }
@@ -101,11 +107,11 @@ class SettingsRepositoryTest {
         val repository = repository()
         repository.updateWebSearch(WebSearchSettingsUpdate(provider = "brave"))
 
-        val query = updateRequest.get().requestUrl
-        assertEquals("brave", query?.queryParameter("provider"))
-        assertNull(query?.queryParameter("max_results"))
-        assertNull(query?.queryParameter("timeout"))
-        assertNull(query?.queryParameter("use_jina_reader"))
+        val query = updateRequest.get().fields()
+        assertEquals("brave", query["provider"]?.scalar())
+        assertNull(query["max_results"]?.scalar())
+        assertNull(query["timeout"]?.scalar())
+        assertNull(query["use_jina_reader"]?.scalar())
         assertEquals("refreshed", repository.state.value.payload?.agent?.model)
     }
 
@@ -116,12 +122,11 @@ class SettingsRepositoryTest {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 synchronized(requests) { requests += request }
                 return when (request.requestUrl?.encodedPath) {
-                    "/api/settings/web-search/update" ->
+                    "/socket/settings.web_search.update" ->
                         jsonResponse("""{"agent":{"model":"web-empty"}}""")
-                    "/api/settings/update" ->
+                    "/socket/settings.agent.update" ->
                         jsonResponse("""{"agent":{"model":"settings-empty"}}""")
                     "/api/settings" -> jsonResponse("""{"agent":{"model":"refreshed"}}""")
-                    "/api/settings/api-service" -> jsonResponse("{}")
                     else -> MockResponse().setResponseCode(404)
                 }
             }
@@ -132,55 +137,55 @@ class SettingsRepositoryTest {
         repository.update(SettingsUpdate(botName = ""))
 
         val webQuery = synchronized(requests) {
-            requests.first { it.requestUrl?.encodedPath == "/api/settings/web-search/update" }
-        }.requestUrl
+            requests.first { it.requestUrl?.encodedPath == "/socket/settings.web_search.update" }
+        }.fields()
         val settingsQuery = synchronized(requests) {
-            requests.first { it.requestUrl?.encodedPath == "/api/settings/update" }
-        }.requestUrl
+            requests.first { it.requestUrl?.encodedPath == "/socket/settings.agent.update" }
+        }.fields()
 
         // 空字符串表示显式清除配置，不能被网络层当作“未提供”而丢弃。
-        assertEquals("", webQuery?.queryParameter("api_key"))
-        assertEquals("", settingsQuery?.queryParameter("bot_name"))
+        assertEquals("", webQuery["api_key"]?.scalar())
+        assertEquals("", settingsQuery["bot_name"]?.scalar())
     }
 
     @Test
     fun imagePatchOmitsUnspecifiedFields() = runBlocking {
         val updateRequest = java.util.concurrent.atomic.AtomicReference<RecordedRequest>()
-        server.dispatcher = settingsMutationDispatcher("/api/settings/image-generation/update", updateRequest)
+        server.dispatcher = settingsMutationDispatcher("/socket/settings.image_generation.update", updateRequest)
 
         val repository = repository()
         repository.updateImage(ImageGenerationSettingsUpdate(enabled = false))
 
-        val query = updateRequest.get().requestUrl
-        assertEquals("false", query?.queryParameter("enabled"))
-        assertNull(query?.queryParameter("provider"))
-        assertNull(query?.queryParameter("model"))
-        assertNull(query?.queryParameter("default_aspect_ratio"))
-        assertNull(query?.queryParameter("default_image_size"))
-        assertNull(query?.queryParameter("max_images_per_turn"))
+        val query = updateRequest.get().fields()
+        assertEquals("false", query["enabled"]?.scalar())
+        assertNull(query["provider"]?.scalar())
+        assertNull(query["model"]?.scalar())
+        assertNull(query["default_aspect_ratio"]?.scalar())
+        assertNull(query["default_image_size"]?.scalar())
+        assertNull(query["max_images_per_turn"]?.scalar())
     }
 
     @Test
     fun transcriptionPatchOmitsUnspecifiedFields() = runBlocking {
         val updateRequest = java.util.concurrent.atomic.AtomicReference<RecordedRequest>()
-        server.dispatcher = settingsMutationDispatcher("/api/settings/transcription/update", updateRequest)
+        server.dispatcher = settingsMutationDispatcher("/socket/settings.transcription.update", updateRequest)
 
         val repository = repository()
         repository.updateTranscription(TranscriptionSettingsUpdate(enabled = false))
 
-        val query = updateRequest.get().requestUrl
-        assertEquals("false", query?.queryParameter("enabled"))
-        assertNull(query?.queryParameter("provider"))
-        assertNull(query?.queryParameter("model"))
-        assertNull(query?.queryParameter("language"))
-        assertNull(query?.queryParameter("max_duration_sec"))
-        assertNull(query?.queryParameter("max_upload_mb"))
+        val query = updateRequest.get().fields()
+        assertEquals("false", query["enabled"]?.scalar())
+        assertNull(query["provider"]?.scalar())
+        assertNull(query["model"]?.scalar())
+        assertNull(query["language"]?.scalar())
+        assertNull(query["max_duration_sec"]?.scalar())
+        assertNull(query["max_upload_mb"]?.scalar())
     }
 
     @Test
     fun imagePatchMapsEveryExplicitField() = runBlocking {
         val updateRequest = java.util.concurrent.atomic.AtomicReference<RecordedRequest>()
-        server.dispatcher = settingsMutationDispatcher("/api/settings/image-generation/update", updateRequest)
+        server.dispatcher = settingsMutationDispatcher("/socket/settings.image_generation.update", updateRequest)
 
         repository().updateImage(
             ImageGenerationSettingsUpdate(
@@ -193,19 +198,19 @@ class SettingsRepositoryTest {
             ),
         )
 
-        val query = updateRequest.get().requestUrl
-        assertEquals("true", query?.queryParameter("enabled"))
-        assertEquals("openai", query?.queryParameter("provider"))
-        assertEquals("gpt-image-1", query?.queryParameter("model"))
-        assertEquals("16:9", query?.queryParameter("default_aspect_ratio"))
-        assertEquals("1024x1024", query?.queryParameter("default_image_size"))
-        assertEquals("4", query?.queryParameter("max_images_per_turn"))
+        val query = updateRequest.get().fields()
+        assertEquals("true", query["enabled"]?.scalar())
+        assertEquals("openai", query["provider"]?.scalar())
+        assertEquals("gpt-image-1", query["model"]?.scalar())
+        assertEquals("16:9", query["default_aspect_ratio"]?.scalar())
+        assertEquals("1024x1024", query["default_image_size"]?.scalar())
+        assertEquals("4", query["max_images_per_turn"]?.scalar())
     }
 
     @Test
     fun transcriptionPatchMapsEveryExplicitField() = runBlocking {
         val updateRequest = java.util.concurrent.atomic.AtomicReference<RecordedRequest>()
-        server.dispatcher = settingsMutationDispatcher("/api/settings/transcription/update", updateRequest)
+        server.dispatcher = settingsMutationDispatcher("/socket/settings.transcription.update", updateRequest)
 
         repository().updateTranscription(
             TranscriptionSettingsUpdate(
@@ -218,13 +223,13 @@ class SettingsRepositoryTest {
             ),
         )
 
-        val query = updateRequest.get().requestUrl
-        assertEquals("true", query?.queryParameter("enabled"))
-        assertEquals("assemblyai", query?.queryParameter("provider"))
-        assertEquals("best", query?.queryParameter("model"))
-        assertEquals("en", query?.queryParameter("language"))
-        assertEquals("300", query?.queryParameter("max_duration_sec"))
-        assertEquals("25", query?.queryParameter("max_upload_mb"))
+        val query = updateRequest.get().fields()
+        assertEquals("true", query["enabled"]?.scalar())
+        assertEquals("assemblyai", query["provider"]?.scalar())
+        assertEquals("best", query["model"]?.scalar())
+        assertEquals("en", query["language"]?.scalar())
+        assertEquals("300", query["max_duration_sec"]?.scalar())
+        assertEquals("25", query["max_upload_mb"]?.scalar())
     }
 
     @Test
@@ -232,12 +237,11 @@ class SettingsRepositoryTest {
         val updateRequest = java.util.concurrent.atomic.AtomicReference<RecordedRequest>()
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when (request.requestUrl?.encodedPath) {
-                "/api/settings/update" -> {
+                "/socket/settings.agent.update" -> {
                     updateRequest.set(request)
                     jsonResponse("""{"agent":{"model":"mutation-result"}}""")
                 }
                 "/api/settings" -> jsonResponse("""{"agent":{"model":"refreshed-result"}}""")
-                "/api/settings/api-service" -> jsonResponse("{}")
                 else -> MockResponse().setResponseCode(404)
             }
         }
@@ -256,36 +260,17 @@ class SettingsRepositoryTest {
             ),
         )
 
-        val query = updateRequest.get().requestUrl
-        assertEquals("preset-a", query?.queryParameter("model_preset"))
-        assertEquals("model-a", query?.queryParameter("model"))
-        assertEquals("provider-a", query?.queryParameter("provider"))
-        assertEquals("8192", query?.queryParameter("context_window_tokens"))
-        assertEquals("Asia/Kolkata", query?.queryParameter("timezone"))
-        assertEquals("bot-a", query?.queryParameter("bot_name"))
-        assertEquals("🤖", query?.queryParameter("bot_icon"))
-        assertEquals("320", query?.queryParameter("tool_hint_max_length"))
+        val query = updateRequest.get().fields()
+        assertEquals("preset-a", query["model_preset"]?.scalar())
+        assertEquals("model-a", query["model"]?.scalar())
+        assertEquals("provider-a", query["provider"]?.scalar())
+        assertEquals("8192", query["context_window_tokens"]?.scalar())
+        assertEquals("Asia/Kolkata", query["timezone"]?.scalar())
+        assertEquals("bot-a", query["bot_name"]?.scalar())
+        assertEquals("🤖", query["bot_icon"]?.scalar())
+        assertEquals("320", query["tool_hint_max_length"]?.scalar())
         assertEquals("refreshed-result", repository.state.value.payload?.agent?.model)
         assertTrue(repository.state.value.pending.isEmpty())
-    }
-
-    @Test
-    fun refreshSucceedsWhenApiServiceEndpointFails() = runBlocking {
-        server.dispatcher = object : Dispatcher() {
-            override fun dispatch(request: RecordedRequest): MockResponse = when (request.requestUrl?.encodedPath) {
-                "/api/settings" -> jsonResponse("""{"agent":{"model":"settings-ok"}}""")
-                "/api/settings/api-service" -> MockResponse().setResponseCode(503).setBody("not managed")
-                else -> MockResponse().setResponseCode(404)
-            }
-        }
-
-        val repository = repository()
-        repository.refresh()
-
-        assertEquals("settings-ok", repository.state.value.payload?.agent?.model)
-        assertNull(repository.state.value.apiService)
-        assertTrue(!repository.state.value.loading)
-        assertNull(repository.state.value.error)
     }
 
     @Test
@@ -293,7 +278,6 @@ class SettingsRepositoryTest {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when (request.requestUrl?.encodedPath) {
                 "/api/settings" -> MockResponse().setResponseCode(500).setBody("settings unavailable")
-                "/api/settings/api-service" -> jsonResponse("{}")
                 else -> MockResponse().setResponseCode(404)
             }
         }
@@ -307,32 +291,10 @@ class SettingsRepositoryTest {
     }
 
     @Test
-    fun apiServiceStartWithoutKeyOmitsSecretHeader() = runBlocking {
-        val requestRef = java.util.concurrent.atomic.AtomicReference<RecordedRequest>()
-        server.dispatcher = object : Dispatcher() {
-            override fun dispatch(request: RecordedRequest): MockResponse =
-                if (request.requestUrl?.encodedPath == "/api/settings/api-service/start") {
-                    requestRef.set(request)
-                    jsonResponse("""{"running":true,"host":"127.0.0.1","port":18765,"timeout":120}""")
-                } else {
-                    MockResponse().setResponseCode(404)
-                }
-        }
-
-        repository().startApiService("127.0.0.1", 18_765, 120, apiKey = null)
-
-        val request = requestRef.get()
-        assertNull(request.getHeader("X-Nanobot-API-Service-Values"))
-        assertEquals("127.0.0.1", request.requestUrl?.queryParameter("host"))
-        assertEquals("18765", request.requestUrl?.queryParameter("port"))
-        assertEquals("120", request.requestUrl?.queryParameter("timeout"))
-    }
-
-    @Test
     fun webSearchUpdateFailureExposesErrorAndClearsPending() = runBlocking {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse =
-                if (request.requestUrl?.encodedPath == "/api/settings/web-search/update") {
+                if (request.requestUrl?.encodedPath == "/socket/settings.web_search.update") {
                     MockResponse()
                         .setResponseCode(503)
                         .setBody("web search update failed")
@@ -411,7 +373,7 @@ class SettingsRepositoryTest {
         val responseRelease = CountDownLatch(1)
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse =
-                if (request.requestUrl?.encodedPath == "/api/settings/web-search/update") {
+                if (request.requestUrl?.encodedPath == "/socket/settings.web_search.update") {
                     requestStarted.countDown()
                     assertTrue(responseRelease.await(2, TimeUnit.SECONDS))
                     jsonResponse("""{"agent":{"model":"stale"}}""")
@@ -441,16 +403,15 @@ class SettingsRepositoryTest {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 synchronized(requests) { requests += request }
                 return when (request.requestUrl?.encodedPath) {
-                    "/api/settings/provider/oauth-login" -> jsonResponse(
+                    "/socket/settings.provider.oauth_login" -> jsonResponse(
                         """{"status":"pending","provider":"openai","flow_id":"flow-logout"}""",
                     )
-                    "/api/settings/provider/oauth-logout" -> jsonResponse(
+                    "/socket/settings.provider.oauth_logout" -> jsonResponse(
                         """{"agent":{"model":"logout-result"}}""",
                     )
                     "/api/settings" -> jsonResponse(
                         """{"agent":{"model":"refreshed-after-logout"}}""",
                     )
-                    "/api/settings/api-service" -> jsonResponse("{}")
                     else -> MockResponse().setResponseCode(404)
                 }
             }
@@ -467,9 +428,9 @@ class SettingsRepositoryTest {
         assertTrue(repository.state.value.pending.isEmpty())
         assertNull(repository.state.value.error)
         val logoutRequest = synchronized(requests) {
-            requests.first { it.requestUrl?.encodedPath == "/api/settings/provider/oauth-logout" }
+            requests.first { it.requestUrl?.encodedPath == "/socket/settings.provider.oauth_logout" }
         }
-        assertEquals("openai", logoutRequest.requestUrl?.queryParameter("provider"))
+        assertEquals("openai", logoutRequest.fields()["provider"]?.scalar())
         assertEquals(1, synchronized(requests) {
             requests.count { it.requestUrl?.encodedPath == "/api/settings" }
         })
@@ -482,14 +443,13 @@ class SettingsRepositoryTest {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse =
                 when (request.requestUrl?.encodedPath) {
-                    "/api/settings/web-search/update" ->
+                    "/socket/settings.web_search.update" ->
                         jsonResponse("""{"agent":{"model":"mutation-result"}}""")
                     "/api/settings" -> {
                         refreshStarted.countDown()
                         assertTrue(refreshRelease.await(2, TimeUnit.SECONDS))
                         jsonResponse("""{"agent":{"model":"stale-after-reset"}}""")
                     }
-                    "/api/settings/api-service" -> jsonResponse("{}")
                     else -> MockResponse().setResponseCode(404)
                 }
         }
@@ -522,7 +482,6 @@ class SettingsRepositoryTest {
                         assertTrue(responseRelease.await(2, TimeUnit.SECONDS))
                         jsonResponse("""{"agent":{"model":"stale-refresh"}}""")
                     }
-                    "/api/settings/api-service" -> jsonResponse("{}")
                     else -> MockResponse().setResponseCode(404)
                 }
         }
@@ -550,7 +509,6 @@ class SettingsRepositoryTest {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
                 "/api/settings" -> jsonResponse("""{"agent":{"model":"loaded"}}""")
-                "/api/settings/api-service" -> jsonResponse("{}")
                 else -> MockResponse().setResponseCode(404)
             }
         }
@@ -579,10 +537,10 @@ class SettingsRepositoryTest {
 
 
     @Test
-    fun providerUpdateSendsEncodedValuesHeaderAndProviderQuery() = runBlocking {
+    fun providerUpdateSendsFlatProviderFields() = runBlocking {
         val requestRef = java.util.concurrent.atomic.AtomicReference<RecordedRequest>()
         server.dispatcher = settingsMutationDispatcher(
-            path = "/api/settings/provider/update",
+            path = "/socket/settings.provider.update",
             updateRequest = requestRef,
         )
 
@@ -598,102 +556,23 @@ class SettingsRepositoryTest {
         )
 
         val request = requestRef.get()
-        assertEquals("openai", request.requestUrl?.queryParameter("provider"))
-        val encodedValues = request.getHeader("X-Nanobot-Provider-Values")
-        assertTrue(encodedValues?.contains("%7B") == true)
+        assertEquals("openai", request.fields()["provider"]?.scalar())
+        val encodedValues = request.fields().toString()
         assertTrue(encodedValues?.contains("apiKey") == true)
-        assertTrue(encodedValues?.contains("https%3A%2F%2Fapi.example.test%2Fv1") == true)
-        // Provider 私密值仍使用专用 Header 传递，但 Gateway REST 请求本身必须始终携带短期 Bearer Token。
-        assertEquals("Bearer test-api-token", request.getHeader("Authorization"))
+        assertTrue(encodedValues?.contains("https://api.example.test/v1") == true)
     }
 
     @Test
-    fun apiServiceStartFailureExposesErrorAndClearsPending() = runBlocking {
-        server.dispatcher = object : Dispatcher() {
-            override fun dispatch(request: RecordedRequest): MockResponse =
-                if (request.requestUrl?.encodedPath == "/api/settings/api-service/start") {
-                    MockResponse().setResponseCode(503).setBody("api service start failed")
-                } else {
-                    MockResponse().setResponseCode(404)
-                }
-        }
-
-        val repository = repository()
-        repository.startApiService("127.0.0.1", 18_765, 120, apiKey = null)
-
-        assertEquals("api service start failed", repository.state.value.error)
-        assertTrue(repository.state.value.pending.isEmpty())
-        assertNull(repository.state.value.apiService)
-    }
-
-    @Test
-    fun apiServiceStopFailureExposesErrorAndClearsPending() = runBlocking {
-        server.dispatcher = object : Dispatcher() {
-            override fun dispatch(request: RecordedRequest): MockResponse =
-                if (request.requestUrl?.encodedPath == "/api/settings/api-service/stop") {
-                    MockResponse().setResponseCode(500).setBody("api service stop failed")
-                } else {
-                    MockResponse().setResponseCode(404)
-                }
-        }
-
-        val repository = repository()
-        repository.stopApiService()
-
-        assertEquals("api service stop failed", repository.state.value.error)
-        assertTrue(repository.state.value.pending.isEmpty())
-        assertNull(repository.state.value.apiService)
-    }
-
-    @Test
-    fun providerModelsAndApiServiceActionsUpdateDedicatedStateWithoutSettingsRefresh() = runBlocking {
+    fun oauthLoginStoresFlowAndCompleteSendsAuthorizationResponse() = runBlocking {
         val requests = mutableListOf<RecordedRequest>()
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 synchronized(requests) { requests += request }
                 return when (request.requestUrl?.encodedPath) {
-                    "/api/settings/provider-models" -> jsonResponse(
-                        """{"provider":"openai","label":"OpenAI","status":"ok","catalog_kind":"remote","models":[],"model_count":0}""",
-                    )
-                    "/api/settings/api-service/start" -> jsonResponse(
-                        """{"running":true,"host":"0.0.0.0","port":19000,"timeout":30}""",
-                    )
-                    "/api/settings/api-service/stop" -> jsonResponse(
-                        """{"running":false,"host":"0.0.0.0","port":19000,"timeout":30}""",
-                    )
-                    else -> MockResponse().setResponseCode(404)
-                }
-            }
-        }
-        val repository = repository()
-
-        repository.providerModels("openai")
-        repository.startApiService("0.0.0.0", 19000, 30, "service-key")
-        repository.stopApiService()
-
-        assertEquals("openai", repository.state.value.providerModels?.provider)
-        assertEquals(false, repository.state.value.apiService?.running)
-        assertEquals(3, requests.size)
-        val providerRequest = requests.first { it.requestUrl?.encodedPath == "/api/settings/provider-models" }
-        assertEquals("openai", providerRequest.requestUrl?.queryParameter("provider"))
-        val startRequest = requests.first { it.requestUrl?.encodedPath == "/api/settings/api-service/start" }
-        assertEquals("0.0.0.0", startRequest.requestUrl?.queryParameter("host"))
-        assertEquals("19000", startRequest.requestUrl?.queryParameter("port"))
-        assertEquals("30", startRequest.requestUrl?.queryParameter("timeout"))
-        assertEquals("{\"api_key\":\"service-key\"}", startRequest.getHeader("X-Nanobot-API-Service-Values"))
-    }
-
-    @Test
-    fun oauthLoginStoresFlowAndCompleteReplacesPayloadAndSendsCodeHeader() = runBlocking {
-        val requests = mutableListOf<RecordedRequest>()
-        server.dispatcher = object : Dispatcher() {
-            override fun dispatch(request: RecordedRequest): MockResponse {
-                synchronized(requests) { requests += request }
-                return when (request.requestUrl?.encodedPath) {
-                    "/api/settings/provider/oauth-login" -> jsonResponse(
+                    "/socket/settings.provider.oauth_login" -> jsonResponse(
                         """{"status":"pending","provider":"openai","flow_id":"flow-1","authorization_url":"https://login.example.test"}""",
                     )
-                    "/api/settings/provider/oauth-login/complete" -> jsonResponse(
+                    "/socket/settings.provider.oauth_complete" -> jsonResponse(
                         """{"agent":{"model":"oauth-model"}}""",
                     )
                     else -> MockResponse().setResponseCode(404)
@@ -710,10 +589,10 @@ class SettingsRepositoryTest {
 
         assertEquals("oauth-model", repository.state.value.payload?.agent?.model)
         assertNull(repository.state.value.oauth)
-        val complete = requests.first { it.requestUrl?.encodedPath == "/api/settings/provider/oauth-login/complete" }
-        assertEquals("openai", complete.requestUrl?.queryParameter("provider"))
-        assertEquals("flow-1", complete.requestUrl?.queryParameter("flow_id"))
-        assertEquals("auth-code", complete.getHeader("X-Nanobot-OAuth-Code"))
+        val complete = requests.first { it.requestUrl?.encodedPath == "/socket/settings.provider.oauth_complete" }
+        assertEquals("openai", complete.fields()["provider"]?.scalar())
+        assertEquals("flow-1", complete.fields()["flow_id"]?.scalar())
+        assertEquals("auth-code", complete.fields()["authorization_response"]?.scalar())
     }
 
     @Test
@@ -721,12 +600,11 @@ class SettingsRepositoryTest {
         val requestRef = java.util.concurrent.atomic.AtomicReference<RecordedRequest>()
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when (request.requestUrl?.encodedPath) {
-                "/api/settings/network-safety/update" -> {
+                "/socket/settings.network_safety.update" -> {
                     requestRef.set(request)
                     jsonResponse("""{"agent":{"model":"safe"}}""")
                 }
                 "/api/settings" -> jsonResponse("""{"agent":{"model":"refreshed-safe"}}""")
-                "/api/settings/api-service" -> jsonResponse("{}")
                 else -> MockResponse().setResponseCode(404)
             }
         }
@@ -734,9 +612,9 @@ class SettingsRepositoryTest {
 
         repository.networkSafety(local = true, mode = "strict")
 
-        val query = requestRef.get().requestUrl
-        assertEquals("true", query?.queryParameter("webui_allow_local_service_access"))
-        assertEquals("strict", query?.queryParameter("webui_default_access_mode"))
+        val query = requestRef.get().fields()
+        assertEquals("true", query["webui_allow_local_service_access"]?.scalar())
+        assertEquals("strict", query["webui_default_access_mode"]?.scalar())
         assertEquals("refreshed-safe", repository.state.value.payload?.agent?.model)
     }
 
@@ -747,12 +625,11 @@ class SettingsRepositoryTest {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 synchronized(requests) { requests += request }
                 return when (request.requestUrl?.encodedPath) {
-                    "/api/settings/model-configurations/create",
-                    "/api/settings/model-configurations/update",
-                    "/api/settings/model-configurations/delete",
-                    "/api/settings/model-call-order/update" -> jsonResponse("""{"agent":{"model":"updated"}}""")
+                    "/socket/settings.model_configuration.create",
+                    "/socket/settings.model_configuration.update",
+                    "/socket/settings.model_configuration.delete",
+                    "/socket/settings.model_call_order.update" -> jsonResponse("""{"agent":{"model":"updated"}}""")
                     "/api/settings" -> jsonResponse("""{"agent":{"model":"refreshed"}}""")
-                    "/api/settings/api-service" -> jsonResponse("{}")
                     else -> MockResponse().setResponseCode(404)
                 }
             }
@@ -774,26 +651,26 @@ class SettingsRepositoryTest {
         repository.updateModelCallOrder(ModelCallOrderUpdate(listOf("fast-model", "default")))
         repository.deleteModelConfiguration("unused-model")
 
-        val create = requests.first { it.requestUrl?.encodedPath == "/api/settings/model-configurations/create" }.requestUrl
-        assertEquals("Fast model", create?.queryParameter("label"))
-        assertEquals("fast-model", create?.queryParameter("name"))
-        assertEquals("512", create?.queryParameter("max_tokens"))
-        assertEquals("8192", create?.queryParameter("context_window_tokens"))
-        assertEquals("0.2", create?.queryParameter("temperature"))
+        val create = requests.first { it.requestUrl?.encodedPath == "/socket/settings.model_configuration.create" }.fields()
+        assertEquals("Fast model", create["label"]?.scalar())
+        assertEquals("fast-model", create["name"]?.scalar())
+        assertEquals("512", create["max_tokens"]?.scalar())
+        assertEquals("8192", create["context_window_tokens"]?.scalar())
+        assertEquals("0.2", create["temperature"]?.scalar())
 
-        val update = requests.first { it.requestUrl?.encodedPath == "/api/settings/model-configurations/update" }.requestUrl
-        assertEquals("", update?.queryParameter("reasoning_effort"))
-        val order = requests.first { it.requestUrl?.encodedPath == "/api/settings/model-call-order/update" }.requestUrl
-        assertEquals("[\"fast-model\",\"default\"]", order?.queryParameter("order"))
-        val delete = requests.first { it.requestUrl?.encodedPath == "/api/settings/model-configurations/delete" }.requestUrl
-        assertEquals("unused-model", delete?.queryParameter("name"))
+        val update = requests.first { it.requestUrl?.encodedPath == "/socket/settings.model_configuration.update" }.fields()
+        assertEquals("", update["reasoning_effort"]?.scalar())
+        val order = requests.first { it.requestUrl?.encodedPath == "/socket/settings.model_call_order.update" }.fields()
+        assertEquals("[\"fast-model\",\"default\"]", order["order"]?.scalar())
+        val delete = requests.first { it.requestUrl?.encodedPath == "/socket/settings.model_configuration.delete" }.fields()
+        assertEquals("unused-model", delete["name"]?.scalar())
     }
 
     @Test
     fun modelConfigurationMigrationUsesEndpointAndReplacesFullPayload() = runBlocking {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when (request.requestUrl?.encodedPath) {
-                "/api/settings/model-configurations/migrate" -> jsonResponse(
+                "/socket/settings.model_configuration.migrate" -> jsonResponse(
                     """{
                       "model_presets": [{
                         "name": "legacy-primary",
@@ -816,7 +693,7 @@ class SettingsRepositoryTest {
 
         val request = server.takeRequest(2, TimeUnit.SECONDS)
             ?: error("migration request was not received")
-        assertEquals("/api/settings/model-configurations/migrate", request.requestUrl?.encodedPath)
+        assertEquals("/socket/settings.model_configuration.migrate", request.requestUrl?.encodedPath)
         assertEquals(listOf("legacy-primary"), repository.state.value.payload?.modelCallOrder)
         assertTrue(repository.state.value.payload?.modelCallOrderEditable == true)
         assertEquals("legacy-primary", repository.state.value.payload?.modelPresets?.single()?.name)
@@ -826,7 +703,7 @@ class SettingsRepositoryTest {
     @Test
     fun customProviderCreateUsesPrivateValuesHeader() = runBlocking {
         val requestRef = java.util.concurrent.atomic.AtomicReference<RecordedRequest>()
-        server.dispatcher = settingsMutationDispatcher("/api/settings/provider/create", requestRef)
+        server.dispatcher = settingsMutationDispatcher("/socket/settings.provider.create", requestRef)
 
         repository().createProvider(
             CustomProviderCreate(
@@ -842,8 +719,8 @@ class SettingsRepositoryTest {
         )
 
         val request = requestRef.get()
-        assertEquals("My Gateway", request.requestUrl?.queryParameter("name"))
-        val header = request.getHeader("X-Nanobot-Provider-Values")
+        assertEquals("My Gateway", request.fields()["name"]?.scalar())
+        val header = request.fields().toString()
         assertTrue(header?.contains("apiBase") == true)
         assertTrue(header?.contains("apiKey") == true)
         assertTrue(header?.contains("thinkingStyle") == true)
@@ -851,8 +728,27 @@ class SettingsRepositoryTest {
         assertTrue(header?.contains("extraBody") == true)
         assertTrue(header?.contains("extraQuery") == true)
         assertTrue(header?.contains("X-Tenant") == true)
-        assertTrue(header?.contains("https%3A%2F%2Fprovider.example.test%2Fv1") == true)
+        assertTrue(header?.contains("https://provider.example.test/v1") == true)
     }
+
+    // 仅测试用：把动作和原始 JSON 送入同一 MockWebServer 记录器，便于验证次序和挂起期间的状态。
+    private val mutationRecorder = GatewayMutationTransport { action, payload, _, _ ->
+        kotlinx.coroutines.withContext(Dispatchers.IO) {
+            val request = Request.Builder()
+                .url(server.url("/socket/$action"))
+                .post(payload.toString().toRequestBody())
+                .build()
+            OkHttpClient().newCall(request).await().use { response ->
+                val body = response.body?.string().orEmpty()
+                if (!response.isSuccessful) throw GatewayException.Http(response.code, body)
+                Json.parseToJsonElement(body)
+            }
+        }
+    }
+
+    private fun RecordedRequest.fields() = Json.parseToJsonElement(body.clone().readUtf8()).jsonObject
+
+    private fun JsonElement.scalar(): String = if (this is JsonPrimitive) content else toString()
 
     private fun repository(): DefaultSettingsRepository = DefaultSettingsRepository(
         GatewayApiClient(
@@ -865,6 +761,7 @@ class SettingsRepositoryTest {
                 override suspend fun tokenForRequest(): String = "test-api-token"
                 override suspend fun tokenAfterUnauthorized(rejectedToken: String): String = "test-api-token"
             },
+            mutationRecorder,
         ),
         Json { ignoreUnknownKeys = true; explicitNulls = false },
     )
@@ -879,7 +776,6 @@ class SettingsRepositoryTest {
                 jsonResponse("""{"agent":{"model":"updated"}}""")
             }
             "/api/settings" -> jsonResponse("""{"agent":{"model":"refreshed"}}""")
-            "/api/settings/api-service" -> jsonResponse("{}")
             else -> MockResponse().setResponseCode(404)
         }
     }

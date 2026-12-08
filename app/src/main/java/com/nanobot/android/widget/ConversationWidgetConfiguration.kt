@@ -1,5 +1,6 @@
 package com.nanobot.android.widget
 
+import com.nanobot.android.core.network.GatewayRead
 import android.appwidget.AppWidgetManager
 import android.content.Intent
 import android.os.Bundle
@@ -236,11 +237,12 @@ class ConversationWidgetConfiguration : AppCompatActivity() {
         if (session.connection == GatewayConnectionState.ONLINE) {
             try {
                 return coroutineScope {
-                    val sessions = async { api.get<SessionsPayload>("/api/sessions") }
-                    val sidebar = async { api.get<SidebarStatePayload>("/api/webui/sidebar-state") }
+                    val sessions = async { api.read<SessionsPayload>(GatewayRead.SESSIONS) }
+                    val sidebar = async { api.read<SidebarStatePayload>(GatewayRead.SIDEBAR_STATE) }
                     val state = sidebar.await()
                     sessions.await().sessions.mapNotNull { row ->
-                        row.key.takeUnless { it in state.archivedKeys }?.let { key ->
+                        // 归档来自会话行，侧栏偏好只用于标题等展示配置。
+                        row.key.takeUnless { row.archived }?.let { key ->
                             val chatId = row.chatId ?: key.substringAfter(':')
                             WidgetChoice(
                                 key = key,
@@ -256,7 +258,7 @@ class ConversationWidgetConfiguration : AppCompatActivity() {
             }
         }
         val snapshot = cache.loadSidebar(session.profileId)?.snapshot ?: return null
-        return snapshot.sessions.filterNot { it.key in snapshot.sidebar.archivedKeys }.map { row ->
+        return snapshot.sessions.filterNot { it.archived }.map { row ->
             WidgetChoice(
                 key = row.key,
                 chatId = row.chatId,

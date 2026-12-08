@@ -10,6 +10,7 @@ import com.nanobot.android.core.model.SkillSummary
 import com.nanobot.android.core.model.SlashCommand
 import com.nanobot.android.core.model.WorkspaceAccessMode
 import com.nanobot.android.core.model.WorkspaceScope
+import com.nanobot.android.core.persistence.DirectDraftDelivery
 import com.nanobot.android.core.persistence.ComposerDraftPayload
 import com.nanobot.android.core.persistence.ComposerDraftRecord
 import com.nanobot.android.core.persistence.ComposerDraftStore
@@ -50,6 +51,32 @@ class ChatViewModelTest {
     private val composerRecentsStore = FakeComposerRecentsStore()
     private val composerDraftStore = FakeComposerDraftStore()
     private var activeProfileId = "test-profile"
+
+    @Test
+    fun `cold recovery only removes the original direct delivery confirmed by Gateway`() = runTest {
+        val target = newTopicComposerScope(activeProfileId)
+        val first = DirectDraftDelivery("websocket:created", "first-turn")
+        val replacement = first.copy(turnId = "replacement-turn")
+        val payload = ComposerDraftPayload(text = "saved", cursorPosition = 5, directDelivery = first)
+        composerDraftStore.save(target.key, 3, payload)
+        val coordinator = ComposerStateCoordinator(this, composerRecentsStore, composerDraftStore)
+        coordinator.switchScope(target)
+        advanceUntilIdle()
+
+        coordinator.reconcileDirectDelivery(target) { session, turn ->
+            assertEquals(first.sessionKey, session)
+            assertEquals(first.turnId, turn)
+            // 同一正文被明确重新发送时，已到达的旧回执不能清除新回合。
+            composerDraftStore.save(target.key, 3, payload.copy(directDelivery = replacement))
+            true
+        }
+        assertEquals("saved", coordinator.value.text)
+        assertEquals(replacement, composerDraftStore.load(target.key)?.payload?.directDelivery)
+
+        coordinator.reconcileDirectDelivery(target) { _, turn -> turn == replacement.turnId }
+        assertEquals("", coordinator.value.text)
+        assertNull(composerDraftStore.load(target.key))
+    }
 
     @Test
     fun `opening the same session after profile change loads only the new draft`() = runTest {
@@ -490,6 +517,31 @@ class ChatViewModelTest {
     }
 
     @Test
+    fun `late delivery clears only the original unchanged draft`() = runTest {
+        val viewModel = viewModel()
+        viewModel.open("websocket:a", "a")
+        runCurrent()
+        viewModel.updateText("original")
+        repository.sendOutcome = ChatSendOutcome.DeliveryUnconfirmed("turn-1")
+        viewModel.send()
+        runCurrent()
+        assertEquals("original", viewModel.composer.value.text)
+
+        repository.confirmedDeliveryTurns.value = setOf("turn-1")
+        runCurrent()
+        assertEquals("", viewModel.composer.value.text)
+
+        viewModel.updateText("second")
+        repository.sendOutcome = ChatSendOutcome.DeliveryUnconfirmed("turn-2")
+        viewModel.send()
+        runCurrent()
+        viewModel.updateText("newer revision")
+        repository.confirmedDeliveryTurns.value = setOf("turn-1", "turn-2")
+        advanceUntilIdle()
+        assertEquals("newer revision", viewModel.composer.value.text)
+    }
+
+    @Test
     fun `repository exception keeps durable draft instead of clearing composer`() = runTest {
         val viewModel = viewModel()
         viewModel.open("websocket:a", "a")
@@ -867,6 +919,8 @@ class ChatViewModelTest {
         viewModel.updateText("prefix")
 
         viewModel.startVoiceRecording(permissionGranted = true)
+        // 录音器收到 Gateway 配置的上限，而不是客户端默认值。
+        assertEquals(17 to 3, voiceRecorder.requestedLimits)
         viewModel.stopVoiceRecording()
         advanceUntilIdle()
 
@@ -984,6 +1038,10 @@ private data class SentPrompt(
 private class FakeChatRepository : ChatRepository {
     private val mutableState = MutableStateFlow(ChatUiState())
     override val state: StateFlow<ChatUiState> = mutableState
+    override fun currentTranscriptionSettings() =
+        com.nanobot.android.core.model.TranscriptionSettings(providerConfigured = true, maxDurationSec = 17, maxUploadMb = 3)
+
+    override val confirmedDeliveryTurns = MutableStateFlow<Set<String>>(emptySet())
     val sentPrompts = mutableListOf<SentPrompt>()
     val lastSentText: String?
         get() = sentPrompts.lastOrNull()?.text
@@ -1080,7 +1138,11 @@ private class FakeChatRepository : ChatRepository {
         return retryOutcome
     }
     override suspend fun fork(beforeUserIndex: Int, title: String?): String = forkBlock(beforeUserIndex, title)
-    override fun stop(): Boolean {
+    override fun captureStopRequest(): StopTurnRequest? {
+        val current = state.value
+        return StopTurnRequest(current.sessionKey, current.chatId ?: return null, current.activeTurnId ?: return null, 1, 1)
+    }
+    override fun stop(request: StopTurnRequest): Boolean {
         stopCount += 1
         return stopResult
     }
@@ -1132,6 +1194,8 @@ private fun slashCommand(
 
 private class FakeVoiceRecorder : VoiceRecorder {
     var cancelCount: Int = 0
+    var requestedLimits: Pair<Int, Int>? = null
+        private set
     var recording: EncodedVoiceRecording = EncodedVoiceRecording(
         dataUrl = "data:audio/m4a;base64,AAAA",
         durationMs = 1_000,
@@ -1141,6 +1205,7 @@ private class FakeVoiceRecorder : VoiceRecorder {
     private var active = false
 
     override fun start(maxDurationSec: Int, maxUploadMb: Int) {
+        requestedLimits = maxDurationSec to maxUploadMb
         active = true
     }
 

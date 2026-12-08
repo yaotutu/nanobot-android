@@ -1,5 +1,6 @@
 package com.nanobot.android.feature.sidebar
 
+import com.nanobot.android.core.network.GatewayRead
 import kotlinx.coroutines.CancellationException
 import com.nanobot.android.core.model.ChatSummary
 import com.nanobot.android.core.model.GatewayProfileProvider
@@ -8,11 +9,13 @@ import com.nanobot.android.core.model.SessionDeleteResult
 import com.nanobot.android.core.model.SessionRow
 import com.nanobot.android.core.model.SessionsPayload
 import com.nanobot.android.core.model.SidebarStatePayload
+import com.nanobot.android.core.network.GatewayMutation
 import com.nanobot.android.core.network.GatewayApiClient
 import com.nanobot.android.core.persistence.ComposerDraftDao
 import com.nanobot.android.core.persistence.SidebarStartupSnapshot
 import com.nanobot.android.core.persistence.StartupCacheStore
 import com.nanobot.android.core.transport.NanobotTransport
+import com.nanobot.android.core.transport.TransportStatus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -25,6 +28,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -86,6 +92,7 @@ class DefaultSidebarRepository private constructor(
     private val json: Json,
     private val mutationRequest: suspend (String, JsonObject) -> JsonElement,
     activityEvents: Flow<InboundEvent>,
+    recoveryGenerations: Flow<Long>,
     @Suppress("UNUSED_PARAMETER") collectorMarker: Unit,
 ) : SidebarRepository {
     @Inject
@@ -96,7 +103,14 @@ class DefaultSidebarRepository private constructor(
         profileProvider: GatewayProfileProvider,
         composerDraftDao: ComposerDraftDao,
         json: Json,
-    ) : this(api, startupCacheStore, profileProvider, composerDraftDao, json, transport::requestWebUiMutation, transport.events, Unit)
+    ) : this(
+        api, startupCacheStore, profileProvider, composerDraftDao, json, { action, payload -> api.mutate(GatewayMutation.named(action), payload) },
+        transport.events,
+        transport.state.map { state ->
+            state.canonicalRefreshGeneration.takeIf { it > 0 && state.status == TransportStatus.OPEN }
+        }.filterNotNull().distinctUntilChanged(),
+        Unit,
+    )
 
     /** 测试可注入可控 Flow；缓存依赖为空时保持原有纯 HTTP 契约测试无需构造 Room。 */
     internal constructor(
@@ -106,7 +120,7 @@ class DefaultSidebarRepository private constructor(
         profileProvider: GatewayProfileProvider? = null,
         json: Json,
         mutationRequest: suspend (String, JsonObject) -> JsonElement,
-    ) : this(api, startupCacheStore, profileProvider, null, json, mutationRequest, activityEvents, Unit)
+    ) : this(api, startupCacheStore, profileProvider, null, json, mutationRequest, activityEvents, emptyFlow(), Unit)
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutationMutex = Mutex()
@@ -141,6 +155,17 @@ class DefaultSidebarRepository private constructor(
 
     init {
         scope.launch { activityEvents.collect(::handleActivityEvent) }
+        scope.launch {
+            recoveryGenerations.collect {
+                // 断线窗口内可能丢失其他会话的终态。重连后按会话列表重建运行标记。
+                val generation = synchronized(stateLock) {
+                    pendingActivityOverrides.clear()
+                    activityGeneration.incrementAndGet()
+                    sessionGeneration.get()
+                }
+                refreshForSession(generation)
+            }
+        }
     }
 
     override suspend fun restoreCached(profileId: String) {
@@ -188,12 +213,14 @@ class DefaultSidebarRepository private constructor(
             )
         }
         try {
-            val (sessions, sidebar) = coroutineScope {
-                val sessionsRequest = async { api.get<SessionsPayload>("/api/sessions") }
-                val sidebarRequest = async { api.get<SidebarStatePayload>("/api/webui/sidebar-state") }
+            val (sessions, preferences) = coroutineScope {
+                val sessionsRequest = async { api.read<SessionsPayload>(GatewayRead.SESSIONS) }
+                val sidebarRequest = async { api.read<SidebarStatePayload>(GatewayRead.SIDEBAR_STATE) }
                 sessionsRequest.await() to sidebarRequest.await()
             }
             val summaries = sessions.sessions.map(SessionRow::toSummary)
+            // 逐会话优先使用规范归档字段，并兼容来自旧 Gateway 的偏好快照。
+            val sidebar = preferences.withSessionArchives(summaries)
             val normalizedSnapshot = normalizeSidebarSnapshot(summaries, sidebar)
             val profileId = profileProvider?.currentProfileId() ?: synchronized(stateLock) { activeProfileId }
             // refresh 可以由启动、mutation 和手动下拉同时触发；旧请求返回后
@@ -279,7 +306,7 @@ class DefaultSidebarRepository private constructor(
         current.copy(pinnedKeys = pinned.toList(), archivedKeys = current.archivedKeys - key)
     }
 
-    override suspend fun toggleArchived(key: String) = mutate(key) { current ->
+    override suspend fun toggleArchived(key: String) = mutate(key, archiveSession = true) { current ->
         val archived = current.archivedKeys.toMutableSet().apply {
             if (!add(key)) remove(key)
         }
@@ -369,9 +396,9 @@ class DefaultSidebarRepository private constructor(
 
             if (isCurrentSession(expectedSessionGeneration)) {
                 afterConfirmedDelete {
-                    val canonical = updateSidebarState(metadata)
+                    val canonical = updateSidebarState(metadata, metadata, expectedSessionGeneration, removeSessionKey = key)
                     updateStateIfCurrent(expectedSessionGeneration) { current ->
-                        current.copy(sidebar = canonical.withoutSession(key))
+                        current.copy(sidebar = canonical.withoutSession(key).withSessionArchives(current.sessions))
                     }
                 }
                 // 不依赖元数据更新是否成功；让服务器的会话列表与本地删除结果重新收敛。
@@ -385,15 +412,50 @@ class DefaultSidebarRepository private constructor(
     }
 
     /** Sidebar 的读快照仍走 HTTP，所有写入共用 Gateway 定义的对象载荷。 */
-    private suspend fun updateSidebarState(state: SidebarStatePayload): SidebarStatePayload {
-        val encodedState = json.encodeToJsonElement(SidebarStatePayload.serializer(), state).jsonObject
-        // 取消最后一条归档会得到默认空集合，通用编码器会省略该字段。旧版 Gateway 将省略
-        // 解释为保留当前归档列表，因此需要在写入边界明确发送空数组。
-        val archiveKeys = JsonArray(state.archivedKeys.map(::JsonPrimitive))
-        val response = mutationRequest("sidebar.update", buildJsonObject {
-            put("state", JsonObject(encodedState + ("archived_keys" to archiveKeys)))
-        })
-        return json.decodeFromJsonElement(SidebarStatePayload.serializer(), response)
+    private suspend fun updateSidebarState(
+        previous: SidebarStatePayload,
+        proposed: SidebarStatePayload,
+        expectedSessionGeneration: Long,
+        removeSessionKey: String? = null,
+    ): SidebarStatePayload {
+        // Gateway 覆盖整个偏好对象。读取原始对象后仅应用本次差异，保留 WebUI 布局、
+        // 自定义顺序，以及 Android 不使用的其他字段。
+        val latest = api.read<JsonObject>(GatewayRead.SIDEBAR_STATE)
+        val serializer = SidebarStatePayload.serializer()
+        val fullJson = Json(json) { encodeDefaults = true }
+        val before = fullJson.encodeToJsonElement(serializer, previous).jsonObject - "archived_keys" - "updated_at"
+        val after = fullJson.encodeToJsonElement(serializer, proposed).jsonObject - "archived_keys" - "updated_at"
+        val updated = latest.toMutableMap()
+        after.forEach { (field, value) ->
+            val old = before[field]
+            if (old == value) return@forEach
+            if (old is JsonObject && value is JsonObject) {
+                val remote = (updated[field] as? JsonObject).orEmpty().toMutableMap()
+                (old.keys + value.keys).forEach { key ->
+                    if (old[key] != value[key]) value[key]?.let { remote[key] = it } ?: remote.remove(key)
+                }
+                updated[field] = JsonObject(remote)
+            } else if (field == "pinned_keys" && old is JsonArray && value is JsonArray) {
+                // 只应用当前设备增删的置顶项，保留其他设备刚写入的会话。
+                val remote = (updated[field] as? JsonArray).orEmpty()
+                updated[field] = JsonArray(((remote - (old - value).toSet()) + (value - old.toSet())).distinct())
+            } else {
+                updated[field] = value
+            }
+        }
+        if (removeSessionKey != null) {
+            (updated["pinned_keys"] as? JsonArray)?.let { pins ->
+                updated["pinned_keys"] = JsonArray(pins.filterNot { it == JsonPrimitive(removeSessionKey) })
+            }
+            listOf("title_overrides", "tags_by_key").forEach { field ->
+                (updated[field] as? JsonObject)?.let { entries -> updated[field] = JsonObject(entries - removeSessionKey) }
+            }
+        }
+        // HTTP 读取和 Socket 写入之间可能退出登录，旧会话的写入必须在此终止。
+        check(isCurrentSession(expectedSessionGeneration)) { "session_changed" }
+        return json.decodeFromJsonElement(serializer, mutationRequest("sidebar.update", buildJsonObject {
+            put("state", JsonObject(updated - "archived_keys"))
+        }))
     }
 
     /** 后续整理各自尝试；已提交的远端删除不会被附带操作的失败改写。 */
@@ -429,28 +491,58 @@ class DefaultSidebarRepository private constructor(
         }
     }
 
-    private suspend fun mutate(key: String, transform: (SidebarStatePayload) -> SidebarStatePayload) {
+    private suspend fun mutate(
+        key: String,
+        archiveSession: Boolean = false,
+        transform: (SidebarStatePayload) -> SidebarStatePayload,
+    ) {
         mutationMutex.withLock {
             val expectedSessionGeneration = sessionGeneration.get()
             if (!isCurrentSession(expectedSessionGeneration)) return@withLock
 
-            val previousSidebar = mutableState.value.sidebar
-            val proposed = transform(previousSidebar).copy(updatedAt = null)
-            // 先把目标状态和 pending 一次性提交，列表立即移动/更新；用户能看到操作已受理，
-            // 同一行也会被禁用，避免重复触发。网络失败时再按身份边界回滚。
+            val previous = mutableState.value
+            val previousSidebar = previous.sidebar
+            val transformed = transform(previousSidebar).copy(updatedAt = null)
+            // 新 Gateway 的普通偏好操作不能隐式变更服务端独立保存的归档状态。
+            val proposed = if (!archiveSession) {
+                transformed.copy(archivedKeys = previousSidebar.archivedKeys)
+            } else transformed
+            // 归档改动会驱动 Root 重新选择会话，必须等 Gateway 确认后才从可见列表移除。
+            // 等待期间只标记该行为 pending；普通偏好仍可先展示乐观结果。
+            val visibleProposal = if (archiveSession) previousSidebar else proposed
             updateStateIfCurrent(expectedSessionGeneration) { current ->
                 current.copy(
-                    sidebar = proposed,
+                    sidebar = visibleProposal,
                     pendingKeys = current.pendingKeys + key,
                     error = null,
                 )
             }
             try {
-                val canonical = updateSidebarState(proposed)
+                val archived = key in proposed.archivedKeys
+                val canonical = if (archiveSession) {
+                    mutationRequest("sessions.archive", buildJsonObject {
+                        put("keys", JsonArray(listOf(JsonPrimitive(key))))
+                        put("archived", archived)
+                    })
+                    // 回执仅确认会话归档字段，提交时使用当时可见的侧栏偏好。
+                    null
+                } else {
+                    updateSidebarState(previousSidebar, proposed, expectedSessionGeneration)
+                }
                 var canonicalSnapshot: SidebarStartupSnapshot? = null
                 val committed = updateStateIfCurrent(expectedSessionGeneration) { current ->
-                    canonicalSnapshot = normalizeSidebarSnapshot(current.sessions, canonical)
-                    current.copy(sidebar = canonical)
+                    val sessions = if (archiveSession) {
+                        // 归档确认后，禁止提交在确认前启动的会话列表响应。
+                        refreshGeneration.incrementAndGet()
+                        current.sessions.map { if (it.key == key) it.copy(archived = archived) else it }
+                    } else current.sessions
+                    val sidebar = (canonical ?: current.sidebar).withSessionArchives(sessions)
+                    canonicalSnapshot = normalizeSidebarSnapshot(sessions, sidebar)
+                    current.copy(
+                        sessions = sessions,
+                        sidebar = sidebar,
+                        refreshing = if (archiveSession) false else current.refreshing,
+                    )
                 }
                 if (committed) {
                     val profileId = profileProvider?.currentProfileId() ?: synchronized(stateLock) { activeProfileId }
@@ -462,12 +554,12 @@ class DefaultSidebarRepository private constructor(
                 }
             } catch (error: CancellationException) {
                 // 协程取消也要回滚仍由本请求持有的 optimistic 快照，然后继续传播取消。
-                rollbackSidebarMutation(expectedSessionGeneration, proposed, previousSidebar, error = null)
+                rollbackSidebarMutation(expectedSessionGeneration, visibleProposal, previousSidebar, error = null)
                 throw error
             } catch (error: Exception) {
                 rollbackSidebarMutation(
                     expectedSessionGeneration = expectedSessionGeneration,
-                    proposed = proposed,
+                    proposed = visibleProposal,
                     previous = previousSidebar,
                     error = error.message ?: "sidebar_update_failed",
                 )
@@ -553,8 +645,10 @@ class DefaultSidebarRepository private constructor(
     /** 实时事件只维护列表级活动，不读取 Chat feature 的时间线状态。 */
     private fun handleActivityEvent(event: InboundEvent) {
         when (event) {
+            InboundEvent.SessionsChanged -> scheduleActivityRefresh()
             is InboundEvent.MessageAccepted -> {
-                updateActivity(event.chatId, running = true, completed = false)
+                // 侧信道 ACK 可能没有启动新回合，运行状态由后续事件与会话快照确认。
+                if (event.startsTurn != false) updateActivity(event.chatId, running = true, completed = false)
                 scheduleActivityRefresh()
             }
             is InboundEvent.GoalStatus -> {
@@ -652,8 +746,13 @@ private fun SessionRow.toSummary(): ChatSummary {
         modelPreset = modelPreset,
         runStartedAt = runStartedAt,
         workspaceScope = workspaceScope,
+        archived = archived,
     )
 }
+
+/** 会话列表是归档状态的唯一来源。 */
+private fun SidebarStatePayload.withSessionArchives(sessions: List<ChatSummary>): SidebarStatePayload =
+    copy(archivedKeys = sessions.filter(ChatSummary::archived).map(ChatSummary::key))
 
 private fun SidebarStatePayload.withoutSession(key: String) = copy(
     pinnedKeys = pinnedKeys - key,

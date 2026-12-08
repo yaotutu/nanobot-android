@@ -24,14 +24,18 @@ import com.nanobot.android.core.model.WorkspaceDirectories
 import com.nanobot.android.core.model.WorkspaceDirectory
 import com.nanobot.android.core.model.WorkspacesPayload
 import com.nanobot.android.core.model.normalized
+import com.nanobot.android.core.network.GatewayRead
+import com.nanobot.android.core.network.GatewayMutation
 import com.nanobot.android.core.network.GatewayApiClient
 import com.nanobot.android.core.persistence.StartupCacheStore
+import com.nanobot.android.core.transport.MessageDeliveryUnknownException
 import com.nanobot.android.core.transport.MessageSendResult
 import com.nanobot.android.core.transport.NanobotTransport
 import com.nanobot.android.core.transport.TransportError
 import com.nanobot.android.core.transport.TransportState
 import com.nanobot.android.core.transport.TransportStatus
 import com.nanobot.android.core.workspace.WorkspaceAccessProvider
+import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -43,6 +47,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
@@ -53,14 +59,19 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 
 interface ChatRepository {
     val state: StateFlow<ChatUiState>
+    /** 只提供服务端确认过的回合，供仍持有原草稿版本的发送方补收迟到确认。 */
+    val confirmedDeliveryTurns: Flow<Set<String>> get() = flowOf(emptySet())
+    suspend fun wasDirectDeliveryAccepted(sessionKey: String, turnId: String): Boolean = false
     /**
      * 通知 Repository 一个认证会话已经建立。
      *
@@ -94,7 +105,10 @@ interface ChatRepository {
     ): ChatSendOutcome
     suspend fun retry(messageId: String): ChatSendOutcome
     suspend fun fork(beforeUserIndex: Int, title: String? = null): String
-    fun stop(): Boolean
+    fun captureStopRequest(): StopTurnRequest?
+    fun stop(request: StopTurnRequest): Boolean
+    fun stop(): Boolean = captureStopRequest()?.let(::stop) ?: false
+    fun currentTranscriptionSettings(): com.nanobot.android.core.model.TranscriptionSettings? = null
     suspend fun transcribeAudio(dataUrl: String, durationMs: Long): String
     suspend fun loadSessionAutomations(sessionKey: String): List<SessionAutomationJob>
     /** 异步加载当前会话中某次文件编辑对应的文件内容。 */
@@ -129,10 +143,20 @@ data class ChatSendOptions(
     val sessionGuard: ChatSessionGuard? = null,
     // 队列身份同时用于传输和冷启动后从规范历史核对，不用来重放请求。
     val persistedTurnId: String? = null,
+    // 队列补充消息绑定具体回合，附件上传期间活动回合可能已经切换。
+    val expectedActiveTurnId: String? = null,
+    /** 会话建立后、帧发送前，用实际目标及已分配的回合标识更新原草稿。 */
+    val recordDirectDelivery: (suspend (sessionKey: String, turnId: String) -> Unit)? = null,
 )
 
 sealed interface ChatSendOutcome {
     data object Accepted : ChatSendOutcome
+
+    /** 帧已交给 Socket，但尚未从回执或规范历史确认送达。 */
+    data class DeliveryUnconfirmed(val turnId: String) : ChatSendOutcome
+
+    /** 队首尚未写出聊天帧或已被 Gateway 明确拒绝，可安全归还为待手动发送。 */
+    data class NotAccepted(val reason: String) : ChatSendOutcome
 
     /** acceptance 失败；messageId 供保留 FAILED 气泡的调用方定位消息，Composer 直发只使用 reason。 */
     data class FailedRetained(
@@ -224,6 +248,14 @@ class DefaultChatRepository @Inject constructor(
      * loadOlder 必须携带发起时的代次，避免旧 cursor 响应插入一次较新的 canonical reset。
      */
     private var canonicalLineageGeneration = 0L
+    private val deliveredTurns = MutableStateFlow<Set<String>>(emptySet())
+    override val confirmedDeliveryTurns: StateFlow<Set<String>> = deliveredTurns.asStateFlow()
+
+    /** 调用者持有时间线锁，保留有限数量的确认，且会话切换时清空。 */
+    private fun recordDeliveredTurnsLocked(turns: Collection<String>) {
+        if (turns.isNotEmpty()) deliveredTurns.value = (deliveredTurns.value + turns).toList().takeLast(256).toSet()
+    }
+
     private val optimistic = linkedMapOf<String, LocalOutgoingMessage>()
     private val sideChannelTurnIds = mutableSetOf<String>()
     /**
@@ -296,7 +328,7 @@ class DefaultChatRepository @Inject constructor(
         scope.launch {
             // Model 的 enabled 状态仍需跟随连接状态更新，但不能把 canonical HTTP 请求放在这个
             // 高频流中；每个 delta 都会更新 lastActivityAt，collectLatest 会因此反复取消请求。
-            transport.state.collect { publishModelSelection() }
+            transport.state.map { it.status }.distinctUntilChanged().collect { publishModelSelection() }
         }
         scope.launch {
             transport.state
@@ -415,25 +447,33 @@ class DefaultChatRepository @Inject constructor(
     }
 
     override fun openSession(sessionKey: String, chatId: String, workspaceScope: WorkspaceScope?, modelPreset: String?) {
-        filePreviewLoader.invalidate()
-        val current = mutableState.value
-        if (current.sessionKey == sessionKey && current.chatId == chatId) {
-            activeSessionModelPreset = modelPreset
-            // Sidebar 可能在仓库已打开该会话后才拿到规范化 workspace 信息。
-            // 同一会话重开时只接受非空值，避免缺省参数反向清掉当前已知范围。
-            current.syncReopenedWorkspaceScope(workspaceScope).let { synchronizedState ->
-                if (synchronizedState !== current) mutableState.value = synchronizedState
-            }
-            publishModelSelection()
-            return
-        }
-        val catalogs = mutableState.value
-        activeSessionModelPreset = modelPreset
-        turnModelName = null
+        openSessionIfCurrent(sessionKey, chatId, workspaceScope, modelPreset)
+    }
+
+    private fun openSessionIfCurrent(
+        sessionKey: String,
+        chatId: String,
+        workspaceScope: WorkspaceScope?,
+        modelPreset: String?,
+        expectedGeneration: Long? = null,
+    ): Boolean {
         val expectedCacheRestoreGeneration: Long
         val shouldRefreshAfterRestore: Boolean
         synchronized(networkActivationLock) {
             synchronized(timelineWriterLock) {
+                // 在发布选择的同一把锁内检查打开代次，避免 A → B → A 接受了 A 的迟到回执。
+                if (expectedGeneration != null && cacheRestoreGeneration != expectedGeneration) return false
+                filePreviewLoader.invalidate()
+                val current = mutableState.value
+                activeSessionModelPreset = modelPreset
+                if (current.matchesSession(sessionKey, chatId)) {
+                    current.syncReopenedWorkspaceScope(workspaceScope).let { updated ->
+                        if (updated !== current) mutableState.value = updated
+                    }
+                    publishModelSelection()
+                    return true
+                }
+                turnModelName = null
                 clearTimelineLocked()
                 expectedCacheRestoreGeneration = cacheRestoreGeneration
                 mutableState.value = ChatUiState(
@@ -441,12 +481,12 @@ class DefaultChatRepository @Inject constructor(
                     chatId = chatId,
                     loading = true,
                     limits = limitsProvider.currentIngressLimits(),
-                    slashCommands = catalogs.slashCommands,
-                    skills = catalogs.skills,
-                    cliApps = catalogs.cliApps,
-                    mcpPresets = catalogs.mcpPresets,
-                    workspaces = catalogs.workspaces,
-                    workspaceScope = workspaceScope?.normalized() ?: catalogs.workspaces?.defaultScope?.normalized(),
+                    slashCommands = current.slashCommands,
+                    skills = current.skills,
+                    cliApps = current.cliApps,
+                    mcpPresets = current.mcpPresets,
+                    workspaces = current.workspaces,
+                    workspaceScope = workspaceScope?.normalized() ?: current.workspaces?.defaultScope?.normalized(),
                     model = buildModelSelection(scopeKey = sessionKey),
                 )
             }
@@ -461,6 +501,7 @@ class DefaultChatRepository @Inject constructor(
                 refreshCanonical(expectedChatId = chatId, expectedGeneration = expectedCacheRestoreGeneration)
             }
         }
+        return true
     }
 
     /** 本地 settled 快照只负责首屏时间线，不恢复发送中、停止中或 WebSocket 临时 fold。 */
@@ -501,23 +542,27 @@ class DefaultChatRepository @Inject constructor(
     }
 
     override suspend fun newChat(workspaceScope: WorkspaceScope?): String {
-        val sourceSessionKey = mutableState.value.sessionKey
-        val normalizedScope = (workspaceScope ?: mutableState.value.workspaceScope)?.normalized()
+        val (generation, normalizedScope) = synchronized(timelineWriterLock) {
+            cacheRestoreGeneration to (workspaceScope ?: mutableState.value.workspaceScope)?.normalized()
+        }
         val chatId = transport.newChat(normalizedScope)
         val key = "websocket:$chatId"
-        if (mutableState.value.sessionKey == sourceSessionKey) openSession(key, chatId, normalizedScope, modelPreset = null)
+        // 即使当前又回到同一个会话键，新打开的一代也不能被迟到的创建结果切走。
+        check(openSessionIfCurrent(key, chatId, normalizedScope, modelPreset = null, expectedGeneration = generation)) {
+            "session_changed"
+        }
         return key
     }
 
     override suspend fun browseWorkspaceDirectories(path: String, query: String): WorkspaceDirectories =
         // 目录由 Gateway 枚举，客户端不解释服务器文件系统。
-        api.get("/api/workspaces/directories", query = mapOf("path" to path, "q" to query.takeIf(String::isNotBlank)))
+        api.read(GatewayRead.WORKSPACE_DIRECTORIES, mapOf("path" to path, "q" to query.takeIf(String::isNotBlank)))
 
     override suspend fun resolveWorkspaceDirectory(path: String): WorkspaceDirectory {
         // 解析操作可能记入服务端最近工作区，沿用有请求 ID 且断线不重放的 WebUI 命令。
-        val result = transport.requestWebUiMutation(
-            "workspace.resolve_project",
-            buildJsonObject { put("path", path) },
+        val result = api.mutate<kotlinx.serialization.json.JsonElement>(
+            GatewayMutation.WORKSPACE_RESOLVE_PROJECT,
+            mapOf("path" to path),
         ).jsonObject
         return WorkspaceDirectory(
             path = result.getValue("path").jsonPrimitive.content,
@@ -657,7 +702,17 @@ class DefaultChatRepository @Inject constructor(
         } else if (mutableState.value.chatId == null) {
             newChat(options.workspaceScope)
         }
-        val pending = enqueueMessage(text, media, quotedContext, options) ?: error("message_empty")
+        val pending = try {
+            enqueueMessage(text, media, quotedContext, options) ?: error("message_empty")
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            if (options.persistedTurnId != null) {
+                // 入队前失败，包括上传、活动回合复核与连接守卫，都没有写出聊天帧。
+                return ChatSendOutcome.NotAccepted(error.message ?: "message_send_failed")
+            }
+            throw error
+        }
         return awaitAcceptance(pending)
     }
 
@@ -722,7 +777,7 @@ class DefaultChatRepository @Inject constructor(
         return key
     }
 
-    private fun enqueueMessage(
+    private suspend fun enqueueMessage(
         rawText: String,
         media: List<OutboundMedia>,
         quotedContext: String?,
@@ -731,15 +786,30 @@ class DefaultChatRepository @Inject constructor(
         val normalizedQuote = normalizeQuotedContext(quotedContext)
         val value = formatQuotedUserMessage(rawText, normalizedQuote)
         if (value.isEmpty() && media.isEmpty()) return null
+        // 上传期间允许 HTTP 挂起，但上传前后必须仍是同一会话代次。
+        val (originalGeneration, sessionKey) = synchronized(timelineWriterLock) {
+            val current = mutableState.value
+            options.sessionGuard?.takeIf { it.chatId != null }?.let {
+                check(current.matchesSession(it.sessionKey, it.chatId)) { "session_changed" }
+            }
+            cacheRestoreGeneration to current.sessionKey
+        }
+        val uploaded = transport.uploadMedia(media)
+        val directTurnId = options.recordDirectDelivery?.let { record ->
+            UUID.randomUUID().toString().also { id -> record(requireNotNull(sessionKey), id) }
+        }
         return synchronized(timelineWriterLock) {
             val current = mutableState.value
             val chatId = current.chatId ?: return@synchronized null
+            check(cacheRestoreGeneration == originalGeneration) { "session_changed" }
             // 使用与时间线相同的锁复核目标及前台连接，防止认领落盘后切会话或进入后台。
             if (options.persistedTurnId != null) {
                 val connection = transport.state.value
                 check(options.sessionGuard == ChatSessionGuard(current.sessionKey, chatId)) { "session_changed" }
                 check(connection.appForeground && connection.status == TransportStatus.OPEN) { "queue_not_connected" }
-                check((current.activeTurnId != null) == options.continueActiveTurn) { "queue_turn_changed" }
+                // 普通队首要求空闲；补充消息必须仍对应上传开始时的那个活动回合。
+                check(current.activeTurnId == options.expectedActiveTurnId &&
+                    options.continueActiveTurn == (options.expectedActiveTurnId != null)) { "queue_turn_changed" }
             }
             val limits = limitsProvider.currentIngressLimits()
             limits?.message?.maxTextBytes?.let {
@@ -763,13 +833,14 @@ class DefaultChatRepository @Inject constructor(
             val result = transport.sendMessage(
                 chatId = chatId,
                 content = value,
-                media = media,
+                media = uploaded,
                 cliApps = capabilityPayloads.cliApps,
                 mcpPresets = capabilityPayloads.mcpPresets,
                 quotedContext = normalizedQuote.takeIf(String::isNotEmpty),
                 workspaceScope = (options.workspaceScope ?: current.workspaceScope)?.normalized(),
                 startsNewRun = !options.sideChannel && !options.continueActiveTurn,
                 persistedTurnId = options.persistedTurnId,
+                directTurnId = directTurnId,
             )
             val local = UiMessage(
             id = "local:${result.turnId}",
@@ -812,7 +883,12 @@ class DefaultChatRepository @Inject constructor(
             error = null,
             )
             publishLocked()
-            PendingLocalSend(result = result)
+            PendingLocalSend(
+                result = result,
+                chatId = chatId,
+                generation = cacheRestoreGeneration,
+                queued = options.persistedTurnId != null,
+            )
         }
     }
 
@@ -832,14 +908,42 @@ class DefaultChatRepository @Inject constructor(
             // 等待者被取消时，WebSocket 请求可能仍在服务端处理中。这里不能擅自把消息标记为
             // FAILED；后续 acceptance/turn 事件仍由 Repository 的事件收集器继续归并。
             throw error
+        } catch (error: MessageDeliveryUnknownException) {
+            // 队列的持久化认领有独立的恢复核对。直发先等连接恢复并查询原 turn，期间不重新发帧。
+            val confirmed = !pending.queued && withTimeoutOrNull(8_000) {
+                transport.state.first { it.status == TransportStatus.OPEN }
+                val refresh = refreshCanonical(expectedChatId = pending.chatId, expectedGeneration = pending.generation)
+                synchronized(timelineWriterLock) {
+                    cacheRestoreGeneration == pending.generation &&
+                        (result.turnId in deliveredTurns.value ||
+                            (refresh == CanonicalRefreshResult.AppliedActive && mutableState.value.activeTurnId == result.turnId) ||
+                            result.turnId in canonicalCompletedTurnIds ||
+                            canonical.any { it.role == "user" && it.turnId == result.turnId })
+                }
+            } == true
+            synchronized(timelineWriterLock) {
+                if (cacheRestoreGeneration == pending.generation) {
+                    optimistic.remove(result.turnId)
+                    sideChannelTurnIds.remove(result.turnId)
+                    val current = mutableState.value
+                    mutableState.value = current.copy(
+                        sendingTurnIds = current.sendingTurnIds - result.turnId,
+                        // 没有规范确认时，释放本地预占的回合，后续真实事件仍可恢复它。
+                        activeTurnId = current.activeTurnId.takeUnless {
+                            !confirmed && it == result.turnId
+                        },
+                    )
+                    publishLocked()
+                }
+            }
+            if (confirmed) ChatSendOutcome.Accepted else ChatSendOutcome.DeliveryUnconfirmed(result.turnId)
         } catch (error: Exception) {
             val reason = error.message ?: "message_send_failed"
-            val outgoing: LocalOutgoingMessage?
-            val retainFailure: Boolean
-            synchronized(timelineWriterLock) {
-                outgoing = optimistic[result.turnId]
+            val failedMessageId = synchronized(timelineWriterLock) {
+                if (cacheRestoreGeneration != pending.generation) return@synchronized null
+                val outgoing = optimistic[result.turnId]
                 rememberHandledAcceptanceFailureLocked(result.turnId)
-                retainFailure = outgoing?.options?.retainFailureInTimeline == true
+                val retainFailure = outgoing?.options?.retainFailureInTimeline == true
                 if (outgoing != null && retainFailure) {
                     optimistic[result.turnId] = outgoing.copy(deliveryState = LocalDeliveryState.FAILED)
                 } else {
@@ -850,60 +954,79 @@ class DefaultChatRepository @Inject constructor(
                 mutableState.value = current.copy(
                     sendingTurnIds = current.sendingTurnIds - result.turnId,
                     activeTurnId = current.activeTurnId.takeUnless { it == result.turnId },
-                    // 保留 FAILED 气泡时由时间轴提供局部反馈，不再额外弹全局 Snackbar；
-                    // Composer 直发不保留气泡，由仍在输入框中的 Draft 和底部错误统一反馈。
-                    error = if (retainFailure) null else reason,
+                    // 队列用自己的失败提示；写入时间线错误会禁用「立即发送」并阻塞手工重试。
+                    error = when {
+                        pending.queued -> current.error
+                        retainFailure -> null
+                        else -> reason
+                    },
                 )
                 publishLocked()
+                outgoing?.message?.id?.takeIf { retainFailure }
             }
-            if (retainFailure) {
-                ChatSendOutcome.FailedRetained(checkNotNull(outgoing).message.id, reason)
-            } else {
-                throw error
+            when {
+                pending.queued -> ChatSendOutcome.NotAccepted(reason)
+                failedMessageId != null -> ChatSendOutcome.FailedRetained(failedMessageId, reason)
+                else -> throw error
             }
         }
     }
-    override fun stop(): Boolean {
-        val request = synchronized(timelineWriterLock) {
+    override fun captureStopRequest(): StopTurnRequest? = synchronized(timelineWriterLock) {
+        val current = mutableState.value
+        StopTurnRequest(
+            sessionKey = current.sessionKey,
+            chatId = current.chatId ?: return null,
+            turnId = current.activeTurnId ?: return null,
+            connectionGeneration = transport.openConnectionGeneration() ?: return null,
+            sessionGeneration = cacheRestoreGeneration,
+        )
+    }
+
+    override fun stop(request: StopTurnRequest): Boolean {
+        synchronized(timelineWriterLock) {
             val current = mutableState.value
-            val chatId = current.chatId ?: return false
-            val activeTurnId = current.activeTurnId ?: return false
-            // 第一次点击同步写入 pending；后续点击即使发生在网络协程真正启动前，也会在这里被拒绝，
-            // 从而保证一个活动 turn 最多发送一条 `/stop`，并避免重复执行停止后的状态收敛。
-            if (current.stoppingTurnId == activeTurnId) return false
-            mutableState.value = current.copy(
-                stoppingTurnId = activeTurnId,
-                error = null,
-            )
-            // 服务端终态确认与本地交互反馈是两个独立边界：activeTurnId 保持不变，继续锁住
-            // Composer/Sidebar；临时 fold 立即去除流式标记并发布，让工具与 reasoning loading
-            // 在本次点击内停止，而不是等待网络往返后的 goal_status/turn_end。
-            streamFold.finishTurnLocally(activeTurnId)
+            if (cacheRestoreGeneration != request.sessionGeneration ||
+                !current.matchesSession(request.sessionKey, request.chatId) ||
+                current.activeTurnId != request.turnId ||
+                transport.openConnectionGeneration() != request.connectionGeneration ||
+                current.stoppingTurnId == request.turnId
+            ) return false
+            // 立即折叠流式状态，服务端终态确认前仍保留原活动回合。
+            mutableState.value = current.copy(stoppingTurnId = request.turnId, error = null)
+            streamFold.finishTurnLocally(request.turnId)
             publishLocked()
-            StopTurnRequest(
-                sessionKey = current.sessionKey,
-                chatId = chatId,
-                turnId = activeTurnId,
-            )
         }
         scope.launch {
             try {
-                transport.stopTurn(request.chatId)
+                // 调度后原回合可能已结束；当前选择与回合均需仍匹配才发送停止请求。
+                val stillActive = synchronized(timelineWriterLock) {
+                    cacheRestoreGeneration == request.sessionGeneration && mutableState.value.activeTurnId == request.turnId
+                }
+                if (!stillActive) {
+                    clearStoppingRequest(request)
+                    return@launch
+                }
+                transport.stopTurn(request.chatId, request.connectionGeneration)
                 // 命令被 Gateway 接受不代表原 turn 已经结束。pending 保持到对应 turn_end 或
                 // canonical 快照确认 activeTurnId 消失，避免确认窗口内再次点击产生重复取消消息。
             } catch (error: CancellationException) {
                 clearStoppingRequest(request)
                 throw error
             } catch (error: Exception) {
+                // 存在请求已执行但回包丢失的窗口。只读核对原会话，不能重新发送 /stop。
+                if (transport.state.value.status == TransportStatus.OPEN) {
+                    refreshCanonical(request.chatId, request.sessionGeneration, afterRealtimeEvent = true)
+                }
                 synchronized(timelineWriterLock) {
                     val current = mutableState.value
-                    if (current.sessionKey == request.sessionKey &&
+                    if (cacheRestoreGeneration == request.sessionGeneration &&
+                        current.sessionKey == request.sessionKey &&
                         current.chatId == request.chatId &&
                         current.stoppingTurnId == request.turnId
                     ) {
                         mutableState.value = current.copy(
                             stoppingTurnId = null,
-                            error = error.message ?: "stop_turn_failed",
+                            error = if (current.activeTurnId == request.turnId) error.message ?: "stop_turn_failed" else null,
                         )
                         // Stop 发送失败后 activeTurnId 仍是服务端活动事实。清掉 stopping 并重新发布，
                         // Mapper 会据此恢复 loading；不能让一次失败的本地视觉收尾永久冻结运行态。
@@ -919,8 +1042,8 @@ class DefaultChatRepository @Inject constructor(
     private fun clearStoppingRequest(request: StopTurnRequest) {
         synchronized(timelineWriterLock) {
             val current = mutableState.value
-            if (current.sessionKey == request.sessionKey &&
-                current.chatId == request.chatId &&
+            if (cacheRestoreGeneration == request.sessionGeneration &&
+                current.matchesSession(request.sessionKey, request.chatId) &&
                 current.stoppingTurnId == request.turnId
             ) {
                 mutableState.value = current.copy(stoppingTurnId = null)
@@ -928,6 +1051,8 @@ class DefaultChatRepository @Inject constructor(
             }
         }
     }
+
+    override fun currentTranscriptionSettings() = modelSettings?.transcription
 
     override suspend fun transcribeAudio(dataUrl: String, durationMs: Long): String =
         transport.transcribeAudio(dataUrl, durationMs)
@@ -1063,6 +1188,14 @@ class DefaultChatRepository @Inject constructor(
             }
         }.distinctUntilChanged()
 
+    override suspend fun wasDirectDeliveryAccepted(sessionKey: String, turnId: String): Boolean {
+        if (!networkReady) return false
+        // 读取回执绑定的会话，首轮发送的旧草稿可能仍保存在新主题键。
+        val thread = sessionLoader.loadThread(sessionKey, before = null, latest = true) ?: return false
+        return thread.completedTurnIds.orEmpty().contains(turnId) ||
+            thread.messages.any { it.role == "user" && it.turnId == turnId }
+    }
+
     /** 只信任本轮成功读取的远端历史，禁止缓存或断线后的本地 idle 触发出队。 */
     override suspend fun inspectQueue(guard: ChatSessionGuard, id: String): QueueInspection {
         val connection = transport.state.value
@@ -1090,22 +1223,63 @@ class DefaultChatRepository @Inject constructor(
         }
     }
 
+    private data class InFlightRefresh(
+        val generation: Long,
+        val connectionGeneration: Long,
+        val result: Deferred<CanonicalRefreshResult>,
+    )
+
+    // 同会话的同时刷新共用网络请求。任务归 Repository 所有，某个等候者取消不影响其他等候者。
+    private var inFlightRefresh: InFlightRefresh? = null
+
     private suspend fun refreshCanonical(
         expectedChatId: String? = null,
         expectedGeneration: Long? = null,
+        afterRealtimeEvent: Boolean = false,
+    ): CanonicalRefreshResult {
+        val result = synchronized(timelineWriterLock) {
+            val current = mutableState.value
+            if (current.sessionKey == null ||
+                (expectedChatId != null && current.chatId != expectedChatId) ||
+                (expectedGeneration != null && cacheRestoreGeneration != expectedGeneration)
+            ) return CanonicalRefreshResult.Ignored
+            val generation = cacheRestoreGeneration
+            val connectionGeneration = transport.state.value.canonicalRefreshGeneration
+            // 终态/元数据事件到达前发出的请求可能只有旧快照，不能被该事件的补读复用。
+            inFlightRefresh?.takeIf {
+                !afterRealtimeEvent && it.generation == generation &&
+                    it.connectionGeneration == connectionGeneration && !it.result.isCompleted
+            }?.result
+                ?: scope.async(start = CoroutineStart.LAZY) {
+                    fetchCanonical(current.chatId, generation)
+                }.also { task ->
+                    inFlightRefresh = InFlightRefresh(generation, connectionGeneration, task)
+                    task.invokeOnCompletion {
+                        synchronized(timelineWriterLock) {
+                            if (inFlightRefresh?.result === task) inFlightRefresh = null
+                        }
+                    }
+                }
+        }
+        return result.await()
+    }
+
+    private suspend fun fetchCanonical(
+        expectedChatId: String?,
+        expectedGeneration: Long,
     ): CanonicalRefreshResult = canonicalRefreshMutex.withLock {
         // 请求身份和打开代次必须在同一时间线锁内采集；A → B → A 后标识可能完全相同。
         val request = synchronized(timelineWriterLock) {
             val current = mutableState.value
             val key = current.sessionKey ?: return@withLock CanonicalRefreshResult.Ignored
             if ((expectedChatId != null && current.chatId != expectedChatId) ||
-                (expectedGeneration != null && cacheRestoreGeneration != expectedGeneration)
+                cacheRestoreGeneration != expectedGeneration
             ) return@withLock CanonicalRefreshResult.Ignored
             CanonicalRequest(key, current.chatId, profileProvider.currentProfileId(), cacheRestoreGeneration)
         }
         val (session, chatId, requestProfileId, requestCacheRestoreGeneration) = request
         try {
-            val payload = sessionLoader.loadThread(session, before = null, latest = true)
+            val payload = sessionLoader.loadThread(session, before = null, latest = true, generation = requestCacheRestoreGeneration)
             // 会话在请求期间切换时，旧响应既不能写回，也不能被恢复协调器当成成功确认。
             if (!isCurrentCanonicalRequest(request)) {
                 return@withLock CanonicalRefreshResult.Ignored
@@ -1176,6 +1350,8 @@ class DefaultChatRepository @Inject constructor(
                     val canonicalTurns = canonicalPayload.messages.mapNotNullTo(mutableSetOf(), UiMessage::turnId)
                     val completedTurns = canonicalPayload.completedTurnIds.orEmpty().toSet()
                     canonicalCompletedTurnIds.addAll(completedTurns)
+                    recordDeliveredTurnsLocked(canonicalPayload.messages.filter { it.role == "user" }.mapNotNull(UiMessage::turnId) +
+                        completedTurns + listOfNotNull(canonicalPayload.activeTurnId))
                     (canonicalTurns + completedTurns).forEach(optimistic::remove)
 
                     // active/incomplete canonical 可能落后于已接收的 WebSocket delta，不能仅因 canonical
@@ -1330,6 +1506,7 @@ class DefaultChatRepository @Inject constructor(
         synchronized(timelineWriterLock) {
             val eventChat = event.chatIdOrNull() ?: return
             if (eventChat != mutableState.value.chatId) return
+            if (event is InboundEvent.MessageAccepted) recordDeliveredTurnsLocked(listOf(event.turnId))
             handleCurrentChatEvent(event, eventChat, cacheRestoreGeneration)
         }
     }
@@ -1371,7 +1548,7 @@ class DefaultChatRepository @Inject constructor(
                 publishLocked()
                 scope.launch {
                     delay(250)
-                    refreshCanonical(expectedChatId = eventChat, expectedGeneration = generation)
+                    refreshCanonical(expectedChatId = eventChat, expectedGeneration = generation, afterRealtimeEvent = true)
                 }
             }
 
@@ -1397,7 +1574,7 @@ class DefaultChatRepository @Inject constructor(
                 // 完成落盘，并与 turn_end 路径共用串行 refresh，避免并发快照互相覆盖。
                 scope.launch {
                     delay(250)
-                    refreshCanonical(expectedChatId = eventChat, expectedGeneration = generation)
+                    refreshCanonical(expectedChatId = eventChat, expectedGeneration = generation, afterRealtimeEvent = true)
                 }
             }
 
@@ -1422,7 +1599,7 @@ class DefaultChatRepository @Inject constructor(
                 // Gateway 在持久化回复后广播 thread 更新；即使没有收到流式帧或 turn_end，
                 // 当前会话也应收敛到规范历史。metadata 通知不触发聊天内容请求。
                 if (event.scope == "thread") {
-                    scope.launch { refreshCanonical(expectedChatId = eventChat, expectedGeneration = generation) }
+                    scope.launch { refreshCanonical(expectedChatId = eventChat, expectedGeneration = generation, afterRealtimeEvent = true) }
                 }
                 event.workspaceScope?.let { canonicalScope ->
                     // SessionUpdated 与会话切换可能在不同线程交错，只允许修改最新状态的 workspace 字段。
@@ -1447,7 +1624,7 @@ class DefaultChatRepository @Inject constructor(
                 publishLocked()
                 scope.launch {
                     delay(250)
-                    refreshCanonical(expectedChatId = eventChat, expectedGeneration = generation)
+                    refreshCanonical(expectedChatId = eventChat, expectedGeneration = generation, afterRealtimeEvent = true)
                 }
             }
 
@@ -1460,7 +1637,7 @@ class DefaultChatRepository @Inject constructor(
                 publishLocked()
                 scope.launch {
                     delay(250)
-                    refreshCanonical(expectedChatId = eventChat, expectedGeneration = generation)
+                    refreshCanonical(expectedChatId = eventChat, expectedGeneration = generation, afterRealtimeEvent = true)
                 }
             }
 
@@ -1546,7 +1723,8 @@ class DefaultChatRepository @Inject constructor(
         if (!relevant) return
 
         when (error) {
-            is TransportError.DeliveryUnknown -> publishTransportError(error.turnId, error.toString())
+            // 送达结果由 awaitAcceptance 对账后反馈，避免核对期间弹出误导性的失败信息。
+            is TransportError.DeliveryUnknown -> Unit
             is TransportError.MessageTooBig -> publishTransportError(error.turnId, error.toString())
             is TransportError.TurnRejected -> {
                 // 相同拒绝还会作为 InboundEvent.Error 到达；UI 错误只由事件链路决定，避免
@@ -1596,6 +1774,8 @@ class DefaultChatRepository @Inject constructor(
     /** 调用方持有时间线写锁；会话切换必须一次性清空所有可变时间线结构。 */
     private fun clearTimelineLocked() {
         cacheRestoreGeneration += 1L
+        inFlightRefresh?.result?.cancel()
+        inFlightRefresh = null
         remoteCanonicalGeneration = null
         // 会话切换后可见时间线不再对应上一个 settled 快照；若不清除该标记，B 会话的
         // 远端内容恰好与 A 会话相等时可能错误跳过提交。
@@ -1604,6 +1784,7 @@ class DefaultChatRepository @Inject constructor(
         canonicalLineageGeneration += 1L
         canonical.clear()
         canonicalCompletedTurnIds.clear()
+        deliveredTurns.value = emptySet()
         optimistic.clear()
         sideChannelTurnIds.clear()
         locallyHandledAcceptanceFailures.clear()
@@ -1706,13 +1887,18 @@ private enum class LocalDeliveryState {
 
 private data class PendingLocalSend(
     val result: MessageSendResult,
+    val chatId: String,
+    val generation: Long,
+    val queued: Boolean,
 )
 
 /** 停止请求携带完整会话身份，用于隔离切换会话、reset 与迟到失败回调。 */
-private data class StopTurnRequest(
+class StopTurnRequest internal constructor(
     val sessionKey: String?,
     val chatId: String,
     val turnId: String,
+    val connectionGeneration: Long,
+    val sessionGeneration: Long,
 )
 
 private const val MAX_HANDLED_ACCEPTANCE_FAILURES = 64

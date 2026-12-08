@@ -3,13 +3,14 @@
 import com.nanobot.android.core.model.AutomationUpdatePayload
 import com.nanobot.android.core.model.AutomationsPayload
 import com.nanobot.android.core.network.GatewayApiClient
+import com.nanobot.android.core.network.GatewayMutation
+import com.nanobot.android.core.network.GatewayRead
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import java.net.URLEncoder
 import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -59,26 +60,12 @@ class DefaultAutomationsRepository @Inject constructor(
     }
 
     override suspend fun action(action: String, id: String) = mutate(id) {
-        api.get(
-            "/api/webui/automations/$action",
-            mapOf("id" to id),
-        )
+        api.mutate(GatewayMutation.automation(action), mapOf("id" to id))
     }
 
     override suspend fun update(id: String, values: AutomationUpdatePayload) = mutate(id) {
-        // 服务端使用 JavaScript `decodeURIComponent` 等价的 `unquote` 解码，
-        // 而 URLEncoder 默认把空格编码为 `+`；这里改成 `%20`，避免名称、消息
-        // 中的普通空格在服务端被错误还原成加号。
-        val encodedValues = URLEncoder.encode(
-            api.encode(values, AutomationUpdatePayload.serializer()),
-            "UTF-8",
-        ).replace("+", "%20")
-        api.request(
-            "/api/webui/automations/update",
-            AutomationsPayload.serializer(),
-            query = mapOf("id" to id),
-            headers = mapOf("X-Nanobot-Automation-Values" to encodedValues),
-        )
+        // 调度结构直接作为 Gateway 的 values 对象传输，不再编码为 HTTP 头。
+        api.mutate(GatewayMutation.AUTOMATION_UPDATE, mapOf("id" to id, "values" to api.payload(values, AutomationUpdatePayload.serializer())))
     }
 
     private suspend fun mutate(
@@ -131,7 +118,7 @@ class DefaultAutomationsRepository @Inject constructor(
         val before = mutable.value
         mutable.value = before.copy(loading = true, error = null)
         try {
-            val payload = api.get<AutomationsPayload>("/api/webui/automations")
+            val payload = api.read<AutomationsPayload>(GatewayRead.AUTOMATIONS)
             if (sessionGeneration.get() == expectedSession) {
                 mutable.value = mutable.value.copy(
                     payload = payload,

@@ -6,17 +6,11 @@ import kotlin.math.floor
 internal const val DEFAULT_MAX_ATTACHMENT_COUNT = 4
 internal const val DEFAULT_MAX_FILE_BYTES = 6L * 1024 * 1024
 internal const val DEFAULT_MAX_TOTAL_BYTES = 24L * 1024 * 1024
-internal const val DEFAULT_MAX_FRAME_BYTES = 36L * 1024 * 1024
-internal const val DEFAULT_ENVELOPE_RESERVE_BYTES = 64L * 1024
-internal const val DEFAULT_MAX_TEXT_BYTES = 64L * 1024
 
 data class AttachmentPolicyLimits(
     val maxCount: Int,
     val maxFileBytes: Long,
     val maxTotalBytes: Long,
-    val maxFrameBytes: Long,
-    val envelopeReserveBytes: Long,
-    val maxTextBytes: Long,
 )
 
 internal fun positiveLimit(value: Long?, fallback: Long): Long =
@@ -26,16 +20,7 @@ internal fun ingressLimits(limits: WebUiIngressLimits?): AttachmentPolicyLimits 
     maxCount = positiveLimit(limits?.attachments?.maxCount?.toLong(), DEFAULT_MAX_ATTACHMENT_COUNT.toLong()).toInt(),
     maxFileBytes = positiveLimit(limits?.attachments?.maxFileBytes, DEFAULT_MAX_FILE_BYTES),
     maxTotalBytes = positiveLimit(limits?.attachments?.maxTotalBytes, DEFAULT_MAX_TOTAL_BYTES),
-    maxFrameBytes = positiveLimit(limits?.transport?.maxFrameBytes?.toLong(), DEFAULT_MAX_FRAME_BYTES),
-    envelopeReserveBytes = positiveLimit(
-        limits?.transport?.envelopeReserveBytes?.toLong(),
-        DEFAULT_ENVELOPE_RESERVE_BYTES,
-    ),
-    maxTextBytes = positiveLimit(limits?.message?.maxTextBytes?.toLong(), DEFAULT_MAX_TEXT_BYTES),
 )
-
-internal fun attachmentPayloadBudget(limits: AttachmentPolicyLimits): Long =
-    (limits.maxFrameBytes - limits.envelopeReserveBytes - limits.maxTextBytes).coerceAtLeast(0)
 
 internal fun decodedBase64Bytes(base64: String): Long {
     val padding = when {
@@ -45,9 +30,6 @@ internal fun decodedBase64Bytes(base64: String): Long {
     }
     return (floor(base64.length * 3.0 / 4.0).toLong() - padding).coerceAtLeast(0)
 }
-
-internal fun projectedDataUrlBytes(mime: String, decodedBytes: Long): Long =
-    "data:$mime;base64,".length + 4L * ((decodedBytes + 2L) / 3L)
 
 private val documentMimeByExtension = mapOf(
     ".pdf" to "application/pdf",
@@ -126,28 +108,20 @@ internal fun validateEncodedAttachment(
     current: List<ComposerAttachment>,
     candidate: ComposerAttachment,
     limits: AttachmentPolicyLimits,
-): String? = validateEncodedAttachmentMetrics(
-    currentCount = current.size,
-    currentDecodedBytes = current.sumOf(ComposerAttachment::bytes),
-    currentWireBytes = current.sumOf { it.outbound.dataUrl.length.toLong() },
-    candidateDecodedBytes = candidate.bytes,
-    candidateWireBytes = candidate.outbound.dataUrl.length.toLong(),
-    limits = limits,
-)
+): String? =
+    validateEncodedAttachmentMetrics(current.size, current.sumOf(ComposerAttachment::bytes), candidate.bytes, limits)
 
 internal fun validateEncodedAttachmentMetrics(
     currentCount: Int,
     currentDecodedBytes: Long,
-    currentWireBytes: Long,
     candidateDecodedBytes: Long,
-    candidateWireBytes: Long,
     limits: AttachmentPolicyLimits,
 ): String? {
+    // 二进制上传按原始字节限制；消息帧只含引用，由 Transport 检查实际序列化后的尺寸。
     if (currentCount >= limits.maxCount) return "too_many_attachments"
     if (candidateDecodedBytes <= 0) return "empty_file"
     if (candidateDecodedBytes > limits.maxFileBytes) return "too_large"
     if (currentDecodedBytes + candidateDecodedBytes > limits.maxTotalBytes) return "total_too_large"
-    if (currentWireBytes + candidateWireBytes > attachmentPayloadBudget(limits)) return "transport_too_large"
     return null
 }
 

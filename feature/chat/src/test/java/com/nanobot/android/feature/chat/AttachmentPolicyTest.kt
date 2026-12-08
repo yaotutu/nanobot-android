@@ -31,30 +31,22 @@ class AttachmentPolicyTest {
     fun `calculates encoded sizes and safe ingress defaults`() {
         assertEquals(3L, decodedBase64Bytes("YWJj"))
         assertEquals(1L, decodedBase64Bytes("YQ=="))
-        assertEquals("data:text/plain;base64,".length + 4L, projectedDataUrlBytes("text/plain", 3))
         assertEquals(12L, positiveLimit(-1, 12))
         val limits = ingressLimits(null)
-        assertEquals(
-            limits.maxFrameBytes - limits.envelopeReserveBytes - limits.maxTextBytes,
-            attachmentPayloadBudget(limits),
-        )
         assertTrue(limits.maxCount > 0)
     }
     @Test
-    fun `rejects empty per-file total and frame overflow in stable order`() {
+    fun `rejects empty per-file and total overflow in stable order`() {
         val limits = AttachmentPolicyLimits(
             maxCount = 2,
             maxFileBytes = 10,
             maxTotalBytes = 16,
-            maxFrameBytes = 100,
-            envelopeReserveBytes = 10,
-            maxTextBytes = 20,
         )
-        assertEquals("empty_file", validateEncodedAttachmentMetrics(0, 0, 0, 0, 0, limits))
-        assertEquals("too_large", validateEncodedAttachmentMetrics(0, 0, 0, 11, 20, limits))
-        assertEquals("total_too_large", validateEncodedAttachmentMetrics(1, 10, 20, 7, 12, limits))
-        assertEquals("transport_too_large", validateEncodedAttachmentMetrics(1, 5, 65, 5, 6, limits))
-        assertEquals("too_many_attachments", validateEncodedAttachmentMetrics(2, 0, 0, 1, 1, limits))
+        assertEquals("empty_file", validateEncodedAttachmentMetrics(0, 0, 0, limits))
+        assertEquals("too_large", validateEncodedAttachmentMetrics(0, 0, 11, limits))
+        assertEquals("total_too_large", validateEncodedAttachmentMetrics(1, 10, 7, limits))
+        assertNull(validateEncodedAttachmentMetrics(1, 5, 5, limits))
+        assertEquals("too_many_attachments", validateEncodedAttachmentMetrics(2, 0, 1, limits))
     }
 
     @Test

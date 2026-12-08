@@ -60,7 +60,7 @@ class ChatRepositoryLoaderTest {
                         """{"commands":[{"command":"help","title":"Help","description":"help","icon":"x","lifecycle":"agent_turn"}]}""",
                     )
                     // 技能端点故意失败；其余目录仍应被解析并交给 Repository 选择性写回。
-                    ComposerCatalogLoader.COMPOSER_SKILLS_PATH -> MockResponse().setResponseCode(500)
+                    "/api/webui/skills" -> MockResponse().setResponseCode(500)
                     "/api/settings/cli-apps" -> jsonResponse("""{"apps":[]}""")
                     "/api/settings/mcp-presets" -> jsonResponse("""{"presets":[]}""")
                     "/api/settings" -> jsonResponse("{}")
@@ -76,6 +76,28 @@ class ChatRepositoryLoaderTest {
         assertTrue(result.mcpPresets?.isEmpty() == true)
         assertTrue(result.settings != null)
         assertFalse(result.complete)
+    }
+
+    @Test
+    fun `latest thread reuses ETag only within same session generation`() = runBlocking {
+        val body = """{"schemaVersion":1,"active_turn_id":"turn-1","messages":[],"page":{"before_cursor":"older","has_more_before":true}}"""
+        val etag = "\"thread-1\""
+        server.enqueue(jsonResponse(body).setHeader("ETag", etag))
+        server.enqueue(MockResponse().setResponseCode(304))
+        server.enqueue(jsonResponse(body))
+        val loader = ChatSessionLoader(api)
+
+        val first = loader.loadThread("webui:test", before = null, latest = true, generation = 1)
+        val reused = loader.loadThread("webui:test", before = null, latest = true, generation = 1)
+        loader.loadThread("webui:test", before = null, latest = true, generation = 2)
+
+        // 304 延续 active turn 和分页信息。重新打开时即使会话名相同，也不得复用旧验证器。
+        assertEquals("turn-1", reused?.activeTurnId)
+        assertEquals("older", reused?.page?.beforeCursor)
+        assertTrue(first === reused)
+        assertEquals(null, server.takeRequest().getHeader("If-None-Match"))
+        assertEquals(etag, server.takeRequest().getHeader("If-None-Match"))
+        assertEquals(null, server.takeRequest().getHeader("If-None-Match"))
     }
 
     @Test

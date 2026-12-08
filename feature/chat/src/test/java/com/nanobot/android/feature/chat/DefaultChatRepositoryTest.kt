@@ -27,6 +27,8 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -657,6 +659,117 @@ class DefaultChatRepositoryTest {
     }
 
     @Test
+    fun `late new chat receipt cannot replace a session opened again`() = runBlocking {
+        val creation = CompletableDeferred<WebSocket>()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse =
+                if (request.path?.substringBefore('?') == "/ws") {
+                    MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
+                        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                            webSocket.close(code, reason)
+                        }
+                        override fun onMessage(webSocket: WebSocket, text: String) {
+                            val type = json.parseToJsonElement(text).jsonObject["type"]?.jsonPrimitive?.content
+                            if (type == "new_chat") creation.complete(webSocket)
+                        }
+                    })
+                } else MockResponse().setResponseCode(404)
+        }
+        val repository = newRepository()
+        transport.connect()
+        withTimeout(2_000) { transport.state.first { it.status == TransportStatus.OPEN } }
+        repository.openSession("webui:a", "a")
+        val creating = async { runCatching { repository.newChat() } }
+        val socket = withTimeout(2_000) { creation.await() }
+
+        // 同一个 key 再次打开已经是另一代选择，仍不能接受旧创建回执。
+        repository.openSession("webui:b", "b")
+        repository.openSession("webui:a", "a")
+        socket.send("""{"event":"attached","chat_id":"stale-created"}""")
+
+        assertEquals("session_changed", withTimeout(2_000) { creating.await() }.exceptionOrNull()?.message)
+        assertEquals("webui:a", repository.state.value.sessionKey)
+    }
+
+    @Test
+    fun `queued upload never sends before accepted preconditions and old stop cannot cross reconnect`() = runBlocking {
+        val activeTurn = AtomicReference("turn-a")
+        val uploadCount = AtomicInteger()
+        val emittedMessages = AtomicInteger()
+        val secondUploadStarted = CountDownLatch(1)
+        val finishUpload = CountDownLatch(1)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path?.substringBefore('?')) {
+                "/ws" -> MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
+                    override fun onOpen(webSocket: WebSocket, response: okhttp3.Response) {
+                        webSocket.send("""{"event":"ready","chat_id":"default","client_id":"test",
+                            "upload":{"path":"/api/attachments","token":"upload-test"}}""")
+                    }
+                    override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                        webSocket.close(code, reason)
+                    }
+                    override fun onMessage(webSocket: WebSocket, text: String) {
+                        val frame = json.parseToJsonElement(text).jsonObject
+                        if (frame["type"]?.jsonPrimitive?.content == "message") {
+                            emittedMessages.incrementAndGet()
+                            val turnId = frame.getValue("turn_id").jsonPrimitive.content
+                            webSocket.send("""{"event":"error","chat_id":"a","turn_id":"$turnId","detail":"send_rejected"}""")
+                        }
+                    }
+                })
+                "/api/attachments" -> if (uploadCount.incrementAndGet() == 1) {
+                    MockResponse().setResponseCode(413)
+                } else {
+                    secondUploadStarted.countDown()
+                    if (finishUpload.await(3, TimeUnit.SECONDS)) jsonResponse("""{"reference":"staged"}""")
+                    else MockResponse().setResponseCode(503)
+                }
+                "/api/sessions/webui%3Aa/webui-thread" -> jsonResponse(
+                    """{"schemaVersion":1,"sessionKey":"webui:a","active_turn_id":"${activeTurn.get()}","messages":[]}""",
+                )
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        val repository = newRepository()
+        transport.connect()
+        withTimeout(2_000) { transport.state.first { it.status == TransportStatus.OPEN } }
+        repository.openSession("webui:a", "a")
+        awaitState { it.activeTurnId == "turn-a" }
+        val options = ChatSendOptions(continueActiveTurn = true, sessionGuard = ChatSessionGuard("webui:a", "a"),
+            persistedTurnId = "queue-id", expectedActiveTurnId = "turn-a")
+        val attachments = listOf(OutboundMedia("data:text/plain;base64,YQ==", "test.txt"))
+        assertEquals(ChatSendOutcome.NotAccepted("attachment_upload_failed_413"),
+            repository.send("guide", attachments, options = options))
+
+        // 上传过程中另一个回合成为活动回合，不能把旧补充消息送进新回合。
+        val sending = async(kotlinx.coroutines.Dispatchers.IO) { repository.send("guide", attachments, options = options) }
+        try {
+            assertTrue(secondUploadStarted.await(2, TimeUnit.SECONDS))
+            activeTurn.set("turn-b")
+            repository.refresh()
+            awaitState { it.activeTurnId == "turn-b" }
+        } finally {
+            finishUpload.countDown()
+        }
+        assertEquals(ChatSendOutcome.NotAccepted("queue_turn_changed"), withTimeout(2_000) { sending.await() })
+
+        assertEquals(0, emittedMessages.get())
+        // 明确拒绝也可重新排队；时间线错误不能把队列的手动发送入口禁用。
+        assertEquals(ChatSendOutcome.NotAccepted("send_rejected"), repository.send(
+            "guide", attachments, options = options.copy(expectedActiveTurnId = "turn-b"),
+        ))
+        assertNull(repository.state.value.error)
+
+        val stop = checkNotNull(repository.captureStopRequest())
+        transport.reconnect()
+        withTimeout(3_000) {
+            transport.state.first { it.status == TransportStatus.OPEN && it.canonicalRefreshGeneration != stop.connectionGeneration }
+        }
+        assertFalse(repository.stop(stop))
+        assertEquals(1, emittedMessages.get())
+    }
+
+    @Test
     fun `first send after switching draft workspace creates chat and emits message`() = runBlocking {
         val selectedScope = WorkspaceScope(
             projectPath = "/Users/test/projects/selected",
@@ -996,6 +1109,54 @@ class DefaultChatRepositoryTest {
     }
 
     @Test
+    fun `lost acceptance is confirmed by original turn in gateway history without resending`() = runBlocking {
+        val receivedTurn = AtomicReference<String?>(null)
+        val messageCount = AtomicInteger()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.path?.substringBefore('?') == "/ws" ->
+                    MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
+                        override fun onMessage(webSocket: WebSocket, text: String) {
+                            val frame = json.parseToJsonElement(text).jsonObject
+                            if (frame["type"]?.jsonPrimitive?.content != "message") return
+                            messageCount.incrementAndGet()
+                            receivedTurn.set(frame.getValue("turn_id").jsonPrimitive.content)
+                            // 服务端记录原回合后关闭连接，不回写 acceptance，模拟移动网络丢失回执。
+                            webSocket.close(1000, "lost_ack")
+                        }
+
+                        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                            webSocket.close(code, reason)
+                        }
+                    })
+                request.path?.substringBefore('?')?.endsWith("/webui-thread") == true -> {
+                    val turnId = receivedTurn.get()
+                    jsonResponse(
+                        """{"schemaVersion":1,"sessionKey":"webui:lost","messages":[
+                            {"id":"history","role":"user","content":"history","createdAt":1,
+                             "turnId":${turnId?.let { json.encodeToString(kotlinx.serialization.serializer<String>(), it) } ?: "null"}}
+                        ]}""",
+                    )
+                }
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+
+        val repository = newRepository()
+        transport.connect()
+        withTimeout(2_000) { transport.state.first { it.status == TransportStatus.OPEN } }
+        repository.openSession("webui:lost", "lost")
+        awaitState { it.sessionKey == "webui:lost" && !it.loading }
+
+        val outcome = withTimeout(10_000) {
+            repository.send("confirm this message", options = ChatSendOptions(retainFailureInTimeline = false))
+        }
+        assertEquals(ChatSendOutcome.Accepted, outcome)
+        assertEquals(1, messageCount.get())
+        assertTrue(repository.state.value.failedMessageIds.isEmpty())
+    }
+
+    @Test
     fun `rejected send remains failed and retry preserves original payload without duplicates`() = runBlocking {
         val socketRef = AtomicReference<WebSocket>()
         val socketOpened = CountDownLatch(1)
@@ -1005,12 +1166,18 @@ class DefaultChatRepositoryTest {
             object : WebSocketListener() {
                 override fun onOpen(webSocket: WebSocket, response: okhttp3.Response) {
                     socketRef.set(webSocket)
+                    webSocket.send("""{"event":"ready","chat_id":"default","client_id":"mock",
+                        "upload":{"path":"/api/attachments","token":"test-upload"}}""")
                     socketOpened.countDown()
                 }
 
                 override fun onMessage(webSocket: WebSocket, text: String) {
                     val frame = json.parseToJsonElement(text).jsonObject
                     if (frame["type"]?.jsonPrimitive?.content != "message") return
+                    // 聊天帧只携带引用；二进制正文在独立 HTTP 请求中验证。
+                    val attachment = (frame.getValue("media") as kotlinx.serialization.json.JsonArray).single().jsonObject
+                    assertEquals("staged-video", attachment.getValue("reference").jsonPrimitive.content)
+                    assertFalse("data_url" in attachment)
                     val chatId = frame.getValue("chat_id").jsonPrimitive.content
                     val turnId = frame.getValue("turn_id").jsonPrimitive.content
                     if (messageCount.incrementAndGet() == 1) {
@@ -1034,6 +1201,12 @@ class DefaultChatRepositoryTest {
                     when {
                         request.path?.substringBefore('?') == "/ws" ->
                             MockResponse().withWebSocketUpgrade(webSocketListener)
+                        request.path == "/api/attachments" -> {
+                            assertEquals("Bearer test-upload", request.getHeader("Authorization"))
+                            assertEquals("clip.mp4", request.getHeader("X-Attachment-Name"))
+                            assertEquals(3L, request.bodySize)
+                            jsonResponse("""{"reference":"staged-video"}""")
+                        }
                         request.path?.substringBefore('?')?.endsWith("/webui-thread") == true ->
                             jsonResponse(
                                 threadPayload(

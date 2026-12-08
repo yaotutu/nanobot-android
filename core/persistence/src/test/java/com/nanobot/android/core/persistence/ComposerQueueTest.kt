@@ -10,6 +10,17 @@ class ComposerQueueTest {
     private val queue = ComposerQueue(listOf(first, second))
 
     @Test
+    fun knownUnsentReturnsOnlyClaimedHeadAndRequiresManualRetry() {
+        val first = ComposerQueueItem("first", ComposerDraftPayload("one", 3), autoSend = true)
+        val next = ComposerQueueItem("next", ComposerDraftPayload("two", 3), autoSend = true)
+        val queue = ComposerQueue(listOf(first, next)).claimHead(first.id)
+
+        // 失败后保留顺序和内容，同时断开自动触发，避免上传失败造成持续重试。
+        assertEquals(listOf(first.copy(autoSend = false), next), queue.releaseUnsent(first.id, true).items)
+        assertEquals(queue, queue.releaseUnsent(next.id, true))
+    }
+
+    @Test
     fun recoveredInflightBlocksTheQueueUntilConfirmed() {
         // 用序列化往返模拟内存清空：恢复不能把未收到回执的首项当成可重发记录。
         val encoded = Json.encodeToString(ComposerQueue.serializer(), queue.claimHead(first.id))

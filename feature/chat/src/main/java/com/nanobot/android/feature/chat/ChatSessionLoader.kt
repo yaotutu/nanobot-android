@@ -1,11 +1,10 @@
 package com.nanobot.android.feature.chat
 
-import com.nanobot.android.core.model.AutomationsPayload
 import com.nanobot.android.core.model.SessionAutomationJob
 import com.nanobot.android.core.model.WebUiThreadPayload
+import com.nanobot.android.core.network.ConditionalGatewayResponse
 import com.nanobot.android.core.network.GatewayApiClient
 import com.nanobot.android.core.network.GatewayException
-import java.net.URLEncoder
 
 /**
  * Chat 会话只读 HTTP 数据源，集中维护 sessionKey 的 path-segment 编码和分页协议。
@@ -14,10 +13,14 @@ import java.net.URLEncoder
 internal class ChatSessionLoader(
     private val api: GatewayApiClient,
 ) {
+    // latest 由 Repository 串行调用；分页独立读取，不能覆盖 latest 的验证器。
+    private var latestCache: LatestThread? = null
+
     suspend fun loadThread(
         sessionKey: String,
         before: String?,
         latest: Boolean,
+        generation: Long? = null,
     ): WebUiThreadPayload? {
         val query = buildMap<String, Any?> {
             put("limit", if (latest) 160 else 120)
@@ -25,24 +28,31 @@ internal class ChatSessionLoader(
             if (before != null) put("before", before)
         }
         return try {
-            // 在 HTTP 边界统一新旧快照，避免空 messages 被误认为服务端没有历史。
-            api.request(
-                path = "/api/sessions/${sessionKey.pathEncoded()}/webui-thread",
-                deserializer = WebUiThreadPayload.serializer(),
-                query = query,
-            ).projectMessages()
+            if (latest && generation != null) {
+                val cached = latestCache?.takeIf { it.sessionKey == sessionKey && it.generation == generation }
+                val response = api.readThread(sessionKey, query, cached?.response)
+                if (cached != null && response === cached.response) return cached.projected
+                val projected = response.value.projectMessages()
+                latestCache = LatestThread(sessionKey, generation, response, projected)
+                projected
+            } else {
+                api.readThread(sessionKey, query).value.projectMessages()
+            }
         } catch (error: GatewayException.Http) {
             // WebUI 用 404 表示该会话尚无可读取的规范线程；其他 HTTP 错误必须继续上抛。
-            if (error.status == 404) null else throw error
+            if (error.status != 404) throw error
+            if (latest && generation != null) latestCache = null
+            null
         }
     }
 
-    suspend fun loadAutomations(sessionKey: String): List<SessionAutomationJob> =
-        api.request(
-            path = "/api/sessions/${sessionKey.pathEncoded()}/automations",
-            deserializer = AutomationsPayload.serializer(),
-        ).jobs
-}
+    private data class LatestThread(
+        val sessionKey: String,
+        val generation: Long,
+        val response: ConditionalGatewayResponse<WebUiThreadPayload>,
+        val projected: WebUiThreadPayload,
+    )
 
-internal fun String.pathEncoded(): String =
-    URLEncoder.encode(this, Charsets.UTF_8.name()).replace("+", "%20")
+    suspend fun loadAutomations(sessionKey: String): List<SessionAutomationJob> =
+        api.readSessionAutomations(sessionKey).jobs
+}

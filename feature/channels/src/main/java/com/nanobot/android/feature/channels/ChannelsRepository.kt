@@ -5,7 +5,8 @@ import com.nanobot.android.core.model.ChannelConnectPayload
 import com.nanobot.android.core.model.ChannelValidationPayload
 import com.nanobot.android.core.model.NanobotFeaturesPayload
 import com.nanobot.android.core.network.GatewayApiClient
-import java.net.URLEncoder
+import com.nanobot.android.core.network.GatewayMutation
+import com.nanobot.android.core.network.GatewayRead
 import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -131,8 +132,8 @@ class DefaultChannelsRepository @Inject constructor(
 
     override suspend fun setEnabled(name: String, enabled: Boolean, instanceId: String?) {
         mutate(channelActionKey(name, instanceId)) { session ->
-            val payload = api.get<NanobotFeaturesPayload>(
-                "/api/settings/nanobot-features/${if (enabled) "enable" else "disable"}",
+            val payload = api.mutate<NanobotFeaturesPayload>(
+                if (enabled) GatewayMutation.SETTINGS_FEATURE_ENABLE else GatewayMutation.SETTINGS_FEATURE_DISABLE,
                 mapOf("name" to name, "instance_id" to instanceId),
             )
             updateIfSession(session) { it.copy(payload = payload) }
@@ -146,11 +147,10 @@ class DefaultChannelsRepository @Inject constructor(
         instanceId: String?,
     ) {
         mutate(channelActionKey(name, instanceId)) { session ->
-            val result = api.request(
-                "/api/settings/channels/configure",
+            val result = api.mutate(
+                GatewayMutation.SETTINGS_CHANNEL_CONFIGURE,
                 ChannelConfigurePayload.serializer(),
-                query = mapOf("name" to name, "enable" to enable, "instance_id" to instanceId),
-                headers = mapOf("X-Nanobot-Channel-Values" to json.encodeToString(values)),
+                values = mapOf("name" to name, "enable" to enable, "instance_id" to instanceId) + ("values" to values),
             )
             result.nanobotFeatures?.let { updated ->
                 updateIfSession(session) { it.copy(payload = updated) }
@@ -165,12 +165,10 @@ class DefaultChannelsRepository @Inject constructor(
     ): ChannelValidationPayload? = mutate(channelActionKey(name, instanceId)) { session ->
         // 官方 WebUI 的 Save & enable 是 validate -> configure 的两阶段流程。
         // 这样缺少凭据或检查失败时，不会先把频道错误地启用起来。
-        val encodedValues = json.encodeToString(values)
-        val validation = api.request(
-            "/api/settings/channels/validate",
-            ChannelValidationPayload.serializer(),
-            query = mapOf("name" to name, "instance_id" to instanceId),
-            headers = mapOf("X-Nanobot-Channel-Values" to encodedValues),
+        val validation = api.mutate(
+                GatewayMutation.SETTINGS_CHANNEL_VALIDATE,
+                ChannelValidationPayload.serializer(),
+                values = mapOf("name" to name, "instance_id" to instanceId) + ("values" to values),
         )
         val key = channelConnectionKey(name, instanceId)
         updateIfSession(session) {
@@ -178,11 +176,10 @@ class DefaultChannelsRepository @Inject constructor(
         }
         if (!validation.canEnable || !isCurrent(session)) return@mutate validation
 
-        val result = api.request(
-            "/api/settings/channels/configure",
-            ChannelConfigurePayload.serializer(),
-            query = mapOf("name" to name, "enable" to true, "instance_id" to instanceId),
-            headers = mapOf("X-Nanobot-Channel-Values" to encodedValues),
+        val result = api.mutate(
+                GatewayMutation.SETTINGS_CHANNEL_CONFIGURE,
+                ChannelConfigurePayload.serializer(),
+                values = mapOf("name" to name, "enable" to true, "instance_id" to instanceId) + ("values" to values),
         )
         result.nanobotFeatures?.let { updated ->
             updateIfSession(session) { it.copy(payload = updated) }
@@ -192,11 +189,10 @@ class DefaultChannelsRepository @Inject constructor(
 
     override suspend fun validate(name: String, values: Map<String, String>, instanceId: String?) {
         mutate(channelActionKey(name, instanceId)) { session ->
-            val result = api.request(
-                "/api/settings/channels/validate",
+            val result = api.mutate(
+                GatewayMutation.SETTINGS_CHANNEL_VALIDATE,
                 ChannelValidationPayload.serializer(),
-                query = mapOf("name" to name, "instance_id" to instanceId),
-                headers = mapOf("X-Nanobot-Channel-Values" to json.encodeToString(values)),
+                values = mapOf("name" to name, "instance_id" to instanceId) + ("values" to values),
             )
             updateIfSession(session) {
                 it.copy(
@@ -211,9 +207,9 @@ class DefaultChannelsRepository @Inject constructor(
         name: String,
         instanceId: String?,
     ): ChannelConnectPayload? = mutate(channelConnectKey(name, instanceId)) { session ->
-        val result = api.get<ChannelConnectPayload>(
-            "/api/settings/channels/${name.path()}/connect/start",
-            mapOf("instance_id" to instanceId),
+        val result = api.mutate<ChannelConnectPayload>(
+            GatewayMutation.SETTINGS_CHANNEL_CONNECT_START,
+            mapOf("channel" to name, "instance_id" to instanceId),
         )
         updateConnection(session, name, instanceId, result)
         result
@@ -224,9 +220,9 @@ class DefaultChannelsRepository @Inject constructor(
         sessionId: String,
         instanceId: String?,
     ): ChannelConnectPayload? = mutate(channelConnectKey(name, instanceId)) { session ->
-        val result = api.get<ChannelConnectPayload>(
-            "/api/settings/channels/${name.path()}/connect/poll",
-            mapOf("session_id" to sessionId),
+        val result = api.mutate<ChannelConnectPayload>(
+            GatewayMutation.SETTINGS_CHANNEL_CONNECT_POLL,
+            mapOf("channel" to name, "session_id" to sessionId),
         )
         updateConnection(session, name, instanceId, result)
         result.nanobotFeatures?.let { updated ->
@@ -240,9 +236,9 @@ class DefaultChannelsRepository @Inject constructor(
         sessionId: String,
         instanceId: String?,
     ): ChannelConnectPayload? = mutate(channelCancelKey(name, instanceId)) { session ->
-        val result = api.get<ChannelConnectPayload>(
-            "/api/settings/channels/${name.path()}/connect/cancel",
-            mapOf("session_id" to sessionId),
+        val result = api.mutate<ChannelConnectPayload>(
+            GatewayMutation.SETTINGS_CHANNEL_CONNECT_CANCEL,
+            mapOf("channel" to name, "session_id" to sessionId),
         )
         updateConnection(session, name, instanceId, result)
         result
@@ -303,7 +299,7 @@ class DefaultChannelsRepository @Inject constructor(
         val before = mutable.value
         updateIfSession(expectedSession) { it.copy(loading = true, error = null) }
         try {
-            val payload = api.get<NanobotFeaturesPayload>("/api/settings/nanobot-features")
+            val payload = api.read<NanobotFeaturesPayload>(GatewayRead.FEATURES)
             updateIfSession(expectedSession) {
                 it.copy(
                     payload = payload,
@@ -348,7 +344,4 @@ class DefaultChannelsRepository @Inject constructor(
 
     private fun isCurrent(expectedSession: Long): Boolean =
         sessionGeneration.get() == expectedSession
-
-    private fun String.path(): String =
-        URLEncoder.encode(this, "UTF-8").replace("+", "%20")
 }

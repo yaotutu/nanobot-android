@@ -172,22 +172,22 @@ class BootstrapServiceTest {
     }
 
     @Test
-    fun `derive websocket url encodes token and maps websocket scheme`() {
+    fun `derive websocket url keeps configured gateway when bootstrap includes another origin`() {
         val payload = BootstrapResponse(
             token = "a token&value",
             apiToken = "api",
-            wsPath = "/ignored",
+            wsPath = "/ws/socket",
             wsUrl = "wss://gateway.example/ws/socket",
             expiresIn = 60,
         )
 
-        val result = service().deriveWebSocketUrl("http://localhost:8765", payload)
+        val result = service().deriveWebSocketUrl("http://192.168.55.195:8765", payload)
 
-        assertEquals("https://gateway.example/ws/socket?token=a%20token%26value", result)
+        assertEquals("http://192.168.55.195:8765/ws/socket?token=a%20token%26value", result)
     }
 
     @Test
-    fun `derive websocket url falls back to base url and bootstrap path`() {
+    fun `derive websocket url normalizes bootstrap path`() {
         // 旧版或精简 Bootstrap 可能只返回 ws_path；此时必须从网关地址稳定构造可连接 URL。
         val payload = BootstrapResponse(
             token = "session token",

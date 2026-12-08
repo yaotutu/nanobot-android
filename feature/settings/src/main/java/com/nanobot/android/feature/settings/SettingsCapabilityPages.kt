@@ -87,7 +87,6 @@ internal fun SystemPage(
     reconfigurationSuccessGeneration: Long,
 ) {
     val payload = state.payload
-    val service = state.apiService
     var serverUrl by rememberSaveable(gatewayEndpoint) { mutableStateOf(gatewayEndpoint) }
     // Bootstrap Secret 是一次性提交凭据，禁止使用 rememberSaveable。旋转屏幕或进程恢复后
     // 主动清空比把凭据写入 Bundle 更安全；地址不是秘密，可以保留编辑进度。
@@ -281,65 +280,6 @@ internal fun SystemPage(
                     emptyLabel = stringResource(R.string.settings_no_workspace_selected),
                 ),
             showChevron = false,
-        )
-    }
-
-    GroupSpacer(8.dp)
-    SettingsGroup(stringResource(R.string.settings_gateway_api_service)) {
-        // 刷新期间保留上次有效数据，首次查询和查询不可用分别提供反馈；状态与操作左右对齐在同一行。
-        val loadingService = service == null && state.loading
-        val showRetry = service == null && !loadingService
-        SettingsActionRow(
-            leadingIcon = Icons.Outlined.Terminal,
-            minHorizontalWidth = 340.dp,
-            infoContent = {
-                Text(
-                    text = stringResource(when (service?.running) {
-                        true -> R.string.settings_gateway_api_running
-                        false -> R.string.settings_gateway_api_stopped
-                        null -> if (loadingService) R.string.settings_gateway_loading else R.string.settings_connection_unknown
-                    }),
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                if (!loadingService) {
-                    Text(
-                        text = service?.endpoint?.takeIf { it.isNotBlank() }
-                            ?: stringResource(R.string.settings_gateway_api_unavailable),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            },
-            actionContent = when {
-                showRetry -> {
-                    {
-                        FilledTonalButton(
-                            onClick = { viewModel.refresh() },
-                            shape = CircleShape,
-                        ) {
-                            Text(stringResource(R.string.settings_retry))
-                        }
-                    }
-                }
-                service != null -> {
-                    {
-                        SegmentedSetting(
-                            options = listOf(
-                                stringResource(R.string.settings_gateway_api_stop),
-                                stringResource(R.string.settings_gateway_api_start),
-                            ),
-                            selectedIndex = if (service.running) 1 else 0,
-                            onSelected = { index ->
-                                if (index == 1 && !service.running) viewModel.apiService(true)
-                                if (index == 0 && service.running) viewModel.apiService(false)
-                            },
-                        )
-                    }
-                }
-                else -> null
-            },
         )
     }
 
@@ -741,7 +681,8 @@ internal fun WebSearchPage(
     }
 
     var provider by rememberSaveable(settings.provider) { mutableStateOf(settings.provider) }
-    var apiKey by rememberSaveable(settings.provider) { mutableStateOf("") }
+    // 搜索密钥只在当前表单内存中保留，进程恢复时重新输入。
+    var apiKey by remember(settings.provider) { mutableStateOf("") }
     var baseUrl by rememberSaveable(settings.baseUrl) { mutableStateOf(settings.baseUrl.orEmpty()) }
     var maxResults by rememberSaveable(settings.maxResults) { mutableStateOf(settings.maxResults) }
     var timeout by rememberSaveable(settings.timeout) { mutableStateOf(settings.timeout) }

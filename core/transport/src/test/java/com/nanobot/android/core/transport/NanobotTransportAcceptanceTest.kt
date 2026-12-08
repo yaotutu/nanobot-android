@@ -1,6 +1,10 @@
 package com.nanobot.android.core.transport
 
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -74,6 +78,83 @@ class NanobotTransportAcceptanceTest {
     }
 
     @Test
+    fun `opening socket flushes all pending messages in order`() = runBlocking {
+        // 在建立 Socket 前放入两条消息，确保 flush 同时覆盖相邻帧和队尾的移除。
+        val first = transport.sendMessage("chat-1", "first")
+        val second = transport.sendMessage("chat-1", "second")
+        connectWebSocket()
+
+        assertEquals("attach", receiveFrame().getValue("type").jsonPrimitive.content)
+        for (result in listOf(first, second)) {
+            val frame = receiveFrame()
+            assertEquals("message", frame.getValue("type").jsonPrimitive.content)
+            assertEquals(result.turnId, frame.getValue("turn_id").jsonPrimitive.content)
+            serverSocket.get()!!.send(
+                """{"event":"message_accepted","chat_id":"chat-1","turn_id":"${result.turnId}"}""",
+            )
+            withTimeout(2_000) { result.accepted.await() }
+        }
+    }
+
+    @Test
+    fun `acceptance timeout distinguishes sent and unsent messages`() = runBlocking {
+        // 超时前没拿到 Socket 的消息可以明确判失败，已发出的消息缺少回执时需要对账。
+        transport.attach("chat-1")
+        val unsent = transport.sendMessage("chat-1", "unsent", acceptanceTimeoutMs = 150)
+        awaitIllegalStateMessage("message_accept_timeout") { unsent.accepted.await() }
+
+        connectWebSocket()
+        assertEquals("attach", receiveFrame().getValue("type").jsonPrimitive.content)
+        val sent = transport.sendMessage("chat-1", "sent", acceptanceTimeoutMs = 500)
+        assertEquals(sent.turnId, receiveFrame().getValue("turn_id").jsonPrimitive.content)
+        val failure = runCatching { withTimeout(2_000) { sent.accepted.await() } }.exceptionOrNull()
+        assertTrue(failure is MessageDeliveryUnknownException)
+        assertNull(withTimeoutOrNull(150) { receivedFrames.receive() })
+    }
+
+    @Test
+    fun `event overflow invalidates stream and schedules canonical recovery`() = runBlocking {
+        connectWebSocket()
+        val blocked = CompletableDeferred<Unit>()
+        val subscriber = launch(start = CoroutineStart.UNDISPATCHED) {
+            transport.events.collect {
+                // 慢消费者卡住第一帧，后续流式帧填满缓冲，Transport 必须显式报告缺口。
+                blocked.complete(Unit)
+                delay(Long.MAX_VALUE)
+            }
+        }
+        try {
+            val socket = serverSocket.get()!!
+            val delta = """{"event":"delta","chat_id":"chat-1","text":"chunk","turn_id":"turn-1"}"""
+            socket.send(delta)
+            withTimeout(2_000) { blocked.await() }
+            repeat(140) { socket.send(delta) }
+            val recovery = withTimeout(2_000) {
+                transport.state.first { it.error == "websocket_event_buffer_full" }
+            }
+            assertTrue(recovery.needsCanonicalRefresh)
+            assertEquals(TransportStatus.RECONNECTING, recovery.status)
+        } finally {
+            subscriber.cancel()
+        }
+    }
+
+    @Test
+    fun `stop captured on previous connection cannot reach new connection`() = runBlocking {
+        connectWebSocket()
+        val previous = transport.openConnectionGeneration()!!
+        server.enqueue(webSocketUpgrade())
+        transport.reconnect()
+        withTimeout(2_000) {
+            transport.state.first { it.status == TransportStatus.OPEN && it.canonicalRefreshGeneration != previous }
+        }
+
+        // 旧停止命令没有目标 turn 字段，因此必须在连接边界被拒绝而不是推迟发送。
+        awaitIllegalStateMessage("stop_turn_not_connected") { transport.stopTurn("chat-1", previous) }
+        assertNull(withTimeoutOrNull(150) { receivedFrames.receive() })
+    }
+
+    @Test
     fun `goal running fallback does not accept side channel message`() = runBlocking {
         connectWebSocket()
 
@@ -127,6 +208,26 @@ class NanobotTransportAcceptanceTest {
     }
 
     @Test
+    fun `reconnect does not reattach previously selected idle chats`() = runBlocking {
+        connectWebSocket()
+        transport.attach("older-chat")
+        receiveFrame()
+        transport.attach("current-chat")
+        receiveFrame()
+        val previous = transport.openConnectionGeneration()!!
+        server.enqueue(webSocketUpgrade())
+
+        transport.reconnect()
+        withTimeout(2_000) {
+            transport.state.first { it.status == TransportStatus.OPEN && it.canonicalRefreshGeneration != previous }
+        }
+
+        // 已离开的闲置会话无需重新读取服务端元数据。
+        assertEquals("current-chat", receiveFrame().getValue("chat_id").jsonPrimitive.content)
+        assertNull(withTimeoutOrNull(150) { receivedFrames.receive() })
+    }
+
+    @Test
     fun `disconnect removes queued message after acceptance failure`() = runBlocking {
         // 先在后台激活一个已认证会话，使 Transport 保持“会话有效但暂不领取 WS Token”的状态。
         // 这样可以稳定构造尚未连通时的 outbound 队列，又不会依赖网络恢复去隐式激活已关闭会话。
@@ -135,6 +236,7 @@ class NanobotTransportAcceptanceTest {
 
         // 未连接时发送会把 message 放进 outbound；网络状态切换到不可用时，
         // pending 会失败，重连后不应再把这条已经失败的非幂等消息发出去。
+        transport.attach("queued-chat")
         val result = transport.sendMessage(
             chatId = "queued-chat",
             content = "must-not-replay",
@@ -169,7 +271,7 @@ class NanobotTransportAcceptanceTest {
         transport.setNetworkAvailable(true)
         withTimeout(2_000) { transport.state.first { it.status == TransportStatus.OPEN } }
         val first = withTimeoutOrNull(500) { receiveFrame() }
-        // knownChats 仍会在同一会话重连时发送 attach，但失败的 message 不能出现。
+        // 当前会话仍需恢复 attach，但失败的 message 不能出现。
         assertEquals("attach", first?.getValue("type")?.jsonPrimitive?.content)
         assertNull(withTimeoutOrNull(500) { receiveFrame() })
     }
@@ -231,6 +333,39 @@ class NanobotTransportAcceptanceTest {
     }
 
     @Test
+    fun `late failure from replaced reconnect cannot overwrite new open connection`() = runBlocking {
+        connectWebSocket()
+        val oldRequestStarted = CompletableDeferred<Unit>()
+        val releaseOldFailure = CompletableDeferred<Unit>()
+        credentials.nextRefresh.set {
+            // 模拟无法立即取消的凭据请求，在新 Socket 打开之后才返回旧错误。
+            withContext(NonCancellable) {
+                oldRequestStarted.complete(Unit)
+                releaseOldFailure.await()
+                error("stale_reconnect_failure")
+            }
+        }
+        try {
+            serverSocket.get()!!.close(1000, "trigger_reconnect")
+            withTimeout(3_000) { oldRequestStarted.await() }
+
+            server.enqueue(webSocketUpgrade())
+            transport.reconnect()
+            withTimeout(2_000) {
+                transport.state.first { it.status == TransportStatus.OPEN && credentials.reauthCalls.get() == 3 }
+            }
+            releaseOldFailure.complete(Unit)
+
+            assertNull(withTimeoutOrNull(300) {
+                transport.state.first { it.status != TransportStatus.OPEN }
+            })
+            assertNull(transport.state.value.error)
+        } finally {
+            releaseOldFailure.complete(Unit)
+        }
+    }
+
+    @Test
     fun `manual reconnect replaces an open socket with fresh credentials`() = runBlocking {
         connectWebSocket()
         val credentialCallsBeforeReconnect = credentials.reauthCalls.get()
@@ -278,7 +413,7 @@ class NanobotTransportAcceptanceTest {
     }
 
     @Test
-    fun `websocket close code 1009 rejects pending message as too big`() = runBlocking {
+    fun `websocket close code 1009 reports frame error without assuming sent message failed`() = runBlocking {
         connectWebSocket()
 
         val result = transport.sendMessage(
@@ -290,11 +425,10 @@ class NanobotTransportAcceptanceTest {
             transport.errors.first { it is TransportError.MessageTooBig }
         }
 
-        // 1009 是 WebSocket 的 Message Too Big close code；它应区别于普通断线，
-        // 同时让正在等待 acceptance 的调用方得到稳定的 message_too_big 错误。
+        // 1009 是连接级错误，提示帧超限，但已写出的消息仍需查历史确认。
         serverSocket.get()!!.close(1009, "frame_too_large")
 
-        awaitIllegalStateMessage("message_too_big") { result.accepted.await() }
+        awaitIllegalStateMessage("socket_delivery_unknown") { result.accepted.await() }
         assertEquals(TransportError.MessageTooBig(), withTimeout(2_000) { error.await() })
         withTimeout(2_000) {
             transport.state.first { it.error == "message_too_big" && it.needsCanonicalRefresh }
@@ -651,6 +785,7 @@ class NanobotTransportAcceptanceTest {
         val url: String,
     ) : WebSocketCredentialProvider {
         val reauthCalls = AtomicInteger()
+        val nextRefresh = AtomicReference<(suspend () -> String)?>(null)
         private val failuresRemaining = AtomicInteger()
 
         fun failNextReauthentication() {
@@ -659,6 +794,7 @@ class NanobotTransportAcceptanceTest {
 
         override suspend fun freshWebSocketUrl(): String {
             reauthCalls.incrementAndGet()
+            nextRefresh.getAndSet(null)?.let { return it() }
             // 失败次数必须在零处饱和。若直接 getAndDecrement()，每次成功调用都会把计数减成
             // 负数，随后 failNextReauthentication() 只会加回零，导致“下一次失败”测试失真。
             val shouldFail = failuresRemaining.getAndUpdate { remaining ->

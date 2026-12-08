@@ -4,10 +4,17 @@ import com.nanobot.android.core.network.ApiCredentialProvider
 import com.nanobot.android.core.network.GatewayEndpointProvider
 import com.nanobot.android.core.network.GatewayApiClient
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import com.nanobot.android.core.network.GatewayMutationTransport
+import com.nanobot.android.core.network.GatewayException
+import com.nanobot.android.core.network.await
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -38,17 +45,17 @@ class ChannelsRepositoryTest {
     }
 
     @Test
-    fun connectPollCancelPreserveSessionAndInstanceQuery() = runBlocking {
+    fun connectPollCancelUseDedicatedActions() = runBlocking {
         val paths = mutableListOf<String>()
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 paths += request.path.orEmpty()
                 return when (request.path) {
-                    "/api/settings/channels/WhatsApp/connect/start?instance_id=phone-2" ->
+                    "/socket/settings.channel.connect.start" ->
                         jsonResponse("{\"session_id\":\"session-1\",\"instance_id\":\"phone-2\",\"status\":\"pending\",\"interval_ms\":500}")
-                    "/api/settings/channels/WhatsApp/connect/poll?session_id=session-1" ->
+                    "/socket/settings.channel.connect.poll" ->
                         jsonResponse("{\"session_id\":\"session-1\",\"instance_id\":\"phone-2\",\"status\":\"ready\"}")
-                    "/api/settings/channels/WhatsApp/connect/cancel?session_id=session-1" ->
+                    "/socket/settings.channel.connect.cancel" ->
                         jsonResponse("{\"session_id\":\"session-1\",\"instance_id\":\"phone-2\",\"status\":\"cancelled\"}")
                     else -> MockResponse().setResponseCode(404)
                 }
@@ -62,9 +69,9 @@ class ChannelsRepositoryTest {
 
         assertEquals(
             listOf(
-                "/api/settings/channels/WhatsApp/connect/start?instance_id=phone-2",
-                "/api/settings/channels/WhatsApp/connect/poll?session_id=session-1",
-                "/api/settings/channels/WhatsApp/connect/cancel?session_id=session-1",
+                "/socket/settings.channel.connect.start",
+                "/socket/settings.channel.connect.poll",
+                "/socket/settings.channel.connect.cancel",
             ),
             paths,
         )
@@ -78,7 +85,7 @@ class ChannelsRepositoryTest {
         val responseRelease = CountDownLatch(1)
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse =
-                if (request.requestUrl?.encodedPath == "/api/settings/nanobot-features/enable") {
+                if (request.requestUrl?.encodedPath == "/socket/settings.feature.enable") {
                     requestStarted.countDown()
                     assertTrue(responseRelease.await(2, TimeUnit.SECONDS))
                     jsonResponse("""{"features":[{"name":"stale"}],"enabled_count":1}""")
@@ -228,7 +235,7 @@ class ChannelsRepositoryTest {
     }
 
     @Test
-    fun channelNameIsEncodedAsPathSegmentForConnectRequests() = runBlocking {
+    fun channelNameIsPreservedAsJsonForConnectRequests() = runBlocking {
         server.enqueue(jsonResponse("""{"session_id":"encoded","status":"ready"}"""))
         val repository = repository()
         val channelName = "Slack Team/Alpha Beta"
@@ -238,22 +245,23 @@ class ChannelsRepositoryTest {
         val request = server.takeRequest()
         // 频道名是 path segment，空格和斜杠都必须编码，斜杠不能被解释成额外路径层级。
         assertEquals(
-            "/api/settings/channels/Slack%20Team%2FAlpha%20Beta/connect/start",
+            "/socket/settings.channel.connect.start",
             request.requestUrl?.encodedPath,
         )
+        assertEquals(channelName, request.fields()["channel"]?.jsonPrimitive?.content)
     }
 
     @Test
     fun malformedPollPayloadStopsThisAttemptAndClearsPending() = runBlocking {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
-                "/api/settings/channels/Slack/connect/start" ->
+                "/socket/settings.channel.connect.start" ->
                     jsonResponse("""{"session_id":"malformed-poll","status":"pending","interval_ms":500}""")
-                "/api/settings/channels/Slack/connect/poll?session_id=malformed-poll" ->
+                "/socket/settings.channel.connect.poll" ->
                     MockResponse()
                         .setResponseCode(200)
                         .setHeader("Content-Type", "application/json; charset=utf-8")
-                        .setBody("{not-json")
+                        .setBody("""{"status":[]}""")
                 else -> MockResponse().setResponseCode(404)
             }
         }
@@ -311,9 +319,9 @@ class ChannelsRepositoryTest {
         val request = server.takeRequest()
 
         // 503 由 repository 的 mutate 捕获为 state.error，同时 finally 必须清理本次操作的 pending 标记。
-        assertEquals("/api/settings/nanobot-features/enable", request.requestUrl?.encodedPath)
-        assertEquals("Slack", request.requestUrl?.queryParameter("name"))
-        assertEquals("team-a", request.requestUrl?.queryParameter("instance_id"))
+        assertEquals("/socket/settings.feature.enable", request.requestUrl?.encodedPath)
+        assertEquals("Slack", request.fields()["name"]?.jsonPrimitive?.content)
+        assertEquals("team-a", request.fields()["instance_id"]?.jsonPrimitive?.content)
         assertTrue(repository.state.value.error.orEmpty().contains("service unavailable"))
         assertTrue(repository.state.value.pending.isEmpty())
     }
@@ -345,7 +353,7 @@ class ChannelsRepositoryTest {
     fun configureWithoutNanobotFeaturesRefreshesPayload() = runBlocking {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
-                "/api/settings/channels/configure?name=Slack&enable=true&instance_id=team-a" ->
+                "/socket/settings.channel.configure" ->
                     jsonResponse("""{"name":"Slack","saved":true,"saved_keys":["token"]}""")
                 "/api/settings/nanobot-features" ->
                     jsonResponse(
@@ -361,8 +369,8 @@ class ChannelsRepositoryTest {
         val configureRequest = server.takeRequest()
         val refreshRequest = server.takeRequest()
         // configure 响应缺少 nanobot_features 时必须补做 refresh，最终状态以服务端完整快照为准。
-        assertEquals("/api/settings/channels/configure", configureRequest.requestUrl?.encodedPath)
-        assertEquals("{\"token\":\"secret\"}", configureRequest.getHeader("X-Nanobot-Channel-Values"))
+        assertEquals("/socket/settings.channel.configure", configureRequest.requestUrl?.encodedPath)
+        assertEquals("{\"token\":\"secret\"}", configureRequest.fields()["values"].toString())
         assertEquals("/api/settings/nanobot-features", refreshRequest.path)
         assertEquals("Slack Workspace", repository.state.value.payload?.features?.single()?.displayName)
         assertEquals(1, repository.state.value.payload?.enabledCount)
@@ -374,10 +382,10 @@ class ChannelsRepositoryTest {
     @Test
     fun connectionsAreIsolatedByChannelAndInstance() = runBlocking {
         server.dispatcher = object : Dispatcher() {
-            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
-                "/api/settings/channels/WhatsApp/connect/start?instance_id=phone-1" ->
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.fields()["instance_id"]?.jsonPrimitive?.content) {
+                "phone-1" ->
                     jsonResponse("{\"session_id\":\"one\",\"instance_id\":\"phone-1\",\"status\":\"pending\"}")
-                "/api/settings/channels/WhatsApp/connect/start?instance_id=phone-2" ->
+                "phone-2" ->
                     jsonResponse("{\"session_id\":\"two\",\"instance_id\":\"phone-2\",\"status\":\"pending\"}")
                 else -> MockResponse().setResponseCode(404)
             }
@@ -399,7 +407,7 @@ class ChannelsRepositoryTest {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 paths += request.path.orEmpty()
                 return when (request.path) {
-                    "/api/settings/channels/validate?name=Slack&instance_id=team-a" ->
+                    "/socket/settings.channel.validate" ->
                         jsonResponse("""{"name":"Slack","status":"invalid","can_enable":false,"missing_fields":["token"]}""")
                     else -> MockResponse().setResponseCode(404)
                 }
@@ -414,21 +422,21 @@ class ChannelsRepositoryTest {
         )
 
         assertFalse(validation?.canEnable == true)
-        assertEquals(listOf("/api/settings/channels/validate?name=Slack&instance_id=team-a"), paths)
+        assertEquals(listOf("/socket/settings.channel.validate"), paths)
         assertEquals("team-a", repository.state.value.validationKey?.substringAfter("::"))
         assertTrue(repository.state.value.pending.isEmpty())
     }
 
     @Test
-    fun validValidationThenConfigurePreservesOrderHeaderAndQuery() = runBlocking {
+    fun validValidationThenConfigurePreservesOrderAndValues() = runBlocking {
         val requests = mutableListOf<RecordedRequest>()
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 requests += request
                 return when (request.path) {
-                    "/api/settings/channels/validate?name=Slack&instance_id=team-a" ->
+                    "/socket/settings.channel.validate" ->
                         jsonResponse("""{"name":"Slack","status":"ok","can_enable":true,"requires_restart":true}""")
-                    "/api/settings/channels/configure?name=Slack&enable=true&instance_id=team-a" ->
+                    "/socket/settings.channel.configure" ->
                         jsonResponse("""{"name":"Slack","saved":true,"saved_keys":["token"],"nanobot_features":{"features":[],"enabled_count":0}}""")
                     else -> MockResponse().setResponseCode(404)
                 }
@@ -445,13 +453,13 @@ class ChannelsRepositoryTest {
         assertTrue(validation?.canEnable == true)
         assertEquals(
             listOf(
-                "/api/settings/channels/validate?name=Slack&instance_id=team-a",
-                "/api/settings/channels/configure?name=Slack&enable=true&instance_id=team-a",
+                "/socket/settings.channel.validate",
+                "/socket/settings.channel.configure",
             ),
             requests.map { it.path },
         )
-        assertEquals("{\"token\":\"secret\"}", requests[0].getHeader("X-Nanobot-Channel-Values"))
-        assertEquals("{\"token\":\"secret\"}", requests[1].getHeader("X-Nanobot-Channel-Values"))
+        assertEquals("{\"token\":\"secret\"}", requests[0].fields()["values"].toString())
+        assertEquals("{\"token\":\"secret\"}", requests[1].fields()["values"].toString())
         assertTrue(repository.state.value.validation?.requiresRestart == true)
     }
 
@@ -462,9 +470,9 @@ class ChannelsRepositoryTest {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 requests += request
                 return when (request.path) {
-                    "/api/settings/channels/configure?name=Slack&enable=true&instance_id=team-a" ->
+                    "/socket/settings.channel.configure" ->
                         jsonResponse("{\"name\":\"Slack\",\"saved\":true,\"saved_keys\":[\"token\"],\"nanobot_features\":{\"features\":[],\"enabled_count\":0}}")
-                    "/api/settings/channels/validate?name=Slack&instance_id=team-a" ->
+                    "/socket/settings.channel.validate" ->
                         jsonResponse("{\"name\":\"Slack\",\"status\":\"ok\",\"can_enable\":true}")
                     else -> MockResponse().setResponseCode(404)
                 }
@@ -475,11 +483,28 @@ class ChannelsRepositoryTest {
         repository.configure("Slack", mapOf("token" to "secret"), enable = true, instanceId = "team-a")
         repository.validate("Slack", mapOf("token" to "secret"), instanceId = "team-a")
 
-        assertEquals("{\"token\":\"secret\"}", requests[0].getHeader("X-Nanobot-Channel-Values"))
-        assertEquals("{\"token\":\"secret\"}", requests[1].getHeader("X-Nanobot-Channel-Values"))
+        assertEquals("{\"token\":\"secret\"}", requests[0].fields()["values"].toString())
+        assertEquals("{\"token\":\"secret\"}", requests[1].fields()["values"].toString())
         assertEquals("ok", repository.state.value.validation?.status)
         assertTrue(repository.state.value.pending.isEmpty())
     }
+
+    // 仅测试用：把动作和原始 JSON 送入同一 MockWebServer 记录器，便于验证次序和挂起期间的状态。
+    private val mutationRecorder = GatewayMutationTransport { action, payload, _, _ ->
+        kotlinx.coroutines.withContext(Dispatchers.IO) {
+            val request = Request.Builder()
+                .url(server.url("/socket/$action"))
+                .post(payload.toString().toRequestBody())
+                .build()
+            OkHttpClient().newCall(request).await().use { response ->
+                val body = response.body?.string().orEmpty()
+                if (!response.isSuccessful) throw GatewayException.Http(response.code, body)
+                Json.parseToJsonElement(body)
+            }
+        }
+    }
+
+    private fun RecordedRequest.fields() = Json.parseToJsonElement(body.clone().readUtf8()).jsonObject
 
     private fun repository(): DefaultChannelsRepository = DefaultChannelsRepository(
         GatewayApiClient(
@@ -492,6 +517,7 @@ class ChannelsRepositoryTest {
                 override suspend fun tokenForRequest(): String = "test-api-token"
                 override suspend fun tokenAfterUnauthorized(rejectedToken: String): String = "test-api-token"
             },
+            mutationRecorder,
         ),
         Json { ignoreUnknownKeys = true; explicitNulls = false },
     )

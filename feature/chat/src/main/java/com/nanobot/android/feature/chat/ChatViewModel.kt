@@ -10,12 +10,19 @@ import com.nanobot.android.core.model.UiCliAppAttachment
 import com.nanobot.android.core.model.UiMcpPresetAttachment
 import com.nanobot.android.core.model.WorkspaceScope
 import com.nanobot.android.core.persistence.ComposerDraftStore
+import com.nanobot.android.core.persistence.DirectDraftDelivery
 import com.nanobot.android.core.persistence.ComposerRecentsStore
 import com.nanobot.android.core.persistence.ComposerQueueStore
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
 
 @HiltViewModel
@@ -35,6 +42,8 @@ constructor(
     // Composer 只保存一条可恢复 Draft；ViewModel 负责发送编排，Repository 负责服务端状态。
     private val composerCoordinator =
         ComposerStateCoordinator(viewModelScope, composerRecentsStore, composerDraftStore)
+    // 同一输入框只需要等待最后一次送达未确认的发送；再次发送时旧核对不能清除新请求的草稿。
+    private var lateDeliveryJob: Job? = null
     val composer: StateFlow<ComposerUiState> = composerCoordinator.state
     private val queueCoordinator =
         ChatQueueCoordinator(viewModelScope, repository, composerCoordinator, profileProvider, queueStore)
@@ -43,18 +52,51 @@ constructor(
     /** Root 将生命周期和当前目的地转成可见状态，投递条件由协调器决定。 */
     fun setChatVisible(visible: Boolean) = queueCoordinator.setChatVisible(visible)
 
-    fun clearQueueScope() = queueCoordinator.clearScope()
+    /** Root 离开认证范围时同时丢弃 Composer、回执监听和当前队列投影。 */
+    fun clearChatScope() {
+        lateDeliveryJob?.cancel()
+        deliveryRecoveryScopes.value = emptyList()
+        composerProfileId = null
+        openedComposerScope = null
+        composerCoordinator.clearScope()
+        queueCoordinator.clearScope()
+    }
+
+    suspend fun awaitChatScopeWrites() {
+        composerCoordinator.awaitPendingWrites()
+        queueCoordinator.awaitPendingWrites()
+    }
     private val voiceCoordinator =
         ChatVoiceCoordinator(
             scope = viewModelScope,
             recorder = voiceRecorder,
             composer = composerCoordinator,
+            transcriptionSettings = repository::currentTranscriptionSettings,
             transcribe = repository::transcribeAudio,
         )
 
     // 同名会话在不同 Gateway 或登录身份下有独立的草稿。
     private var openedComposerScope: ComposerDraftScope? = null
     private var composerProfileId: String? = null
+    private val deliveryRecoveryScopes = MutableStateFlow<List<ComposerDraftScope>>(emptyList())
+
+    init {
+        viewModelScope.launch {
+            combine(deliveryRecoveryScopes, repository.queueConnectionGeneration) { scopes, connection ->
+                scopes.takeIf { connection != null }.orEmpty()
+            }.collectLatest { scopes ->
+                for (target in scopes) {
+                    try {
+                        composerCoordinator.reconcileDirectDelivery(target, repository::wasDirectDeliveryAccepted)
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (_: Exception) {
+                        // 规范历史暂时不可用时保留草稿，下一次连接可重新核对。
+                    }
+                }
+            }
+        }
+    }
 
     fun open(
         sessionKey: String,
@@ -73,6 +115,7 @@ constructor(
             openedComposerScope = target
         }
         repository.openSession(sessionKey, chatId, workspaceScope, modelPreset)
+        deliveryRecoveryScopes.value = listOf(target, newTopicComposerScope(profileId))
     }
 
     /** 用户明确点击“新建对话”：旧的新主题草稿属于被放弃的输入，必须从内存和磁盘一起清空。 */
@@ -101,6 +144,7 @@ constructor(
         )
         openedComposerScope = null
         repository.startNewTopic(resolvedScope)
+        deliveryRecoveryScopes.value = listOf(newTopicComposerScope(profileId))
     }
 
     private fun bindComposerProfile(profileId: String) {
@@ -359,6 +403,7 @@ constructor(
         // 用户主动开启下一轮回复后，恢复该会话的自动出队。
         queueCoordinator.resumeAfterManualSend()
         val requestEpoch = composerCoordinator.epoch
+        val requestProfile = composerCoordinator.profileGeneration
         val snapshotRevision = current.revision
         val text = current.text
         val attachments = current.attachments
@@ -379,13 +424,12 @@ constructor(
 
         // acceptance 返回前保持正文、引用和附件可见，但文本框进入只读，避免同一 revision
         // 同时代表“正在发送的内容”和“下一份草稿”而重新引入双状态同步问题。
+        lateDeliveryJob?.cancel()
         composerCoordinator.value = current.copy(sending = true, error = null)
         viewModelScope.launch {
             try {
                 // Room 是网络发送的前置条件。若本地保存失败，绝不调用 Repository，Composer 原样保留。
-                val stillCurrent =
-                    composerCoordinator.persistDraftForSend(requestEpoch, snapshotRevision)
-                if (!stillCurrent) return@launch
+                val sentDraft = composerCoordinator.persistDraftForSend(requestEpoch, snapshotRevision) ?: return@launch
 
                 when (
                     val outcome =
@@ -393,13 +437,34 @@ constructor(
                             text = text,
                             media = attachments.map { it.outbound },
                             quotedContext = quotedContext,
-                            options = options,
+                            options = options.copy(recordDirectDelivery = { sessionKey, turnId ->
+                                composerCoordinator.recordDirectDelivery(
+                                    sentDraft, snapshotRevision, requestProfile, DirectDraftDelivery(sessionKey, turnId),
+                                )
+                            }),
                         )
                 ) {
                     ChatSendOutcome.Accepted -> {
                         // 只有明确 acceptance 才清空；条件 revision 防止迟到结果误删其他会话或新输入。
-                        composerCoordinator.clearAfterAcceptance(requestEpoch, snapshotRevision)
+                        composerCoordinator.clearAfterAcceptance(sentDraft, requestEpoch, snapshotRevision)
                     }
+                    is ChatSendOutcome.DeliveryUnconfirmed -> {
+                        finishSendFailure(requestEpoch, "socket_delivery_unknown")
+                        // 迟到 ACK 与后续历史都可确认原回合，但编辑或切换后的草稿不能被清空。
+                        lateDeliveryJob = viewModelScope.launch {
+                            val confirmed = withTimeoutOrNull(120_000) {
+                                combine(repository.confirmedDeliveryTurns, composer) { turns, draft ->
+                                    when {
+                                        composerCoordinator.epoch != requestEpoch || draft.revision != snapshotRevision -> false
+                                        outcome.turnId in turns -> true
+                                        else -> null
+                                    }
+                                }.first { it != null }
+                            }
+                            if (confirmed == true) composerCoordinator.clearAfterAcceptance(sentDraft, requestEpoch, snapshotRevision)
+                        }
+                    }
+                    is ChatSendOutcome.NotAccepted -> finishSendFailure(requestEpoch, outcome.reason)
                     is ChatSendOutcome.FailedRetained -> {
                         finishSendFailure(requestEpoch, outcome.reason)
                     }
@@ -440,11 +505,13 @@ constructor(
         viewModelScope.launch {
             val requestEpoch = composerCoordinator.epoch
             runCatching { repository.retry(messageId) }
-                .onSuccess {
+                .onSuccess { outcome ->
                     // 重试再次被服务端拒绝时 Repository 会保留新的 FAILED 气泡；Composer 不再
                     // 额外显示同一错误，避免用户同时看到气泡状态和底部错误两份反馈。
                     if (requestEpoch == composerCoordinator.epoch) {
-                        composerCoordinator.value = composerCoordinator.value.copy(error = null)
+                        // 重试帧已发出而确认丢失时，同样提示先核对历史。
+                        val error = "socket_delivery_unknown".takeIf { outcome is ChatSendOutcome.DeliveryUnconfirmed }
+                        composerCoordinator.value = composerCoordinator.value.copy(error = error)
                     }
                 }
                 .onFailure { error ->

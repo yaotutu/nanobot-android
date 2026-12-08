@@ -98,6 +98,9 @@ class GatewayCredentialManager @Inject internal constructor(
 
     internal val events: SharedFlow<CredentialEvent> = mutableEvents.asSharedFlow()
 
+    /** 使用认证系统的代次，确保同一地址重新登录也会使旧请求失效。 */
+    override val requestGeneration: Long get() = authGeneration.current()
+
     override val baseUrl: String
         get() = currentBaseUrl
 

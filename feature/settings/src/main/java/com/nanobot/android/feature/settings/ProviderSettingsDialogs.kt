@@ -31,6 +31,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -68,7 +69,8 @@ internal fun ProviderEditDialog(
     val isCustom = provider.isCustom == true
     var displayName by rememberSaveable(provider.name) { mutableStateOf(provider.label) }
     var apiBase by rememberSaveable(provider.name) { mutableStateOf(provider.apiBase.orEmpty()) }
-    var apiKey by rememberSaveable(provider.name) { mutableStateOf("") }
+    // 密钥只在当前对话框内存中保留，不进入保存状态。
+    var apiKey by remember(provider.name) { mutableStateOf("") }
     var apiType by rememberSaveable(provider.name) { mutableStateOf(provider.apiType.orEmpty()) }
     var proxy by rememberSaveable(provider.name) { mutableStateOf(provider.proxy.orEmpty()) }
     var thinkingStyle by
@@ -76,7 +78,7 @@ internal fun ProviderEditDialog(
     var region by rememberSaveable(provider.name) { mutableStateOf(provider.region.orEmpty()) }
     var profile by rememberSaveable(provider.name) { mutableStateOf(provider.profile.orEmpty()) }
     var extraHeaders by
-        rememberSaveable(provider.name) {
+        remember(provider.name) {
             mutableStateOf(provider.extraHeaders?.toJsonObjectString().orEmpty())
         }
     var extraBody by
@@ -87,7 +89,7 @@ internal fun ProviderEditDialog(
         }
     var editingApiKey by rememberSaveable(provider.name) { mutableStateOf(false) }
     var clearApiKey by rememberSaveable(provider.name) { mutableStateOf(false) }
-    var oauthCode by rememberSaveable(provider.name) { mutableStateOf("") }
+    var oauthCode by remember(provider.name) { mutableStateOf("") }
 
     val advanced = provider.advancedFields.orEmpty()
     val oauth = state.oauth?.takeIf { it.provider == provider.name }
@@ -373,10 +375,11 @@ internal fun CustomProviderDialog(
 ) {
     var name by rememberSaveable { mutableStateOf("") }
     var apiBase by rememberSaveable { mutableStateOf("") }
-    var apiKey by rememberSaveable { mutableStateOf("") }
+    // 密钥只在当前对话框内存中保留，不进入保存状态。
+    var apiKey by remember { mutableStateOf("") }
     var proxy by rememberSaveable { mutableStateOf("") }
     var thinkingStyle by rememberSaveable { mutableStateOf("") }
-    var extraHeaders by rememberSaveable { mutableStateOf("") }
+    var extraHeaders by remember { mutableStateOf("") }
     var extraBody by rememberSaveable { mutableStateOf("") }
     var extraQuery by rememberSaveable { mutableStateOf("") }
     val valid = name.isNotBlank() && apiBase.isNotBlank()

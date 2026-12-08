@@ -2,6 +2,8 @@ package com.nanobot.android.feature.security
 
 import com.nanobot.android.core.model.PairingPayload
 import com.nanobot.android.core.network.GatewayApiClient
+import com.nanobot.android.core.network.GatewayMutation
+import com.nanobot.android.core.network.GatewayRead
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -66,8 +68,8 @@ class DefaultSecurityRepository @Inject constructor(
                     error = null,
                 )
                 try {
-                    val payload = api.get<PairingPayload>(
-                        "/api/settings/pairing/$action",
+                    val payload = api.mutate<PairingPayload>(
+                        GatewayMutation.pairing(action),
                         mapOf("code" to code),
                     )
                     if (sessionGeneration.get() != expectedSession) return@withLock
@@ -101,7 +103,7 @@ class DefaultSecurityRepository @Inject constructor(
         val before = mutable.value
         mutable.value = before.copy(loading = true, error = null)
         try {
-            val payload = api.get<PairingPayload>("/api/settings/pairing")
+            val payload = api.read<PairingPayload>(GatewayRead.PAIRING)
             if (sessionGeneration.get() == expectedSession) {
                 // 普通刷新响应通常没有 last_action；保留最近一次 action 的反馈，
                 // 避免 approve/deny 成功提示在紧接着的轮询中被清空。

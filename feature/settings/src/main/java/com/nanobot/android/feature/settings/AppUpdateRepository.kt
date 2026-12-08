@@ -3,6 +3,7 @@ package com.nanobot.android.feature.settings
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -130,11 +131,25 @@ interface AppUpdateInstallCoordinator {
 class AndroidAppUpdateInstallCoordinator @Inject constructor(
     @param:ApplicationContext private val context: Context,
 ) : AppUpdateInstallCoordinator {
-    // 下载入口可能在检查后滚动到另一版；交给安装器前以实际包名与版本号再验证一次。
-    override fun archiveVersionCode(apk: File): Long? =
-        context.packageManager.getPackageArchiveInfo(apk.absolutePath, 0)
-            ?.takeIf { it.packageName == context.packageName.removeSuffix(".debug") }
-            ?.let(PackageInfoCompat::getLongVersionCode)
+    // Dev 与正式版使用同一个稳定发布签名。覆盖安装前比较实际 APK 和已安装应用的签名，
+    // 同时拒绝无签名或包名错误的下载；Debug 首次安装发布包时由已验证的 Release 提供来源。
+    @Suppress("DEPRECATION")
+    override fun archiveVersionCode(apk: File): Long? {
+        val packageManager = context.packageManager
+        val expectedPackage = context.packageName.removeSuffix(".debug")
+        val archive = packageManager.getPackageArchiveInfo(apk.absolutePath, PackageManager.GET_SIGNATURES)
+            ?.takeIf { it.packageName == expectedPackage } ?: return null
+        val candidateSigners = archive.signatures.orEmpty().toSet()
+        if (candidateSigners.isEmpty()) return null
+        val installed = try {
+            packageManager.getPackageInfo(expectedPackage, PackageManager.GET_SIGNATURES)
+        } catch (_: PackageManager.NameNotFoundException) {
+            if (context.packageName == expectedPackage) return null
+            null
+        }
+        if (installed != null && candidateSigners != installed.signatures.orEmpty().toSet()) return null
+        return PackageInfoCompat.getLongVersionCode(archive)
+    }
 
     override fun canInstallPackages(): Boolean =
         Build.VERSION.SDK_INT < Build.VERSION_CODES.O || context.packageManager.canRequestPackageInstalls()
@@ -343,6 +358,17 @@ class DefaultAppUpdateRepository @Inject constructor(
                         ),
                     )
                 }
+            }
+            // 包名、签名和版本都通过后才提交临时文件；滚动 Release 返回错误版本时重新检查。
+            if (installer.archiveVersionCode(partialFile) != update.versionCode.toLong()) {
+                partialFile.delete()
+                mutable.value = mutable.value.copy(
+                    status = AppUpdateStatus.Error(
+                        message = "安装包与检查到的新版不一致，请重新检查更新。",
+                        retryAction = AppUpdateRetryAction.CHECK,
+                    ),
+                )
+                return
             }
             val completed = storage.finishDownload(partialFile)
             mutable.value = mutable.value.copy(

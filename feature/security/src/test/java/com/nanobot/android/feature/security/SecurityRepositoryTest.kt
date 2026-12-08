@@ -1,5 +1,8 @@
 package com.nanobot.android.feature.security
 
+import com.nanobot.android.core.network.await
+import com.nanobot.android.core.network.GatewayMutationTransport
+import com.nanobot.android.core.network.GatewayException
 import com.nanobot.android.core.network.ApiCredentialProvider
 import com.nanobot.android.core.network.GatewayEndpointProvider
 import com.nanobot.android.core.network.GatewayApiClient
@@ -9,6 +12,10 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.coroutines.withContext
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -39,19 +46,15 @@ class SecurityRepositoryTest {
     }
 
     @Test
-    fun denyUsesDenyEndpointAndEncodesCodeQueryThenRefreshes() = runBlocking {
+    fun denySendsRawPairingCodeThenRefreshes() = runBlocking {
         val code = "ABC/123 +x"
         val paths = mutableListOf<String>()
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 paths += request.requestUrl?.encodedPath.orEmpty()
                 return when (request.requestUrl?.encodedPath) {
-                    "/api/settings/pairing/deny" -> {
-                        assertEquals(code, request.requestUrl?.queryParameter("code"))
-                        // pairing code 是 query 参数；保留编码可避免斜杠、加号和空格改变语义。
-                        val encodedQuery = request.requestUrl?.encodedQuery.orEmpty()
-                        assertTrue(encodedQuery.contains("%2F"))
-                        assertTrue(encodedQuery.contains("%2B"))
+                    "/socket/settings.pairing.deny" -> {
+                        assertEquals(code, request.fields()["code"]?.toString()?.trim('"'))
                         jsonResponse("{\"requests\":[],\"last_action\":{\"ok\":true,\"action\":\"deny\",\"message\":\"ok\",\"code\":\"ABC/123 +x\"}}")
                     }
                     "/api/settings/pairing" -> jsonResponse("{\"requests\":[]}")
@@ -64,7 +67,7 @@ class SecurityRepositoryTest {
         repository.action("deny", code)
 
         assertEquals(
-            listOf("/api/settings/pairing/deny", "/api/settings/pairing"),
+            listOf("/socket/settings.pairing.deny", "/api/settings/pairing"),
             paths,
         )
         assertTrue(repository.state.value.pending.isEmpty())
@@ -76,7 +79,7 @@ class SecurityRepositoryTest {
     fun actionFeedbackSurvivesFollowUpRefreshWithoutLastAction() = runBlocking {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when (request.requestUrl?.encodedPath) {
-                "/api/settings/pairing/approve" -> jsonResponse(
+                "/socket/settings.pairing.approve" -> jsonResponse(
                     """{"requests":[],"last_action":{"ok":true,"action":"approve","message":"Approved","code":"ABC123"}}""",
                 )
                 "/api/settings/pairing" -> jsonResponse("""{"requests":[]}""")
@@ -166,7 +169,7 @@ class SecurityRepositoryTest {
         val actionCalls = AtomicInteger(0)
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
-                request.path == "/api/settings/pairing/approve?code=ABC123" -> {
+                request.path == "/socket/settings.pairing.approve" -> {
                     if (actionCalls.incrementAndGet() == 1) {
                         firstActionStarted.countDown()
                         releaseFirstAction.await(2, TimeUnit.SECONDS)
@@ -242,7 +245,7 @@ class SecurityRepositoryTest {
         val actionCount = AtomicInteger(0)
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
-                request.path == "/api/settings/pairing/deny?code=ABC123" -> {
+                request.path == "/socket/settings.pairing.deny" -> {
                     actionCount.incrementAndGet()
                     started.countDown()
                     release.await(2, TimeUnit.SECONDS)
@@ -286,7 +289,7 @@ class SecurityRepositoryTest {
         val actionCount = AtomicInteger(0)
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
-                request.requestUrl?.encodedPath == "/api/settings/pairing/approve" -> {
+                request.requestUrl?.encodedPath == "/socket/settings.pairing.approve" -> {
                     if (actionCount.incrementAndGet() == 1) {
                         actionStarted.countDown()
                         releaseFailure.await(2, TimeUnit.SECONDS)
@@ -320,6 +323,23 @@ class SecurityRepositoryTest {
         assertEquals(null, repository.state.value.error)
     }
 
+    // 仅测试用：把动作和原始 JSON 送入同一 MockWebServer 记录器，便于验证次序和挂起期间的状态。
+    private val mutationRecorder = GatewayMutationTransport { action, payload, _, _ ->
+        withContext(Dispatchers.IO) {
+            val request = Request.Builder()
+                .url(server.url("/socket/$action"))
+                .post(payload.toString().toRequestBody())
+                .build()
+            OkHttpClient().newCall(request).await().use { response ->
+                val body = response.body?.string().orEmpty()
+                if (!response.isSuccessful) throw GatewayException.Http(response.code, body)
+                Json.parseToJsonElement(body)
+            }
+        }
+    }
+
+    private fun RecordedRequest.fields() = Json.parseToJsonElement(body.clone().readUtf8()).jsonObject
+
     private fun repository(): DefaultSecurityRepository = DefaultSecurityRepository(
         GatewayApiClient(
             OkHttpClient(),
@@ -331,6 +351,7 @@ class SecurityRepositoryTest {
                 override suspend fun tokenForRequest(): String = "test-api-token"
                 override suspend fun tokenAfterUnauthorized(rejectedToken: String): String = "test-api-token"
             },
+            mutationRecorder,
         ),
     )
 

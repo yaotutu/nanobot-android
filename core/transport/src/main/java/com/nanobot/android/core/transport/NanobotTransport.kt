@@ -1,5 +1,13 @@
 package com.nanobot.android.core.transport
 
+import com.nanobot.android.core.model.UploadedMedia
+import com.nanobot.android.core.network.await
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.net.URLEncoder
+import kotlin.io.encoding.Base64
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.withContext
 import com.nanobot.android.core.model.InboundEvent
 import com.nanobot.android.core.model.OutboundFrame
 import com.nanobot.android.core.model.OutboundMedia
@@ -7,6 +15,7 @@ import com.nanobot.android.core.model.UiCliAppAttachment
 import com.nanobot.android.core.model.UiMcpPresetAttachment
 import com.nanobot.android.core.model.WorkspaceScope
 import com.nanobot.android.core.network.GatewayException
+import com.nanobot.android.core.network.GatewayMutationTransport
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -15,14 +24,17 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -81,9 +93,68 @@ class NanobotTransport @Inject constructor(
     private val mutableEvents = MutableSharedFlow<InboundEvent>(extraBufferCapacity = 128)
     private val mutableErrors = MutableSharedFlow<TransportError>(extraBufferCapacity = 32)
     private val knownChats = linkedSetOf<String>()
+    // 重连只恢复当前会话及仍在执行的订阅，避免逐个 hydrate 本次登录打开过的所有历史会话。
+    private var selectedChatId: String? = null
+    private val activeChats = linkedMapOf<String, String?>()
     private val outbound = ArrayDeque<QueuedFrame>()
     /** pending 请求统一由关联表管理，避免协议路由、超时和断线各自维护一份清理规则。 */
     private val requests = TransportRequestRegistry()
+    // 授权使用 Socket 对象作身份，重连时不复用旧连接上传的临时文件引用。
+    private val uploadGrant = MutableStateFlow<Pair<WebSocket, InboundEvent.AttachmentUploadGrant>?>(null)
+    private val uploadClient by lazy {
+        client.newBuilder()
+            .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
+            .callTimeout(315, TimeUnit.SECONDS)
+            .writeTimeout(300, TimeUnit.SECONDS)
+            .readTimeout(300, TimeUnit.SECONDS)
+            .build()
+    }
+
+    class PreparedMedia internal constructor(
+        internal val socket: WebSocket,
+        internal val references: List<UploadedMedia>,
+    )
+
+    suspend fun uploadMedia(media: List<OutboundMedia>): PreparedMedia? {
+        if (media.isEmpty()) return null
+        val owner = synchronized(this) {
+            checkNotNull(socket?.takeIf { state.value.status == TransportStatus.OPEN }) { "attachment_upload_not_ready" }
+        }
+        // WebSocket 升级成功后 ready 才下发上传令牌。仅等待这条连接的授权，不跨重连等待。
+        val (_, grant) = withTimeoutOrNull(3_000) { uploadGrant.first { it?.first === owner } }
+            ?: error("attachment_upload_not_ready")
+        check(grant.path == "/api/attachments" && grant.token.isNotBlank()) { "attachment_upload_not_ready" }
+        val url = owner.request().url.newBuilder().encodedPath(grant.path).query(null).build()
+        return withContext(Dispatchers.IO) {
+            val uploaded = media.map { entry ->
+                // 草稿中仍用 data URL 做本地预览；上传时解码成二进制，URL 不携带 Socket 令牌。
+                check(synchronized(this@NanobotTransport) { socket === owner }) { "attachment_connection_changed" }
+                val (header, base64) = entry.dataUrl.split(',', limit = 2).also {
+                    require(it.size == 2) { "attachment_invalid_payload" }
+                }
+                require(header.startsWith("data:") && header.endsWith(";base64")) { "attachment_invalid_payload" }
+                val mime = header.removePrefix("data:").removeSuffix(";base64").toMediaType()
+                val bytes = Base64.decode(base64)
+                val request = Request.Builder().url(url)
+                    .header("Authorization", "Bearer ${grant.token}")
+                    .apply {
+                        entry.name?.let {
+                            header("X-Attachment-Name", URLEncoder.encode(it, Charsets.UTF_8.name()).replace("+", "%20"))
+                        }
+                    }
+                    .post(bytes.toRequestBody(mime))
+                    .build()
+                val reference = uploadClient.newCall(request).await().use { response ->
+                    check(response.isSuccessful) { "attachment_upload_failed_${response.code}" }
+                    json.decodeFromString<UploadedMedia>(response.body?.string().orEmpty()).reference
+                }
+                check(reference.isNotBlank()) { "attachment_invalid_payload" }
+                UploadedMedia(reference, entry.name)
+            }
+            PreparedMedia(owner, uploaded)
+        }
+    }
+
     private var socket: WebSocket? = null
     private var reconnectAttempt = 0
     private var reconnectJob: Job? = null
@@ -176,6 +247,7 @@ class NanobotTransport @Inject constructor(
         handshakeWatchdog = null
         val active = socket
         socket = null
+        uploadGrant.value = null
         rejectPendingOnDisconnect(messageTooBig = false)
         outbound.clear()
         active?.close(1000, "client_closed")
@@ -192,6 +264,8 @@ class NanobotTransport @Inject constructor(
      */
     @Synchronized fun clearAttachments() {
         knownChats.clear()
+        selectedChatId = null
+        activeChats.clear()
     }
 
     @Synchronized fun onBackground() {
@@ -234,6 +308,7 @@ class NanobotTransport @Inject constructor(
             handshakeWatchdog = null
             val connectingSocket = socket
             socket = null
+            uploadGrant.value = null
             connectingSocket?.cancel()
             mutableState.value = mutableState.value.copy(status = TransportStatus.CLOSED)
         }
@@ -255,6 +330,7 @@ class NanobotTransport @Inject constructor(
             handshakeWatchdog = null
             val active = socket
             socket = null
+            uploadGrant.value = null
             rejectPendingOnDisconnect(messageTooBig = false)
             active?.cancel()
             markCanonicalRefreshNeededLocked { current ->
@@ -268,8 +344,11 @@ class NanobotTransport @Inject constructor(
 
     fun attach(chatId: String) {
         if (chatId.isBlank()) return
-        synchronized(this) { knownChats += chatId }
-        sendIfOpen(OutboundFrame.Attach(chatId))
+        synchronized(this) {
+            knownChats += chatId
+            selectedChatId = chatId
+            sendIfOpen(OutboundFrame.Attach(chatId))
+        }
     }
 
     suspend fun newChat(scope: WorkspaceScope? = null, timeoutMs: Long = 20_000): String {
@@ -310,7 +389,7 @@ class NanobotTransport @Inject constructor(
     fun sendMessage(
         chatId: String,
         content: String,
-        media: List<OutboundMedia> = emptyList(),
+        media: PreparedMedia? = null,
         cliApps: List<UiCliAppAttachment> = emptyList(),
         mcpPresets: List<UiMcpPresetAttachment> = emptyList(),
         quotedContext: String? = null,
@@ -318,11 +397,13 @@ class NanobotTransport @Inject constructor(
         startsNewRun: Boolean = true,
         acceptanceTimeoutMs: Long = 20_000,
         persistedTurnId: String? = null,
+        directTurnId: String? = null,
     ): MessageSendResult {
-        // 队列使用已落盘的 ID 核对历史，不用于重发；普通发送仍现场生成 ID。
-        val resolvedTurnId = persistedTurnId ?: UUID.randomUUID().toString()
-        val frame = OutboundFrame.Message(chatId, content, media.takeIf(List<*>::isNotEmpty), cliApps.takeIf(List<*>::isNotEmpty), mcpPresets.takeIf(List<*>::isNotEmpty), quotedContext, workspaceScope, resolvedTurnId, webui = true)
-        val encodedBytes = json.encodeToString(OutboundFrame.serializer(), frame).toByteArray().size
+        // 两种已落盘的 ID 都用于核对历史；只有队列适用队首认领和前台即时发送限制。
+        val resolvedTurnId = persistedTurnId ?: directTurnId ?: UUID.randomUUID().toString()
+        val frame = OutboundFrame.Message(chatId, content, media?.references, cliApps.takeIf(List<*>::isNotEmpty), mcpPresets.takeIf(List<*>::isNotEmpty), quotedContext, workspaceScope, resolvedTurnId, webui = true)
+        val encoded = json.encodeToString(OutboundFrame.serializer(), frame)
+        val encodedBytes = encoded.toByteArray(Charsets.UTF_8).size
         val maxBytes = credentials.maxFrameBytes()
         val accepted = CompletableDeferred<Unit>()
         if (maxBytes != null && encodedBytes > maxBytes) {
@@ -332,16 +413,39 @@ class NanobotTransport @Inject constructor(
         }
         val key = messageKey(chatId, resolvedTurnId)
         val pending = PendingTransportMessage(chatId, resolvedTurnId, accepted, startsNewRun)
-        requests.registerMessage(key, pending)
-        synchronized(this) { knownChats += chatId; enqueue("message:$key", frame) }
+        synchronized(this) {
+            // 上传引用不能进入重连队列。连接在上传后被替换时，报告尚未发送并保留草稿。
+            check(media == null || (media.socket === socket && state.value.status == TransportStatus.OPEN)) {
+                "attachment_connection_changed"
+            }
+            // DTO 校验后连接仍可能变化；队首和附件帧只允许即刻写出，不能落到重连队列。
+            val queuedSend = persistedTurnId != null
+            check(!queuedSend || (mutableState.value.status == TransportStatus.OPEN && mutableState.value.appForeground)) {
+                "queue_not_connected"
+            }
+            requests.registerMessage(key, pending)
+            knownChats += chatId
+            if (media == null && !queuedSend) enqueue("message:$key", frame, encoded)
+            else if (!sendIfOpen(frame, encoded)) {
+                requests.removeMessage(key, pending)
+                accepted.completeExceptionally(
+                    IllegalStateException(if (queuedSend) "queue_not_connected" else "attachment_connection_changed"),
+                )
+            }
+        }
         scope.launch {
             try {
                 // 等待 acceptance 本身，成功后计时协程立即结束；不再让每条消息都保留一个完整时长的 delay Job。
                 withTimeout(acceptanceTimeoutMs) { accepted.await() }
             } catch (_: TimeoutCancellationException) {
-                if (requests.removeMessage(key, pending)) {
-                    removeQueued("message:$key")
-                    accepted.completeExceptionally(IllegalStateException("message_accept_timeout"))
+                synchronized(this@NanobotTransport) {
+                    // 和 sendIfOpen 共用锁，保证移除待发帧与判断是否已交给 Socket 之间没有发送竞态。
+                    if (requests.removeMessage(key, pending)) {
+                        removeQueued("message:$key")
+                        val failure = if (pending.sent) MessageDeliveryUnknownException()
+                            else IllegalStateException("message_accept_timeout")
+                        accepted.completeExceptionally(failure)
+                    }
                 }
             } catch (_: CancellationException) {
                 // Transport scope 停止时由连接关闭路径统一拒绝 pending，避免重复改写错误原因。
@@ -362,11 +466,14 @@ class NanobotTransport @Inject constructor(
         action: String,
         payload: JsonObject,
         timeoutMs: Long = 20_000,
+        stillCurrent: () -> Boolean = { true },
     ): JsonElement {
         val id = UUID.randomUUID().toString()
         val encoded = json.encodeToString(OutboundFrame.serializer(), OutboundFrame.WebUiRequest(id, action, payload))
         val pending = CompletableDeferred<JsonElement>()
         synchronized(this) {
+            // 发帧前在当前 Socket 的锁内检查请求所属身份，重配后不能发送旧业务操作。
+            if (!stillCurrent()) throw GatewayException.AuthenticationRequired("gateway_session_changed")
             val active = checkNotNull(socket?.takeIf { sessionActive && state.value.status == TransportStatus.OPEN }) {
                 "webui_mutation_not_connected"
             }
@@ -401,16 +508,42 @@ class NanobotTransport @Inject constructor(
      * Transport 私自启动协程后吞掉异常。重复点击的幂等保护属于 Chat 状态机，Transport 只负责
      * 一次明确的协议请求。
      */
-    suspend fun stopTurn(chatId: String) {
-        sendSystemCommand(chatId, "/stop", 5_000)
+    suspend fun stopTurn(chatId: String, expectedConnection: Long) {
+        val turnId = SYSTEM_TURN_PREFIX + UUID.randomUUID()
+        val pending = CompletableDeferred<Unit>()
+        synchronized(this) {
+            // /stop 指向服务端当下活动回合。只允许在点击时那条连接发送，禁止跨重连补发。
+            check(state.value.canonicalRefreshGeneration == expectedConnection && state.value.status == TransportStatus.OPEN) {
+                "stop_turn_not_connected"
+            }
+            requests.registerSystemCommand(turnId, pending)
+            if (!sendIfOpen(OutboundFrame.Message(chatId, "/stop", turnId = turnId, webui = true))) {
+                requests.removeSystemCommand(turnId, pending)
+                error("stop_turn_not_connected")
+            }
+        }
+        awaitWithTimeout(pending, 5_000, "stop_turn_delivery_unknown") {
+            requests.removeSystemCommand(turnId, pending)
+        }
     }
+
+    /** 在点击 Stop 时采样当前连接身份，避免后台协程在新连接上执行旧命令。 */
+    @Synchronized fun openConnectionGeneration(): Long? =
+        state.value.canonicalRefreshGeneration.takeIf { state.value.status == TransportStatus.OPEN }
 
     suspend fun transcribeAudio(dataUrl: String, durationMs: Long? = null, timeoutMs: Long = 30_000): String {
         check(networkAvailable) { "network_unavailable" }
         val requestId = UUID.randomUUID().toString()
         val pending = CompletableDeferred<String>()
-        requests.registerTranscription(requestId, pending)
-        synchronized(this) { enqueue("transcription:$requestId", OutboundFrame.TranscribeAudio(requestId, dataUrl, durationMs)) }
+        val frame = OutboundFrame.TranscribeAudio(requestId, dataUrl, durationMs)
+        val encoded = json.encodeToString(OutboundFrame.serializer(), frame)
+        require(credentials.maxFrameBytes()?.let { encoded.toByteArray(Charsets.UTF_8).size <= it } ?: true) {
+            "message_too_big"
+        }
+        synchronized(this) {
+            requests.registerTranscription(requestId, pending)
+            enqueue("transcription:$requestId", frame, encoded)
+        }
         return awaitWithTimeout(pending, timeoutMs, "transcription_timeout") {
             if (requests.removeTranscription(requestId, pending)) removeQueued("transcription:$requestId")
         }
@@ -459,6 +592,7 @@ class NanobotTransport @Inject constructor(
             synchronized(this@NanobotTransport) {
                 if (socket !== openingSocket || connectionGeneration != expectedGeneration) return@synchronized
                 socket = null
+                uploadGrant.value = null
                 openingSocket.cancel()
                 rejectPendingOnDisconnect(messageTooBig = false)
                 markCanonicalRefreshNeededLocked { current ->
@@ -469,9 +603,9 @@ class NanobotTransport @Inject constructor(
         }
     }
 
-    @Synchronized private fun enqueue(id: String, frame: OutboundFrame) {
+    @Synchronized private fun enqueue(id: String, frame: OutboundFrame, encoded: String = json.encodeToString(OutboundFrame.serializer(), frame)) {
         removeQueued(id)
-        if (!sendIfOpen(frame, pendingQueueId = id)) outbound.addLast(QueuedFrame(id, frame))
+        if (!sendIfOpen(frame, encoded)) outbound.addLast(QueuedFrame(id, frame, encoded))
     }
 
     @Synchronized private fun removeQueued(id: String) { outbound.removeAll { it.id == id } }
@@ -479,18 +613,28 @@ class NanobotTransport @Inject constructor(
     @Synchronized private fun flushQueue() {
         while (outbound.isNotEmpty()) {
             val next = outbound.first()
-            if (!sendIfOpen(next.frame, next.id)) return
+            // 发送成功后由 flush 唯一出队，避免连带删除下一帧。
+            if (!sendIfOpen(next.frame, next.encoded)) return
             outbound.removeFirst()
         }
     }
 
-    @Synchronized private fun sendIfOpen(frame: OutboundFrame, pendingQueueId: String? = null): Boolean {
+    @Synchronized private fun sendIfOpen(
+        frame: OutboundFrame,
+        encoded: String = json.encodeToString(OutboundFrame.serializer(), frame),
+    ): Boolean {
         val active = socket ?: return false
-        val encoded = json.encodeToString(OutboundFrame.serializer(), frame)
         val sent = active.send(encoded)
         if (sent && frame is OutboundFrame.Message && !frame.turnId.startsWith(SYSTEM_TURN_PREFIX)) requests.markMessageSent(messageKey(frame.chatId, frame.turnId))
-        if (sent && pendingQueueId != null) removeQueued(pendingQueueId)
         return sent
+    }
+
+    /**
+     * 连接锁内顺序分发事件。缓冲耗尽代表流已出现缺口，必须换代重连与补历史，
+     * 否则丢掉的 TurnEnd 可能让界面一直显示正在运行。
+     */
+    private fun publishEvent(event: InboundEvent) {
+        if (!mutableEvents.tryEmit(event)) restartConnection("websocket_event_buffer_full")
     }
 
     private fun route(event: InboundEvent) {
@@ -523,12 +667,26 @@ class NanobotTransport @Inject constructor(
                 val error = IllegalStateException(event.detail ?: "transcription_failed")
                 requests.rejectTranscriptions(error, event.requestId)
             }
-            is InboundEvent.MessageAccepted -> acceptMessage(event.chatId, event.turnId)
+            is InboundEvent.MessageAccepted -> {
+                if (event.startsTurn == true) activeChats[event.chatId] = event.turnId
+                acceptMessage(event.chatId, event.turnId)
+                // ACK 即使晚于本地超时，也要交给会话核对原草稿。
+                publishEvent(event)
+            }
             // `ready` 表示 WebSocket 握手完成，并携带服务端分配的默认会话；
             // 它不是 `new_chat`/`fork_chat` 的响应。只有 `attached` 才能完成
             // 当前等待中的新会话请求，避免握手期间误返回默认 chat id。
-            is InboundEvent.Ready -> mutableEvents.tryEmit(event)
-            is InboundEvent.Attached -> resolveNewChat(event.chatId)
+            is InboundEvent.Ready -> {
+                uploadGrant.value = event.upload?.let { grant -> socket?.let { it to grant } }
+                // 能力令牌只用于二进制 HTTP 上传，不进入应用层事件或日志。
+                publishEvent(event.copy(upload = null))
+            }
+            is InboundEvent.Attached -> {
+                event.liveTurnIds?.let { turns ->
+                    turns.lastOrNull()?.let { activeChats[event.chatId] = it } ?: activeChats.remove(event.chatId)
+                }
+                resolveNewChat(event.chatId)
+            }
             is InboundEvent.Error -> {
                 val chatId = event.chatId
                 val turnId = event.turnId
@@ -558,21 +716,23 @@ class NanobotTransport @Inject constructor(
                         ),
                     )
                 }
-                mutableEvents.tryEmit(event)
+                publishEvent(event)
             }
             is InboundEvent.Message -> {
                 event.turnId?.let { acceptMessage(event.chatId, it) }
-                mutableEvents.tryEmit(event)
+                publishEvent(event)
             }
             is InboundEvent.TurnEnd -> {
+                if (event.turnId == null || activeChats[event.chatId] == event.turnId) activeChats.remove(event.chatId)
                 event.turnId?.let { acceptMessage(event.chatId, it) }
-                mutableEvents.tryEmit(event)
+                publishEvent(event)
             }
-            is InboundEvent.Delta -> { event.turnId?.let { acceptMessage(event.chatId, it) }; mutableEvents.tryEmit(event) }
-            is InboundEvent.ReasoningDelta -> { event.turnId?.let { acceptMessage(event.chatId, it) }; mutableEvents.tryEmit(event) }
-            is InboundEvent.StreamEnd -> { event.turnId?.let { acceptMessage(event.chatId, it) }; mutableEvents.tryEmit(event) }
+            is InboundEvent.Delta -> { event.turnId?.let { acceptMessage(event.chatId, it) }; publishEvent(event) }
+            is InboundEvent.ReasoningDelta -> { event.turnId?.let { acceptMessage(event.chatId, it) }; publishEvent(event) }
+            is InboundEvent.StreamEnd -> { event.turnId?.let { acceptMessage(event.chatId, it) }; publishEvent(event) }
             is InboundEvent.GoalStatus -> {
                 if (event.status == "running") {
+                    activeChats[event.chatId] = event.turnId
                     // 新协议带有 turn_id 时必须精确匹配；旧服务端未提供 turn_id 时，
                     // 只有该会话恰好存在一个待确认的新回合，才允许安全回退。
                     val turnId = event.turnId
@@ -582,9 +742,12 @@ class NanobotTransport @Inject constructor(
                         acceptUnambiguousForChat(event.chatId, startsNewRun = true)
                     }
                 }
-                mutableEvents.tryEmit(event)
+                if (event.status == "idle" && (event.turnId == null || activeChats[event.chatId] == event.turnId)) {
+                    activeChats.remove(event.chatId)
+                }
+                publishEvent(event)
             }
-            else -> mutableEvents.tryEmit(event)
+            else -> publishEvent(event)
         }
     }
 
@@ -595,6 +758,7 @@ class NanobotTransport @Inject constructor(
             // 否则真正的新会话回执到达时，调用方已经停止等待并丢失新 chat id。
             if (requests.hasPendingNewChat() && chatId in knownChats) return
             knownChats += chatId
+            // 仅交付服务端回执。是否切换订阅由 Repository 校验打开代次后通过 attach 决定。
             if (requests.completeNewChat(chatId)) removeQueued("new-chat")
         }
     }
@@ -622,6 +786,7 @@ class NanobotTransport @Inject constructor(
         reconnectJob = null
         val active = socket
         socket = null
+        uploadGrant.value = null
         rejectPendingOnDisconnect(messageTooBig = false)
         handshakeWatchdog?.cancel()
         handshakeWatchdog = null
@@ -643,6 +808,7 @@ class NanobotTransport @Inject constructor(
         reconnectAttempt += 1
         val expectedGeneration = connectionGeneration
         reconnectJob = scope.launch {
+            val runningJob = coroutineContext.job
             var retryAfterFailure = false
             try {
                 delay(delayMs)
@@ -653,19 +819,22 @@ class NanobotTransport @Inject constructor(
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Exception) {
-                    retryAfterFailure = true
                     synchronized(this@NanobotTransport) {
-                        mutableState.value = mutableState.value.copy(
-                            status = TransportStatus.RECONNECTING,
-                            error = error.message ?: "reauthentication_failed",
-                        )
+                        // 凭据请求可能在取消后才报错。旧任务不得覆盖新 Socket 的 OPEN 状态。
+                        if (reconnectJob === runningJob && connectionGeneration == expectedGeneration) {
+                            retryAfterFailure = true
+                            mutableState.value = mutableState.value.copy(
+                                status = TransportStatus.RECONNECTING,
+                                error = error.message ?: "reauthentication_failed",
+                            )
+                        }
                     }
                     null
                 }
                 synchronized(this@NanobotTransport) {
                     // close、切后台、网络断开或显式 reconnect 都会推进代数。凭据请求即使
                     // 无法及时响应协程取消，迟到的一次性 URL 也只能被丢弃，不能打开旧连接。
-                    if (connectionGeneration != expectedGeneration) return@synchronized
+                    if (reconnectJob !== runningJob || connectionGeneration != expectedGeneration) return@synchronized
                     if (url != null && socket == null && sessionActive && canStartConnectionLocked() && networkAvailable) {
                         open(url, reconnecting = true)
                     } else if (url == null && sessionActive && canStartConnectionLocked() && networkAvailable) {
@@ -676,9 +845,11 @@ class NanobotTransport @Inject constructor(
                 // 先释放当前 Job 引用，再安排下一次退避重试；否则在 finally 内调用
                 // scheduleReconnect() 会被自身的非空引用拦截，认证失败后就不再恢复。
                 synchronized(this@NanobotTransport) {
+                    // resume 可以取消并替换同一代的任务，所以这里同时比较 Job 身份。
+                    if (reconnectJob !== runningJob) return@synchronized
                     reconnectJob = null
                     if (
-                        retryAfterFailure &&
+                        (retryAfterFailure || mutableState.value.status == TransportStatus.RECONNECTING) &&
                         connectionGeneration == expectedGeneration &&
                         sessionActive &&
                         canStartConnectionLocked() &&
@@ -712,17 +883,19 @@ class NanobotTransport @Inject constructor(
                 reconnectAttempt = 0
                 val now = System.currentTimeMillis()
                 mutableState.value = mutableState.value.copy(status = TransportStatus.OPEN, lastOpenedAt = now, lastActivityAt = now, error = null)
-                knownChats.forEach { sendIfOpen(OutboundFrame.Attach(it)) }
+                // 尚在队列里的文本也需要先挂接目标会话，确保随后收到该回合的实时事件。
+                val pendingChats = outbound.mapNotNull { (it.frame as? OutboundFrame.Message)?.chatId }
+                (listOfNotNull(selectedChatId) + activeChats.keys + pendingChats)
+                    .distinct().forEach { sendIfOpen(OutboundFrame.Attach(it)) }
                 flushQueue()
             }
         }
         override fun onMessage(webSocket: WebSocket, text: String) {
-            if (socket !== webSocket) return
             val event = runCatching { json.decodeFromString(InboundEvent.serializer(), text) }.getOrNull() ?: return
-            if (event is InboundEvent.WebUiResponse) {
-                synchronized(this@NanobotTransport) {
-                    // 解析与重连可能交错，只允许当前连接的响应完成其关联请求。
-                    if (socket !== webSocket) return
+            synchronized(this@NanobotTransport) {
+                // 解析期间可能已经换连接；所有事件及点对点响应必须经过同一个连接身份门槛。
+                if (socket !== webSocket) return
+                if (event is InboundEvent.WebUiResponse) {
                     val pending = requests.takeWebUiMutation(event.requestId) ?: return
                     if (event.ok) {
                         pending.complete(event.result ?: JsonNull)
@@ -733,9 +906,9 @@ class NanobotTransport @Inject constructor(
                             failure?.message ?: "webui_mutation_rejected",
                         ))
                     }
+                } else {
+                    route(event)
                 }
-            } else {
-                route(event)
             }
         }
         override fun onMessage(webSocket: WebSocket, bytes: ByteString) = onMessage(webSocket, bytes.utf8())
@@ -747,6 +920,7 @@ class NanobotTransport @Inject constructor(
     @Synchronized private fun handleClosed(closedSocket: WebSocket, code: Int, cause: Throwable?) {
         if (socket !== closedSocket) return
         socket = null
+        uploadGrant.value = null
         handshakeWatchdog?.cancel()
         handshakeWatchdog = null
         val tooBig = code == 1009
@@ -761,7 +935,7 @@ class NanobotTransport @Inject constructor(
         if (canReconnect) scheduleReconnect()
     }
 
-    private data class QueuedFrame(val id: String, val frame: OutboundFrame)
+    private data class QueuedFrame(val id: String, val frame: OutboundFrame, val encoded: String)
     private fun messageKey(chatId: String, turnId: String) = "$chatId::$turnId"
 }
 

@@ -4,6 +4,7 @@ import android.net.Uri
 import com.nanobot.android.core.persistence.ComposerDraftAttachment
 import com.nanobot.android.core.persistence.ComposerDraftPayload
 import com.nanobot.android.core.persistence.ComposerDraftStore
+import com.nanobot.android.core.persistence.DirectDraftDelivery
 import com.nanobot.android.core.persistence.composerProfileKey
 import com.nanobot.android.core.persistence.ComposerRecentsStore
 import kotlinx.coroutines.CoroutineScope
@@ -26,8 +27,8 @@ internal data class ComposerDraftScope(
 /**
  * Composer 的单一状态持有者。
  *
- * 本类只实现两件事：维护输入状态、把每个会话的一条 Draft 写入 Room。它不再保存待发送队列、自动重发记录
- * 或消息投递状态。发送前同步保存 Draft；只有服务端 acceptance 成功后才按 revision 条件清空，
+ * 本类维护输入状态，把每个会话的一条 Draft 和直发回合标识写入 Room。
+ * 发送前同步保存 Draft；只有明确收到回执或规范历史确认后才按 revision 条件清空，
  * 因此明确失败、断网和锁屏进程死亡都只会留下可恢复正文，不会触发自动重发。
  */
 internal class ComposerStateCoordinator(
@@ -41,9 +42,12 @@ internal class ComposerStateCoordinator(
     private val draftPersistenceMutex = Mutex()
     private var recentsRevision = 0L
     private var draftSaveJob: Job? = null
+    var profileGeneration = 0L
+        private set
     private var currentScope: ComposerDraftScope? = null
     private var applyingInternalState = false
     // 切会话可能捕获正被转移的旧快照；仅在同一把锁内记录和消费已提交 revision。
+    private val pendingDirectRevisions = mutableMapOf<ComposerDraftScope, Long>()
     private var handedOffDraft: Pair<ComposerDraftScope, Long>? = null
 
     val state: StateFlow<ComposerUiState> = mutableState.asStateFlow()
@@ -82,12 +86,17 @@ internal class ComposerStateCoordinator(
 
     /** 身份切换时淘汰旧 hydration 和待保存任务；新身份恢复前不回写已撤销的草稿。 */
     fun clearScope() {
+        profileGeneration += 1L
         draftSaveJob?.cancel()
         epoch += 1L
         currentScope = null
         handedOffDraft = null
+        pendingDirectRevisions.clear()
         setInternal(ComposerUiState(recentCommands = recents.toList()))
     }
+
+    /** 等待已进入数据库的旧身份草稿写入完成，注销随后清除持久化数据。 */
+    suspend fun awaitPendingWrites() = draftPersistenceMutex.withLock { Unit }
 
     /**
      * 切换会话时先尽力保存旧会话快照，再按调用语义恢复或清空目标会话的唯一 Draft。
@@ -101,6 +110,7 @@ internal class ComposerStateCoordinator(
         target: ComposerDraftScope,
         restoreTargetDraft: Boolean = true,
     ) {
+        val expectedProfile = profileGeneration
         val previousScope = currentScope
         val previousSnapshot = mutableState.value
         draftSaveJob?.cancel()
@@ -112,6 +122,7 @@ internal class ComposerStateCoordinator(
         scope.launch {
             var promotedSnapshot: ComposerUiState? = null
             draftPersistenceMutex.withLock {
+                if (profileGeneration != expectedProfile) return@withLock
                 // 旧 scope 的最终快照、新 scope 的读取以及 hydration 状态提交必须处在同一串行边界。
                 // 否则 Activity STOP 的 final flush 可能在“Room 已读完、revision 尚未提升”的缝隙里
                 // 保存较小 revision，随后进程被杀时，用户刚输入的长文本仍会输给磁盘旧记录。
@@ -128,6 +139,7 @@ internal class ComposerStateCoordinator(
                         handedOffDraft = null
                     }
                 }
+                if (profileGeneration != expectedProfile) return@withLock
                 if (!restoreTargetDraft) {
                     // 明确新建对话必须删除目标 scope 的持久化草稿。只清内存会导致应用进程重建后
                     // 旧输入再次被 hydration 恢复，表现为同一个 Bug 隔一段时间重新出现。
@@ -156,6 +168,7 @@ internal class ComposerStateCoordinator(
                     setInternal(promoted)
                     promotedSnapshot = promoted
                 } else if (loaded != null) {
+                    if (loaded.payload.directDelivery != null) pendingDirectRevisions[target] = loaded.revision
                     setInternal(
                         loaded.payload.toComposerState(
                             revision = loaded.revision,
@@ -190,24 +203,51 @@ internal class ComposerStateCoordinator(
 
     /**
      * 发送前的硬边界：只有当前会话和 revision 仍与点击时一致，才把完整 Draft 同步落盘。
-     * 返回 false 表示用户已切换会话或状态已变化，调用方必须放弃本次网络发送。
+     * 返回 null 表示用户已切换会话或状态已变化，调用方必须放弃本次网络发送。
      */
-    suspend fun persistDraftForSend(expectedEpoch: Long, expectedRevision: Long): Boolean {
-        val target = currentScope ?: return false
+    suspend fun persistDraftForSend(expectedEpoch: Long, expectedRevision: Long): ComposerDraftScope? {
+        val target = currentScope ?: return null
         val snapshot = mutableState.value
-        if (epoch != expectedEpoch || snapshot.revision != expectedRevision) return false
+        if (epoch != expectedEpoch || snapshot.revision != expectedRevision) return null
         draftSaveJob?.cancel()
         return draftPersistenceMutex.withLock {
-            // 等待磁盘锁期间会话可能已经切换；锁内再次校验，失败必须真实返回 false，
-            // 否则调用方会在 Draft 未正确落盘时继续发起网络请求。
+            // 等待磁盘锁期间会话可能已经切换；锁内再次校验。
+            // 调用方必须在 Draft 已正确落盘后才能发起网络请求。
             if (
                 epoch != expectedEpoch ||
                     currentScope != target ||
                     mutableState.value.revision != expectedRevision
-            ) return@withLock false
+            ) return@withLock null
             persistSnapshotUnlocked(target, snapshot)
-            true
+            // 磁盘写入期间也可能切换会话或编辑，不能发送已失效的快照。
+            target.takeIf { epoch == expectedEpoch && currentScope == target && mutableState.value.revision == expectedRevision }
         }
+    }
+
+    /** 写帧前保存回合标识，切换草稿时不能用同一 revision 的无标识快照覆盖它。 */
+    suspend fun recordDirectDelivery(
+        target: ComposerDraftScope, revision: Long, expectedProfile: Long, delivery: DirectDraftDelivery,
+    ) {
+        draftPersistenceMutex.withLock {
+            check(profileGeneration == expectedProfile) { "session_changed" }
+            val saved = checkNotNull(draftStore.load(target.key)) { "draft_changed" }
+            check(saved.revision == revision && profileGeneration == expectedProfile) { "draft_changed" }
+            draftStore.save(target.key, revision, saved.payload.copy(directDelivery = delivery))
+            if (profileGeneration == expectedProfile) pendingDirectRevisions[target] = revision
+        }
+    }
+
+    /** 冷启动只查询规范历史确认，网络失败或不确定时原样保留正文。 */
+    suspend fun reconcileDirectDelivery(
+        target: ComposerDraftScope,
+        accepted: suspend (String, String) -> Boolean,
+    ) {
+        val expectedProfile = profileGeneration
+        val expectedEpoch = epoch
+        val saved = draftPersistenceMutex.withLock { draftStore.load(target.key) } ?: return
+        val delivery = saved.payload.directDelivery ?: return
+        if (!accepted(delivery.sessionKey, delivery.turnId) || expectedProfile != profileGeneration) return
+        clearAfterAcceptance(target, expectedEpoch, saved.revision, delivery)
     }
 
     /** 序列化草稿刷新、切会话和队列移交，不让迟到的 STOP 保存复活已转移正文。 */
@@ -239,14 +279,30 @@ internal class ComposerStateCoordinator(
      * 发送期间文本框被禁用，正常路径 revision 不会变化；条件删除仍保留为最后一道竞态保护，
      * 防止会话切换或未来编辑行为变化时误删较新的草稿。服务端未 acceptance 时绝不能调用本方法。
      */
-    suspend fun clearAfterAcceptance(expectedEpoch: Long, expectedRevision: Long) {
-        val target = currentScope ?: return
-        if (epoch != expectedEpoch) return
-        draftSaveJob?.cancel()
-        draftPersistenceMutex.withLock {
-            draftStore.delete(target.key, expectedRevision)
+    suspend fun clearAfterAcceptance(
+        target: ComposerDraftScope,
+        expectedEpoch: Long,
+        expectedRevision: Long,
+        expectedDelivery: DirectDraftDelivery? = null,
+    ) {
+        val expectedProfile = profileGeneration
+        if (epoch == expectedEpoch && currentScope == target && mutableState.value.revision == expectedRevision) {
+            draftSaveJob?.cancel()
         }
-        if (epoch != expectedEpoch || mutableState.value.revision != expectedRevision) return
+        val cleared = draftPersistenceMutex.withLock {
+            if (profileGeneration != expectedProfile) return@withLock false
+            // 同版本的草稿可能已经被用户再次发送，旧历史回执只能清除原回合。
+            if (expectedDelivery != null && draftStore.load(target.key)?.payload?.directDelivery != expectedDelivery) {
+                return@withLock false
+            }
+            // 首轮发送可能已经创建并打开新会话，回执仍须按发送时的旧键清理。
+            draftStore.delete(target.key, expectedRevision)
+            if (profileGeneration != expectedProfile) return@withLock false
+            pendingDirectRevisions.remove(target, expectedRevision)
+            handedOffDraft = target to expectedRevision
+            true
+        }
+        if (!cleared || epoch != expectedEpoch || currentScope != target || mutableState.value.revision != expectedRevision) return
         setInternal(
             mutableState.value.copy(
                 revision = expectedRevision + 1L,
@@ -295,7 +351,8 @@ internal class ComposerStateCoordinator(
         target: ComposerDraftScope,
         snapshot: ComposerUiState,
     ) {
-        if (handedOffDraft == (target to snapshot.revision)) return
+        if (handedOffDraft == (target to snapshot.revision) || pendingDirectRevisions[target] == snapshot.revision) return
+        pendingDirectRevisions.remove(target)
         if (snapshot.hasDraftContent()) {
             draftStore.save(target.key, snapshot.revision, snapshot.toDraftPayload(target))
         } else {

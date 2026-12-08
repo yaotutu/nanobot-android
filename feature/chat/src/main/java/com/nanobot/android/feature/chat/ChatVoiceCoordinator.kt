@@ -17,6 +17,7 @@ internal class ChatVoiceCoordinator(
     private val scope: CoroutineScope,
     private val recorder: VoiceRecorder,
     private val composer: ComposerStateCoordinator,
+    private val transcriptionSettings: () -> com.nanobot.android.core.model.TranscriptionSettings?,
     private val transcribe: suspend (dataUrl: String, durationMs: Long) -> String,
 ) {
     private var timer: Job? = null
@@ -30,8 +31,15 @@ internal class ChatVoiceCoordinator(
             return
         }
 
+        val settings = transcriptionSettings()
+        if (settings?.enabled != true || !settings.providerConfigured) {
+            updateVoice { it.copy(error = VoiceRecorderError.NOT_CONFIGURED) }
+            return
+        }
+        // 本次录制固定使用 Gateway 当前配置，保存后到达的新配置只影响下一次录制。
+        val maxDuration = boundedVoiceDurationSec(settings.maxDurationSec)
         analysis = RecordingAnalysis()
-        runCatching { recorder.start(DEFAULT_MAX_DURATION_SEC, DEFAULT_MAX_UPLOAD_MB) }
+        runCatching { recorder.start(maxDuration, settings.maxUploadMb) }
             .onFailure { error ->
                 updateVoice { current -> current.copy(error = voiceErrorFromUnknown(error)) }
                 return
@@ -54,7 +62,7 @@ internal class ChatVoiceCoordinator(
                 }
                 if (
                     recorder.maxReached() ||
-                    duration >= boundedVoiceDurationSec(DEFAULT_MAX_DURATION_SEC) * 1_000L
+                    duration >= maxDuration * 1_000L
                 ) {
                     launch { stop(maxReached = true) }
                     break

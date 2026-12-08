@@ -24,9 +24,5 @@ internal class ChatFilePreviewLoader(
     fun isCurrent(expectedGeneration: Long): Boolean = generation.get() == expectedGeneration
 
     suspend fun load(sessionKey: String, path: String): FilePreviewPayload =
-        api.request(
-            path = "/api/sessions/${sessionKey.pathEncoded()}/file-preview",
-            deserializer = FilePreviewPayload.serializer(),
-            query = mapOf("path" to path),
-        )
+        api.readFilePreview(sessionKey, path)
 }

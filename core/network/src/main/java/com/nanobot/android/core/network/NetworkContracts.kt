@@ -1,6 +1,8 @@
 package com.nanobot.android.core.network
 
 import javax.inject.Qualifier
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 
 /**
  * Gateway HTTP 入口提供者。
@@ -10,6 +12,8 @@ import javax.inject.Qualifier
  */
 interface GatewayEndpointProvider {
     val baseUrl: String
+    /** 地址可能不变但账号已经变化，请求必须绑定同一登录代次。 */
+    val requestGeneration: Long get() = 0L
 }
 
 /**
@@ -29,6 +33,11 @@ interface ApiCredentialProvider {
      * 才重新 Bootstrap，从而把并发 401 收敛为一次刷新。
      */
     suspend fun tokenAfterUnauthorized(rejectedToken: String): String
+}
+
+/** 业务请求门面依赖发送能力，Socket 实现在 transport，保留既有模块依赖方向。 */
+fun interface GatewayMutationTransport {
+    suspend fun send(action: String, payload: JsonObject, timeoutMs: Long, stillCurrent: () -> Boolean): JsonElement
 }
 
 @Qualifier

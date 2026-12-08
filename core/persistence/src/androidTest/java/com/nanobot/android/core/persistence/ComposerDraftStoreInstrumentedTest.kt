@@ -150,6 +150,19 @@ class ComposerDraftStoreInstrumentedTest {
     }
 
     @Test
+    fun largePayloadRoundTripsAcrossCursorWindows() = runBlocking {
+        val key = composerProfileKey(PROFILE, "session:large")
+        val scope = ComposerQueueScope(PROFILE, "large")
+        // 覆盖超过旧 CursorWindow 容量的 JSON，并在分段边缘保留补充字符。
+        val body = payload("长🧪".repeat(450_000)).copy(sessionKey = "large", chatId = "large")
+        store.save(key, 1, body)
+        assertEquals(body, store.load(key)?.payload)
+        val queue = ComposerQueueStore(dao, Json)
+        queue.enqueue(scope, "large-turn", body)
+        assertEquals(body, queue.recover(scope).items.single().payload)
+    }
+
+    @Test
     fun deletedSessionCannotBeRestoredByLateDraftOrQueueWrites() = runBlocking {
         val key = "webui:deleted"
         val target = ComposerQueueScope(PROFILE, key)

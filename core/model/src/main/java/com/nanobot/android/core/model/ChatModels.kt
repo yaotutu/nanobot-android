@@ -12,6 +12,10 @@ import kotlinx.serialization.json.JsonObject
 @Serializable
 data class OutboundMedia(@SerialName("data_url") val dataUrl: String, val name: String? = null)
 
+/** 聊天帧仅携带当前连接已上传的附件引用。 */
+@Serializable
+data class UploadedMedia(val reference: String, val name: String? = null)
+
 @Serializable
 data class UiMediaAttachment(val kind: String, val url: String? = null, val name: String? = null)
 
@@ -155,6 +159,11 @@ data class WebUiThreadPayload(
 @Serializable
 @JsonClassDiscriminator("event")
 sealed interface InboundEvent {
+    /** Gateway 在归档等会话列表变更后广播，其他客户端据此重读规范快照。 */
+    @Serializable
+    @SerialName("sessions_changed")
+    data object SessionsChanged : InboundEvent
+
     /** 认证 WebUI 操作的点对点响应，Transport 按请求编号消费。 */
     @Serializable
     @SerialName("webui_response")
@@ -173,17 +182,28 @@ sealed interface InboundEvent {
     data class Ready(
         @SerialName("chat_id") val chatId: String,
         @SerialName("client_id") val clientId: String,
+        // 上传授权与当前 Socket 一起失效，仅交给 Transport 消费。
+        val upload: AttachmentUploadGrant? = null,
     ) : InboundEvent
 
     @Serializable
+    class AttachmentUploadGrant(val path: String, val token: String)
+
+    @Serializable
     @SerialName("attached")
-    data class Attached(@SerialName("chat_id") val chatId: String) : InboundEvent
+    data class Attached(
+        @SerialName("chat_id") val chatId: String,
+        // Gateway 挂接时给出当前仍活跃的回合，用于纠正断线期间已结束的本地订阅。
+        @SerialName("live_turn_ids") val liveTurnIds: List<String>? = null,
+    ) : InboundEvent
 
     @Serializable
     @SerialName("message_accepted")
     data class MessageAccepted(
         @SerialName("chat_id") val chatId: String,
         @SerialName("turn_id") val turnId: String,
+        // 新协议 ACK 区分启动回合与旁路命令；旧协议可能省略。
+        @SerialName("starts_turn") val startsTurn: Boolean? = null,
     ) : InboundEvent
 
     @Serializable
@@ -374,7 +394,7 @@ sealed interface OutboundFrame {
     data class Message(
         @SerialName("chat_id") val chatId: String,
         val content: String,
-        val media: List<OutboundMedia>? = null,
+        val media: List<UploadedMedia>? = null,
         @SerialName("cli_apps") val cliApps: List<UiCliAppAttachment>? = null,
         @SerialName("mcp_presets") val mcpPresets: List<UiMcpPresetAttachment>? = null,
         @SerialName("quoted_context") val quotedContext: String? = null,

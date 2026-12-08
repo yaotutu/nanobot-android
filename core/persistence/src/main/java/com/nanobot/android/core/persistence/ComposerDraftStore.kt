@@ -37,6 +37,9 @@ data class ComposerDraftAttachment(
  * 草稿与已入队内容共用载荷格式，但投递状态只由消息队列保存。
  */
 @Serializable
+data class DirectDraftDelivery(val sessionKey: String, val turnId: String)
+
+@Serializable
 data class ComposerDraftPayload(
     val text: String,
     val cursorPosition: Int,
@@ -44,6 +47,7 @@ data class ComposerDraftPayload(
     val attachments: List<ComposerDraftAttachment> = emptyList(),
     val sessionKey: String? = null,
     val chatId: String? = null,
+    val directDelivery: DirectDraftDelivery? = null,
 )
 
 data class ComposerDraftRecord(
@@ -77,8 +81,28 @@ data class ComposerDraftEntity(
 @Dao
 abstract class ComposerDraftDao {
     // 删除哨兵保留键但不包含正文，避免晚到的草稿保存或队列更新复活已删除会话。
-    @Query("SELECT * FROM composer_drafts WHERE scopeKey = :scopeKey AND revision < 9223372036854775807 LIMIT 1")
-    abstract suspend fun load(scopeKey: String): ComposerDraftEntity?
+    @Query("SELECT revision FROM composer_drafts WHERE scopeKey = :scopeKey AND revision < 9223372036854775807")
+    protected abstract suspend fun loadRevision(scopeKey: String): Long?
+
+    @Query("SELECT substr(payloadJson, :offset, :size) FROM composer_drafts WHERE scopeKey = :scopeKey")
+    protected abstract suspend fun loadPayloadChunk(scopeKey: String, offset: Int, size: Int): String
+
+    /** 附件和队列可能超过 Android CursorWindow；同一事务分段读，保持 revision 和正文一致。 */
+    @Transaction
+    open suspend fun load(scopeKey: String): ComposerDraftEntity? {
+        val revision = loadRevision(scopeKey) ?: return null
+        val chunkSize = 128 * 1024
+        val payload = StringBuilder()
+        var offset = 1
+        while (true) {
+            val chunk = loadPayloadChunk(scopeKey, offset, chunkSize)
+            payload.append(chunk)
+            // SQLite substr 按 Unicode 码点计数，不能使用 UTF-16 的 Kotlin String.length 判断尾段。
+            if (chunk.codePointCount(0, chunk.length) < chunkSize) break
+            offset += chunkSize
+        }
+        return ComposerDraftEntity(scopeKey, revision, payload.toString())
+    }
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     protected abstract suspend fun insertIgnoringConflict(entity: ComposerDraftEntity): Long
@@ -109,7 +133,7 @@ abstract class ComposerDraftDao {
         check(delete(draftKey, revision) == 1) { "draft_changed" }
         save(entity)
         // 删除已占据目标队列键时，回滚整个移交，不消费草稿。
-        check(load(entity.scopeKey)?.revision == entity.revision) { "queue_changed" }
+        check(loadRevision(entity.scopeKey) == entity.revision) { "queue_changed" }
     }
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)

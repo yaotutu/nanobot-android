@@ -1,9 +1,9 @@
 package com.nanobot.android.feature.workspaces.data
 
 import com.nanobot.android.core.model.DefaultAccessMode
-import com.nanobot.android.core.model.SettingsPayload
 import com.nanobot.android.core.model.WorkspacesPayload
 import com.nanobot.android.core.network.GatewayApiClient
+import com.nanobot.android.core.network.GatewayRead
 import com.nanobot.android.core.workspace.WorkspaceAccessProvider
 import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
@@ -61,11 +61,7 @@ class DefaultWorkspacesRepository @Inject constructor(
         try {
             // 服务端该接口返回 SettingsPayload；写入完成后重新读取 /api/workspaces，
             // 确保 UI 展示的是服务端重新计算后的 default_scope，而不是本地猜测值。
-            api.request<SettingsPayload>(
-                path = "/api/settings/network-safety/update",
-                deserializer = SettingsPayload.serializer(),
-                query = mapOf("webui_default_access_mode" to mode.toWireValue()),
-            )
+            api.updateNetworkSafety(mode.toWireValue())
             if (sessionGeneration.get() == expectedSession && refreshGeneration.get() == generation) {
                 refresh()
             }
@@ -91,7 +87,7 @@ class DefaultWorkspacesRepository @Inject constructor(
         if (sessionGeneration.get() != expectedSession || refreshGeneration.get() != generation) return
         mutableState.value = old.copy(loading = true, error = null)
         try {
-            val payload = api.get<WorkspacesPayload>("/api/workspaces")
+            val payload = api.read<WorkspacesPayload>(GatewayRead.WORKSPACES)
             if (sessionGeneration.get() == expectedSession && refreshGeneration.get() == generation) {
                 mutableState.value = mutableState.value.copy(
                     payload = payload,

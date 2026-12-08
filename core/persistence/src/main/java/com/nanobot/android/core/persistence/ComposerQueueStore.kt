@@ -29,6 +29,14 @@ data class ComposerQueue(val items: List<ComposerQueueItem> = emptyList()) {
             this
         }
 
+    /** 已确认未送达的认领可归还；其余条目和已有的人工暂停标记原样保留。 */
+    internal fun releaseUnsent(id: String, requireManualRetry: Boolean): ComposerQueue =
+        copy(items = items.map {
+            if (it.id == id && it.delivery == ComposerQueueDelivery.IN_FLIGHT) {
+                it.copy(delivery = ComposerQueueDelivery.WAITING, autoSend = it.autoSend && !requireManualRetry)
+            } else it
+        })
+
     /** 进程可能在写入 socket 前后任一位置终止，磁盘上的发送中状态不能解释为发送失败。 */
     fun recover(): ComposerQueue = copy(items = items.map { item ->
         if (item.delivery == ComposerQueueDelivery.IN_FLIGHT) item.copy(delivery = ComposerQueueDelivery.UNKNOWN)
@@ -90,13 +98,12 @@ class ComposerQueueStore @Inject constructor(
         queue.copy(items = queue.items.map { it.copy(autoSend = false) })
     }
 
-    /** 仅可用于已经认领、但尚未进入发送调用的记录；网络调用后只能标记未知。 */
-    suspend fun releaseUnsent(scope: ComposerQueueScope, id: String): ComposerQueue = mutate(scope) { queue ->
-        queue.copy(items = queue.items.map {
-            if (it.id == id && it.delivery == ComposerQueueDelivery.IN_FLIGHT) it.copy(delivery = ComposerQueueDelivery.WAITING)
-            else it
-        })
-    }
+    /** 明确未发出或 Gateway 明确拒绝时归还队首；失败重试须由用户触发，避免自动循环。 */
+    suspend fun releaseUnsent(
+        scope: ComposerQueueScope,
+        id: String,
+        requireManualRetry: Boolean = false,
+    ): ComposerQueue = mutate(scope) { it.releaseUnsent(id, requireManualRetry) }
 
     /** 不明确的失败与进程中断一样：保留队首，不向后推进。 */
     suspend fun markUnknown(scope: ComposerQueueScope, id: String): ComposerQueue = mutate(scope) { queue ->

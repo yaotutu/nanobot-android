@@ -162,7 +162,7 @@ class ChatAuthenticatedLifecycleTest {
     private fun successfulCatalogResponse(request: RecordedRequest, skillName: String): MockResponse =
         when (request.requestUrl?.encodedPath) {
             "/api/commands" -> jsonResponse("""{"commands":[]}""")
-            ComposerCatalogLoader.COMPOSER_SKILLS_PATH ->
+            "/api/webui/skills" ->
                 jsonResponse("""{"skills":[{"name":"$skillName","available":true}]}""")
             "/api/settings/cli-apps" -> jsonResponse("""{"apps":[]}""")
             "/api/settings/mcp-presets" -> jsonResponse("""{"presets":[]}""")

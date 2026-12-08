@@ -16,6 +16,8 @@ data class ChatSummary(
     // Gateway 使用 Unix 秒时间戳并保留小数；客户端必须按浮点数接收，不能以 Long 解码运行中会话。
     @SerialName("runStartedAt") val runStartedAt: Double? = null,
     @SerialName("workspaceScope") val workspaceScope: WorkspaceScope? = null,
+    // 归档由会话列表提供，侧栏偏好不参与读写。
+    val archived: Boolean = false,
 )
 
 @Serializable enum class SidebarDensity { @SerialName("comfortable") COMFORTABLE, @SerialName("compact") COMPACT }
@@ -57,6 +59,7 @@ data class SessionRow(
     // 当前 `/api/sessions` 契约直接返回 Python `time.time()`，因此 wire 类型是带小数的 Unix 秒。
     @SerialName("run_started_at") val runStartedAt: Double? = null,
     @SerialName("workspace_scope") val workspaceScope: WorkspaceScope? = null,
+    val archived: Boolean = false,
 )
 
 @Serializable data class SessionDeleteResult(val deleted: Boolean = false, @SerialName("blocked_by_automations") val blockedByAutomations: Boolean = false)
