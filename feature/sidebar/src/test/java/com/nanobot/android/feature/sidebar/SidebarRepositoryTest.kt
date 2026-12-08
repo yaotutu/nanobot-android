@@ -518,6 +518,33 @@ class SidebarRepositoryTest {
     }
 
     @Test
+    fun sidebarBroadcastRefreshesRemotePreferencesWithoutChangingActivity() = runBlocking {
+        val events = MutableSharedFlow<InboundEvent>()
+        var preferences = """{"schema_version":1}"""
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                "/api/sessions" -> jsonResponse("""{"sessions":[{"key":"websocket:fixture","chat_id":"fixture"}]}""")
+                "/api/webui/sidebar-state" -> jsonResponse(preferences)
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        val repository = newRepository(events)
+        withTimeout(2_000) { events.subscriptionCount.first { it > 0 } }
+        repository.refresh()
+        preferences = """{"schema_version":1,"title_overrides":{"websocket:fixture":"Updated elsewhere"},"pinned_keys":["websocket:fixture"]}"""
+
+        // 使用真实广播帧，确认包含 state 字段时也能解码并触发权威快照读取。
+        events.emit(json.decodeFromString(
+            InboundEvent.serializer(),
+            """{"event":"sidebar_state_updated","state":{"schema_version":1}}""",
+        ))
+        val updated = awaitSidebarState(repository) { it.sidebar.titleOverrides["websocket:fixture"] == "Updated elsewhere" }
+        assertEquals(listOf("websocket:fixture"), updated.sidebar.pinnedKeys)
+        assertTrue(updated.runningChatIds.isEmpty())
+        assertTrue(updated.unreadChatIds.isEmpty())
+    }
+
+    @Test
     fun activityEventsDriveRunningAndUnreadAndMarkReadClearsUnread() = runBlocking {
         val events = MutableSharedFlow<InboundEvent>(extraBufferCapacity = 8)
         server.dispatcher = object : Dispatcher() {

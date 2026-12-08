@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Dns
-import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -267,20 +266,6 @@ internal fun SystemPage(
                 },
             )
         }
-    }
-
-    GroupSpacer(8.dp)
-    SettingsGroup(stringResource(R.string.settings_gateway_runtime)) {
-        SettingsRow(
-            icon = Icons.Outlined.FolderOpen,
-            title = stringResource(R.string.settings_gateway_default_workspace),
-            subtitle =
-                shortPath(
-                    path = payload?.runtime?.workspacePath,
-                    emptyLabel = stringResource(R.string.settings_no_workspace_selected),
-                ),
-            showChevron = false,
-        )
     }
 
     // Gateway 版本检查从首页移到管理页；这与检查 Android 应用更新是两条独立路径。

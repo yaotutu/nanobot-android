@@ -262,8 +262,6 @@
     <string name="settings_gateway_secret">引导密钥</string>
     <string name="settings_gateway_validating">正在验证…</string>
     <string name="settings_gateway_reconfigured">Gateway 配置已保存。</string>
-    <string name="settings_gateway_runtime">运行环境</string>
-    <string name="settings_gateway_default_workspace">默认工作区</string>
     <string name="settings_gateway_api_service">API 服务</string>
     <string name="settings_gateway_api_running">运行中</string>
     <string name="settings_gateway_api_stopped">已停止</string>

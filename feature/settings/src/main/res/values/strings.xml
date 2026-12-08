@@ -262,8 +262,6 @@
     <string name="settings_gateway_secret">Bootstrap secret</string>
     <string name="settings_gateway_validating">Validating…</string>
     <string name="settings_gateway_reconfigured">Gateway configuration saved.</string>
-    <string name="settings_gateway_runtime">Runtime</string>
-    <string name="settings_gateway_default_workspace">Default workspace</string>
     <string name="settings_gateway_api_service">API service</string>
     <string name="settings_gateway_api_running">Running</string>
     <string name="settings_gateway_api_stopped">Stopped</string>

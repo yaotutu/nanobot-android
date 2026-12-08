@@ -164,6 +164,11 @@ sealed interface InboundEvent {
     @SerialName("sessions_changed")
     data object SessionsChanged : InboundEvent
 
+    /** 其他设备改名或置顶后通知 Android 重新读取偏好；广播中的 state 不包含会话目录。 */
+    @Serializable
+    @SerialName("sidebar_state_updated")
+    data object SidebarStateUpdated : InboundEvent
+
     /** 认证 WebUI 操作的点对点响应，Transport 按请求编号消费。 */
     @Serializable
     @SerialName("webui_response")

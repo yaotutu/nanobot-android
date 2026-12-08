@@ -645,7 +645,8 @@ class DefaultSidebarRepository private constructor(
     /** 实时事件只维护列表级活动，不读取 Chat feature 的时间线状态。 */
     private fun handleActivityEvent(event: InboundEvent) {
         when (event) {
-            InboundEvent.SessionsChanged -> scheduleActivityRefresh()
+            InboundEvent.SessionsChanged,
+            InboundEvent.SidebarStateUpdated -> scheduleActivityRefresh()
             is InboundEvent.MessageAccepted -> {
                 // 侧信道 ACK 可能没有启动新回合，运行状态由后续事件与会话快照确认。
                 if (event.startsTurn != false) updateActivity(event.chatId, running = true, completed = false)
@@ -692,7 +693,7 @@ class DefaultSidebarRepository private constructor(
         }
     }
 
-    /** 合并同一 turn 的 goal_status/turn_end，避免为一次完成连续刷新会话列表。 */
+    /** 合并同一回合或侧栏操作触发的多个广播，沿用远端快照和认证代次保护。 */
     private fun scheduleActivityRefresh() {
         synchronized(stateLock) {
             activityRefreshJob?.cancel()
