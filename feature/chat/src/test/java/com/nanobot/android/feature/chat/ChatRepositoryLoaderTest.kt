@@ -1,5 +1,7 @@
 package com.nanobot.android.feature.chat
 
+import com.nanobot.android.feature.chat.data.ComposerCatalogLoader
+import com.nanobot.android.feature.chat.timeline.ChatSessionLoader
 import com.nanobot.android.core.network.ApiCredentialProvider
 import com.nanobot.android.core.network.GatewayEndpointProvider
 import com.nanobot.android.core.network.GatewayApiClient
@@ -98,19 +100,6 @@ class ChatRepositoryLoaderTest {
         assertEquals(null, server.takeRequest().getHeader("If-None-Match"))
         assertEquals(etag, server.takeRequest().getHeader("If-None-Match"))
         assertEquals(null, server.takeRequest().getHeader("If-None-Match"))
-    }
-
-    @Test
-    fun `file preview generation only accepts latest request`() {
-        val loader = ChatFilePreviewLoader(api)
-
-        val first = loader.beginRequest()
-        val second = loader.beginRequest()
-
-        assertFalse(loader.isCurrent(first))
-        assertTrue(loader.isCurrent(second))
-        loader.invalidate()
-        assertFalse(loader.isCurrent(second))
     }
 
     private fun jsonResponse(body: String): MockResponse = MockResponse()

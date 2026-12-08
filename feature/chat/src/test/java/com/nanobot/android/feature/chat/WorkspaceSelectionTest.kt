@@ -1,5 +1,7 @@
 package com.nanobot.android.feature.chat
 
+import com.nanobot.android.feature.chat.model.newTopicWorkspaceScope
+import com.nanobot.android.feature.chat.model.usesExpandedWorkspacePicker
 import com.nanobot.android.core.model.DefaultAccessMode
 import com.nanobot.android.core.model.WorkspaceAccessMode
 import com.nanobot.android.core.model.WorkspaceControls

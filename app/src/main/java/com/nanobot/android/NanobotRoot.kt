@@ -87,7 +87,7 @@ import com.nanobot.android.feature.auth.AuthState
 import com.nanobot.android.feature.auth.GatewayConfigurationError
 import com.nanobot.android.feature.auth.GatewayConnectionState
 import com.nanobot.android.feature.auth.gatewayConfigurationErrorMessage
-import com.nanobot.android.feature.chat.ChatScreen
+import com.nanobot.android.feature.chat.ui.ChatScreen
 import com.nanobot.android.feature.chat.ChatViewModel
 import com.nanobot.android.feature.sidebar.ConversationListDrawerContent
 import com.nanobot.android.feature.sidebar.sidebarItems
@@ -281,7 +281,6 @@ private fun ReadyRoot(
     val gatewayReconfiguration by appViewModel.gatewayReconfiguration.collectAsStateWithLifecycle()
     val selectedKey = rootUiState.selectedKey
     val destination = rootUiState.destination
-    val draftingNewTopic = rootUiState.draftingNewTopic
     // 配置尺寸跟随窗口调整，但软键盘弹出不会让输入中的两栏突然切回抽屉。
     val configuration = LocalConfiguration.current
     val wideChat = destination == AppDestination.CHAT &&
@@ -421,15 +420,16 @@ private fun ReadyRoot(
     val sortedSessions = remember(sidebar.sessions, sidebar.sidebar) {
         sortSidebarSessions(sidebar.sessions, sidebar)
     }
-    val widgetTarget by appViewModel.pendingWidgetConversation.collectAsStateWithLifecycle()
-    val restoredSidebarEpoch by appViewModel.restoredSidebarEpoch.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    LaunchedEffect(sidebar, selectedKey, draftingNewTopic, authState, widgetTarget, restoredSidebarEpoch) {
-        when (appViewModel.synchronizeChatSelection(authState, sidebar, chatViewModel)) {
-            WidgetOpenResult.OPEN -> if (canUseDrawer) closeDrawer() else dismissIme()
-            WidgetOpenResult.UNAVAILABLE ->
-                android.widget.Toast.makeText(context, R.string.widget_unavailable, android.widget.Toast.LENGTH_SHORT).show()
-            else -> Unit
+    LaunchedEffect(appViewModel, chatViewModel) { appViewModel.coordinateChat(chatViewModel) }
+    LaunchedEffect(appViewModel, canUseDrawer) {
+        appViewModel.widgetEffects.collect { result ->
+            when (result) {
+                WidgetOpenResult.OPEN -> if (canUseDrawer) closeDrawer() else dismissIme()
+                WidgetOpenResult.UNAVAILABLE ->
+                    android.widget.Toast.makeText(context, R.string.widget_unavailable, android.widget.Toast.LENGTH_SHORT).show()
+                WidgetOpenResult.WAIT -> Unit
+            }
         }
     }
     val selected = sortedSessions.firstOrNull {
@@ -573,25 +573,11 @@ private fun ReadyRoot(
                         // Chat feature 只接收 TransportStatus 这一最小只读边界，用于顶部状态展示；
                         // WebSocket 重连与生命周期仍由 AppViewModel/Transport 管理，避免 UI 产生第二状态源。
                         transportStatus = transportStatus,
-                        onSessionCreated = { key ->
-                            if (selectedKey != key) {
-                                // 新会话出现在 Sidebar 前继续保留 drafting guard，避免传播窗口内
-                                // 被第一条旧会话抢占；只在刷新后由 reconcileSessionSelection 清除。
-                                appViewModel.updateSessionSelection(
-                                    SessionSelection(key, draftingNewTopic),
-                                )
-                                sidebarViewModel.refresh()
-                            }
-                        },
                     )
                 }
                 AppDestination.SETTINGS -> SettingsScreen(
                     onBack = appViewModel::navigateBack,
-                    onLogout = {
-                        // 先停止旧 Composer 和队列，再等待其本地写入完成并删除该身份的数据。
-                        chatViewModel.clearChatScope()
-                        appViewModel.logout(chatViewModel::awaitChatScopeWrites)
-                    },
+                    onLogout = { appViewModel.logout(chatViewModel) },
                     onReconnect = appViewModel::reconnect,
                     onReconfigureGateway = appViewModel::reconfigureGateway,
                     gatewayReconfigurationInProgress = gatewayReconfiguration.submitting,

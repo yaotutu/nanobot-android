@@ -1,5 +1,15 @@
-﻿package com.nanobot.android.feature.chat
+package com.nanobot.android.feature.chat
 
+import com.nanobot.android.feature.chat.media.RecordingAnalysis
+import com.nanobot.android.feature.chat.media.VoiceRecorderError
+import com.nanobot.android.feature.chat.media.boundedVoiceDurationSec
+import com.nanobot.android.feature.chat.media.boundedVoiceUploadMb
+import com.nanobot.android.feature.chat.media.meteringLevel
+import com.nanobot.android.feature.chat.media.observe
+import com.nanobot.android.feature.chat.media.recordingStopError
+import com.nanobot.android.feature.chat.media.shouldShowNoInputHint
+import com.nanobot.android.feature.chat.media.voiceErrorFromUnknown
+import com.nanobot.android.feature.chat.media.waveformFromMetering
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue

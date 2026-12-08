@@ -1,5 +1,11 @@
 package com.nanobot.android.feature.chat
 
+import com.nanobot.android.feature.chat.model.DEFAULT_MODEL_PRESET
+import com.nanobot.android.feature.chat.model.LocalModelSelection
+import com.nanobot.android.feature.chat.model.NANOBOT_MODEL_FALLBACK
+import com.nanobot.android.feature.chat.model.orderedModelPresets
+import com.nanobot.android.feature.chat.model.resolveActiveModelPreset
+import com.nanobot.android.feature.chat.model.resolveModelDisplayLabel
 import com.nanobot.android.core.model.ModelPresetInfo
 import org.junit.Assert.assertEquals
 import org.junit.Test

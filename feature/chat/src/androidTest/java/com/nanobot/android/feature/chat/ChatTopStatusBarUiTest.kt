@@ -1,5 +1,9 @@
 package com.nanobot.android.feature.chat
 
+import com.nanobot.android.feature.chat.ui.ChatTopStatusBar
+import com.nanobot.android.feature.chat.ui.SESSION_INFO_TABLET_TAG
+import com.nanobot.android.feature.chat.ui.SessionInfoSheet
+import com.nanobot.android.feature.chat.ui.usesExpandedSessionInfo
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHasNoClickAction

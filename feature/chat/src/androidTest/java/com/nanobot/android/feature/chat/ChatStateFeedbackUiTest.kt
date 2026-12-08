@@ -1,5 +1,10 @@
 package com.nanobot.android.feature.chat
 
+import com.nanobot.android.feature.chat.composer.Composer
+import com.nanobot.android.feature.chat.ui.CHAT_INLINE_ERROR_TEST_TAG
+import com.nanobot.android.feature.chat.ui.ChatErrorPresentation
+import com.nanobot.android.feature.chat.ui.ChatInlineErrorNotice
+import com.nanobot.android.feature.chat.ui.EmptyChat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize

@@ -1,5 +1,10 @@
 package com.nanobot.android.feature.chat
 
+import com.nanobot.android.feature.chat.composer.ResolvedSlashCommandLifecycle
+import com.nanobot.android.feature.chat.composer.matchingSlashCommand
+import com.nanobot.android.feature.chat.composer.slashCommandLifecycle
+import com.nanobot.android.feature.chat.composer.slashQuery
+import com.nanobot.android.feature.chat.composer.visibleSlashCommands
 import com.nanobot.android.core.model.SlashCommand
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull

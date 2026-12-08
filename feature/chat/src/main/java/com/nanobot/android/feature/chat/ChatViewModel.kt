@@ -1,5 +1,25 @@
 package com.nanobot.android.feature.chat
 
+import com.nanobot.android.feature.chat.composer.CapabilityMentionCandidate
+import com.nanobot.android.feature.chat.composer.ChatQueueCoordinator
+import com.nanobot.android.feature.chat.composer.ChatVoiceCoordinator
+import com.nanobot.android.feature.chat.composer.Composer
+import com.nanobot.android.feature.chat.composer.ComposerDraftScope
+import com.nanobot.android.feature.chat.composer.ComposerStateCoordinator
+import com.nanobot.android.feature.chat.composer.ComposerUiState
+import com.nanobot.android.feature.chat.composer.SkillMentionCandidate
+import com.nanobot.android.feature.chat.composer.activeCapabilityMentionPayloads
+import com.nanobot.android.feature.chat.composer.capabilityMentionQuery
+import com.nanobot.android.feature.chat.composer.existingComposerScope
+import com.nanobot.android.feature.chat.composer.insertCapabilityMention
+import com.nanobot.android.feature.chat.composer.insertSkillMention
+import com.nanobot.android.feature.chat.composer.newTopicComposerScope
+import com.nanobot.android.feature.chat.composer.normalizeQuotedContext
+import com.nanobot.android.feature.chat.composer.skillMentionQuery
+import com.nanobot.android.feature.chat.media.AttachmentEncoding
+import com.nanobot.android.feature.chat.media.VoiceRecorder
+import com.nanobot.android.feature.chat.media.ingressLimits
+import com.nanobot.android.feature.chat.media.validateEncodedAttachment
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -528,7 +548,7 @@ constructor(
         }
     }
 
-    fun fork(messageId: String, beforeUserIndex: Int, title: String, onCreated: (String) -> Unit) {
+    fun fork(messageId: String, beforeUserIndex: Int, title: String) {
         if (composerCoordinator.value.forkingMessageId != null) return
         composerCoordinator.value =
             composerCoordinator.value.copy(forkingMessageId = messageId, error = null)
@@ -537,10 +557,9 @@ constructor(
         val requestEpoch = composerCoordinator.epoch
         viewModelScope.launch {
             runCatching { repository.fork(beforeUserIndex, title) }
-                .onSuccess { sessionKey ->
+                .onSuccess {
                     if (requestEpoch == composerCoordinator.epoch) {
                         composerCoordinator.value = ComposerUiState()
-                        onCreated(sessionKey)
                     }
                 }
                 .onFailure { error ->

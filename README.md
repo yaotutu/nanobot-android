@@ -119,7 +119,7 @@ Gradle 缓存、构建输出、机器专属配置和本地签名文件均由 Git
 **主要技术栈**
 
 - Kotlin、Coroutines、StateFlow
-- Jetpack Compose、Material 3 Expressive、Navigation Compose
+- Jetpack Compose、Material 3 Expressive
 - Hilt、KSP
 - OkHttp HTTP/WebSocket
 - Kotlinx Serialization
@@ -138,7 +138,12 @@ core/persistence/        本地持久化
 core/designsystem/       共享 Compose 设计系统
 core/workspace-contract/ 跨 Feature 的 Workspace 最小能力契约
 feature/auth/            登录与认证
-feature/chat/            会话、消息时间线、发送与媒体预览
+feature/chat/            聊天状态与对外入口
+  composer/              输入、草稿、语音交互与发送队列
+  data/                  发送载荷和输入目录读取
+  media/                 附件、录音和文件预览
+  timeline/              历史读取、重连补读、流式折叠与投影
+  ui/                    聊天界面、消息展示和会话详情
 feature/sidebar/         会话列表及其管理入口
 feature/workspaces/      Workspace 管理
 feature/settings/        设置、运行状态与应用更新

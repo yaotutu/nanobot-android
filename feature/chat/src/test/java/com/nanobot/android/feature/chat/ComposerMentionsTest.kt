@@ -1,5 +1,17 @@
 package com.nanobot.android.feature.chat
 
+import com.nanobot.android.feature.chat.composer.CapabilityMentionCandidate
+import com.nanobot.android.feature.chat.composer.CapabilityMentionQuery
+import com.nanobot.android.feature.chat.composer.MentionInsertion
+import com.nanobot.android.feature.chat.composer.SkillMentionCandidate
+import com.nanobot.android.feature.chat.composer.SkillMentionQuery
+import com.nanobot.android.feature.chat.composer.activeCapabilityMentionPayloads
+import com.nanobot.android.feature.chat.composer.capabilityMentionCandidates
+import com.nanobot.android.feature.chat.composer.capabilityMentionQuery
+import com.nanobot.android.feature.chat.composer.insertCapabilityMention
+import com.nanobot.android.feature.chat.composer.insertSkillMention
+import com.nanobot.android.feature.chat.composer.skillMentionCandidates
+import com.nanobot.android.feature.chat.composer.skillMentionQuery
 import com.nanobot.android.core.model.CliAppInfo
 import com.nanobot.android.core.model.McpPresetInfo
 import com.nanobot.android.core.model.SkillSummary

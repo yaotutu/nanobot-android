@@ -1,5 +1,13 @@
 package com.nanobot.android.feature.chat
 
+import com.nanobot.android.feature.chat.media.AttachmentPolicyLimits
+import com.nanobot.android.feature.chat.media.canonicalDocumentMime
+import com.nanobot.android.feature.chat.media.canonicalVideoMime
+import com.nanobot.android.feature.chat.media.decodedBase64Bytes
+import com.nanobot.android.feature.chat.media.ingressLimits
+import com.nanobot.android.feature.chat.media.positiveLimit
+import com.nanobot.android.feature.chat.media.sniffImageMime
+import com.nanobot.android.feature.chat.media.validateEncodedAttachmentMetrics
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue

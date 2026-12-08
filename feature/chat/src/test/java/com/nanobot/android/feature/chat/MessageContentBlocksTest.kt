@@ -1,5 +1,7 @@
 package com.nanobot.android.feature.chat
 
+import com.nanobot.android.feature.chat.ui.StructuredTimelineError
+import com.nanobot.android.feature.chat.ui.parseStructuredTimelineError
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test

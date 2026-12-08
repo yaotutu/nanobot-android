@@ -1,5 +1,8 @@
 package com.nanobot.android.feature.chat
 
+import com.nanobot.android.feature.chat.timeline.PromptNavigatorItem
+import com.nanobot.android.feature.chat.timeline.extractPromptAnchors
+import com.nanobot.android.feature.chat.timeline.filterPrompts
 import com.nanobot.android.core.model.UiMessage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue

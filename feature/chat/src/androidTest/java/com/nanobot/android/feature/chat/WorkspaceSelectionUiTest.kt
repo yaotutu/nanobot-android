@@ -1,5 +1,9 @@
 package com.nanobot.android.feature.chat
 
+import com.nanobot.android.feature.chat.model.NEW_TOPIC_WORKSPACE_SELECTOR_TEST_TAG
+import com.nanobot.android.feature.chat.model.NewTopicWorkspaceSelector
+import com.nanobot.android.feature.chat.model.WORKSPACE_LOCATIONS_PANE_TEST_TAG
+import com.nanobot.android.feature.chat.model.usesExpandedWorkspacePicker
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled

@@ -1,5 +1,9 @@
 package com.nanobot.android.feature.chat
 
+import com.nanobot.android.feature.chat.ui.ChatErrorSignal
+import com.nanobot.android.feature.chat.ui.ChatErrorSource
+import com.nanobot.android.feature.chat.ui.resolveChatErrorPresentation
+import com.nanobot.android.feature.chat.ui.selectChatInlineError
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test

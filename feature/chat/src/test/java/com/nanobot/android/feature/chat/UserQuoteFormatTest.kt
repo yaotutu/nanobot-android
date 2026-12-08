@@ -1,5 +1,10 @@
 package com.nanobot.android.feature.chat
 
+import com.nanobot.android.feature.chat.composer.MAX_QUOTED_CONTEXT_CHARS
+import com.nanobot.android.feature.chat.composer.ParsedUserMessageQuote
+import com.nanobot.android.feature.chat.composer.formatQuotedUserMessage
+import com.nanobot.android.feature.chat.composer.normalizeQuotedContext
+import com.nanobot.android.feature.chat.composer.parseQuotedUserMessage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue

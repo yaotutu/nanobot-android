@@ -1,5 +1,17 @@
 package com.nanobot.android.feature.chat
 
+import com.nanobot.android.feature.chat.composer.CapabilityMentionCandidate
+import com.nanobot.android.feature.chat.composer.Composer
+import com.nanobot.android.feature.chat.composer.ComposerStateCoordinator
+import com.nanobot.android.feature.chat.composer.ComposerUiState
+import com.nanobot.android.feature.chat.composer.SkillMentionCandidate
+import com.nanobot.android.feature.chat.composer.VoiceUiState
+import com.nanobot.android.feature.chat.composer.newTopicComposerScope
+import com.nanobot.android.feature.chat.media.AttachmentEncoding
+import com.nanobot.android.feature.chat.media.ComposerAttachment
+import com.nanobot.android.feature.chat.media.EncodedVoiceRecording
+import com.nanobot.android.feature.chat.media.VoiceRecorder
+import com.nanobot.android.feature.chat.media.VoiceRecorderError
 import android.net.TestUri
 import android.net.Uri
 import com.nanobot.android.core.model.CliAppInfo
@@ -765,7 +777,7 @@ class ChatViewModelTest {
         viewModel.open("websocket:a", "a")
         viewModel.updateText("keep me")
 
-        viewModel.fork("assistant-1", 3, "title") {}
+        viewModel.fork("assistant-1", 3, "title")
         assertEquals("keep me", viewModel.composer.value.text)
         assertEquals("assistant-1", viewModel.composer.value.forkingMessageId)
         advanceUntilIdle()
@@ -782,15 +794,13 @@ class ChatViewModelTest {
         val viewModel = viewModel()
         viewModel.open("websocket:a", "a")
         viewModel.updateText("old draft")
-        var created: String? = null
 
-        viewModel.fork("assistant-1", 1, "title") { created = it }
+        viewModel.fork("assistant-1", 1, "title")
         runCurrent()
         viewModel.open("websocket:b", "b")
         gate.complete("websocket:forked")
         advanceUntilIdle()
 
-        assertNull(created)
         assertEquals(ComposerUiState(), viewModel.composer.value)
         assertEquals("websocket:b", repository.state.value.sessionKey)
     }

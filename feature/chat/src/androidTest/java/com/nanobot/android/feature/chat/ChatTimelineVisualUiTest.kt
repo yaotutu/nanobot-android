@@ -1,5 +1,9 @@
 package com.nanobot.android.feature.chat
 
+import com.nanobot.android.feature.chat.media.TimelinePlaybackCoordinator
+import com.nanobot.android.feature.chat.ui.AgentActivityCluster
+import com.nanobot.android.feature.chat.ui.MarkdownDocument
+import com.nanobot.android.feature.chat.ui.UserTimelineMessage
 import com.nanobot.android.feature.chat.timeline.ChatTimelineItem
 import com.nanobot.android.feature.chat.timeline.UserMessageDeliveryState
 import android.graphics.Bitmap

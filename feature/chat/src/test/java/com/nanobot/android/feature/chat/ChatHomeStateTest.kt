@@ -1,5 +1,10 @@
 package com.nanobot.android.feature.chat
 
+import com.nanobot.android.feature.chat.ui.AttachmentMenuAction
+import com.nanobot.android.feature.chat.ui.CHAT_ATTACHMENT_ACTIONS
+import com.nanobot.android.feature.chat.ui.ChatConnectionStatus
+import com.nanobot.android.feature.chat.ui.hasWaitingForUserActivity
+import com.nanobot.android.feature.chat.ui.resolveConnectionStatus
 import com.nanobot.android.core.model.ToolProgressEvent
 import com.nanobot.android.core.model.UiMessage
 import com.nanobot.android.core.transport.TransportStatus

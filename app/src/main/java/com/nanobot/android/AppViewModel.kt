@@ -27,6 +27,9 @@ import com.nanobot.android.widget.WidgetConversation
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -238,7 +241,7 @@ class AppViewModel @Inject constructor(
     private val preferencesRepository: UserPreferencesRepository,
     private val transport: NanobotTransport,
     private val savedStateHandle: SavedStateHandle,
-    private val sessionCleanup: SessionCleanup,
+    private val gatewayLifecycle: GatewaySessionLifecycle,
 ) : ViewModel() {
     val authState: StateFlow<AuthState> = authRepository.state
     val preferences: StateFlow<UserPreferences> = preferencesRepository.preferences.stateIn(
@@ -320,7 +323,7 @@ class AppViewModel @Inject constructor(
                     if (restoredEpoch != state.sessionEpoch) {
                         // collectLatest 允许 CONNECTING→ONLINE 或账号切换立即取消旧恢复；只有缓存和选择
                         // 都恢复完成且认证身份仍相同时才登记 epoch，取消后的 ONLINE 状态会重新执行本地阶段。
-                        sessionCleanup.onLocalSessionAvailable(state.profileId)
+                        gatewayLifecycle.onLocalSessionAvailable(state.profileId)
                         restorePersistedSelection(state)
                         if (authState.value.matchesReadySession(state)) {
                             restoredEpoch = state.sessionEpoch
@@ -332,7 +335,7 @@ class AppViewModel @Inject constructor(
                         // 实时聊天连接独立于会话列表的 HTTP 刷新，慢请求不能阻塞 Socket。
                         if (authState.value.matchesReadySession(state)) transport.connect()
                         if (authenticatedEpoch != state.sessionEpoch) {
-                            sessionCleanup.onAuthenticated(state.sessionEpoch)
+                            gatewayLifecycle.onAuthenticated(state.sessionEpoch)
                             if (authState.value.matchesReadySession(state)) authenticatedEpoch = state.sessionEpoch
                         }
                     } else {
@@ -346,8 +349,7 @@ class AppViewModel @Inject constructor(
                         // Root 会跳过自己的最近选择恢复并短暂打开旧账号的会话标识。
                         invalidateSelectionPersistence()
                         updateRootUiState(persistSelection = false, RootUiState::clearGatewayScopedSelection)
-                        sessionCleanup.resetAll()
-                        transport.clearAttachments()
+                        gatewayLifecycle.deactivate()
                         hadReadySession = false
                     }
                     restoredSidebarEpochState.value = null
@@ -424,7 +426,9 @@ class AppViewModel @Inject constructor(
         }
     }
 
-    fun logout(awaitChatScopeWrites: suspend () -> Unit = {}) {
+    fun logout(chat: ChatViewModel) {
+        // 先停止队列和草稿写入，清理旧身份时只等待已经开始的本地事务。
+        chat.clearChatScope()
         val oldProfileId = (authState.value as? AuthState.Ready)?.profileId
         invalidateSelectionPersistence()
         scheduleLogoutCleanup(
@@ -432,13 +436,13 @@ class AppViewModel @Inject constructor(
             resetRootUiState = ::resetRootUiState,
             // app 组合根显式清理所有登录态 Repository，避免为一次 logout 引入
             // 独立契约模块或隐式 multibinding。
-            resetSessionState = sessionCleanup::resetAll,
+            resetSessionState = gatewayLifecycle::resetAll,
             // Logout 会改变认证主体；除了关闭连接，还必须清掉旧账号的 chat attach
             // 登记，避免新账号建立 WebSocket 时自动恢复旧账号的会话。
             clearAttachments = transport::clearAttachments,
             closeTransport = transport::close,
             clearComposerDrafts = {
-                awaitChatScopeWrites()
+                chat.awaitChatScopeWrites()
                 clearPersistedSessionAfterSelectionWrites(oldProfileId)
             },
             logout = authRepository::logout,
@@ -506,11 +510,44 @@ class AppViewModel @Inject constructor(
         )
     }
 
+    private val widgetResults = Channel<WidgetOpenResult>(Channel.BUFFERED)
+    internal val widgetEffects = widgetResults.receiveAsFlow()
+
+    /** 界面仅登记 Chat 的生命周期；侧栏、认证与创建结果由应用层直接观察。 */
+    internal suspend fun coordinateChat(chat: ChatViewModel) {
+        val created = chat.state.map { it.sessionKey to it.createdSession }.distinctUntilChanged()
+        var handledCreation: String? = null
+        combine(
+            combine(authState, gatewayLifecycle.sidebarState, restoredSidebarEpoch) { auth, sidebar, restored ->
+                Triple(auth, sidebar, restored)
+            },
+            rootUiState.map { SessionSelection(it.selectedKey, it.draftingNewTopic) }.distinctUntilChanged(),
+            pendingWidgetConversation,
+            created,
+        ) { context, _, _, creation -> context to creation }.collect { (context, creation) ->
+            val (auth, sidebar, restored) = context
+            if (auth !is AuthState.Ready || restored != auth.sessionEpoch || !authState.value.matchesReadySession(auth)) {
+                return@collect
+            }
+            val (key, kind) = creation
+            if (key != null && kind != null && key != handledCreation && chat.state.value.sessionKey == key) {
+                handledCreation = key
+                // 目录尚未收到广播时保护新会话，避免自动选回旧的首条会话。
+                updateSessionSelection(SessionSelection(key, draftingNewTopic = true))
+                viewModelScope.launch { gatewayLifecycle.refreshSessions() }
+            }
+            val result = synchronizeChatSelection(auth, sidebar, chat)
+            if (result == WidgetOpenResult.OPEN || result == WidgetOpenResult.UNAVAILABLE) {
+                widgetResults.trySend(result)
+            }
+        }
+    }
+
     /**
      * 会话选择与聊天绑定在同一入口完成。桌面跳转未完成时保留当前选择，首发尚未出现在目录中时
      * 保留新主题保护；归档或删除使目录为空时恢复新主题草稿。
      */
-    internal fun synchronizeChatSelection(
+    private fun synchronizeChatSelection(
         expectedAuth: AuthState.Ready,
         sidebar: SidebarUiState,
         chat: ChatViewModel,
@@ -582,9 +619,7 @@ class AppViewModel @Inject constructor(
     private fun resetGatewayScopedStatePreservingNavigation() {
         invalidateSelectionPersistence()
         updateRootUiState(persistSelection = false, RootUiState::clearGatewayScopedSelection)
-        sessionCleanup.resetAll()
-        transport.clearAttachments()
-        transport.close()
+        gatewayLifecycle.deactivate()
     }
 
     private fun resetRootUiState() {
@@ -612,7 +647,7 @@ class AppViewModel @Inject constructor(
                         currentProfileId == profileId
                     ) {
                         try {
-                            sessionCleanup.saveSessionSelection(profileId, updated.selectedKey)
+                            gatewayLifecycle.saveSessionSelection(profileId, updated.selectedKey)
                         } catch (error: CancellationException) {
                             throw error
                         } catch (_: Exception) {
@@ -627,7 +662,7 @@ class AppViewModel @Inject constructor(
     private suspend fun restorePersistedSelection(expectedAuth: AuthState.Ready) {
         val currentRoot = mutableRootUiState.value
         val selected = if (currentRoot.selectedKey == null && !currentRoot.draftingNewTopic) {
-            sessionCleanup.loadSessionSelection(expectedAuth.profileId)
+            gatewayLifecycle.loadSessionSelection(expectedAuth.profileId)
         } else {
             null
         }
@@ -644,7 +679,7 @@ class AppViewModel @Inject constructor(
     /** profile 清理与选择写入串行，保证清理完成后不会重新出现旧账号的最近选择。 */
     private suspend fun clearPersistedSessionAfterSelectionWrites(profileId: String?) {
         selectionPersistenceMutex.withLock {
-            sessionCleanup.clearPersistedSession(profileId)
+            gatewayLifecycle.clearPersistedSession(profileId)
         }
     }
 

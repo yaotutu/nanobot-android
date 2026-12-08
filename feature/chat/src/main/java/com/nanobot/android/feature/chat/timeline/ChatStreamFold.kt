@@ -1,6 +1,6 @@
 package com.nanobot.android.feature.chat.timeline
 
-import com.nanobot.android.feature.chat.inferTimelineMediaKind
+import com.nanobot.android.feature.chat.media.inferTimelineMediaKind
 import com.nanobot.android.core.model.InboundEvent
 import com.nanobot.android.core.model.ToolProgressEvent
 import com.nanobot.android.core.model.UiFileEdit

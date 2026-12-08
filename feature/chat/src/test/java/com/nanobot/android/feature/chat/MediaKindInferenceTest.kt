@@ -1,5 +1,6 @@
 package com.nanobot.android.feature.chat
 
+import com.nanobot.android.feature.chat.media.inferTimelineMediaKind
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

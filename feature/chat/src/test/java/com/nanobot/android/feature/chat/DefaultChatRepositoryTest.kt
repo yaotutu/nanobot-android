@@ -856,6 +856,10 @@ class DefaultChatRepositoryTest {
         assertEquals(selectedScope.projectPath, messageScope.get())
         assertEquals("websocket:draft-workspace-chat", repository.state.value.sessionKey)
         assertEquals("draft-workspace-chat", repository.state.value.chatId)
+        // 首发使用明确的 Gateway 创建结果；随后打开另一条已有会话不能再次报告创建。
+        assertEquals(ChatCreation.NEW, repository.state.value.createdSession)
+        repository.openSession("webui:existing", "existing")
+        assertEquals(null, repository.state.value.createdSession)
         // 该测试验证的是首次发送创建链路，主动关闭长连接，避免 MockWebServer teardown 等待。
         socketRef.get()?.close(1000, "test_done")
         Unit

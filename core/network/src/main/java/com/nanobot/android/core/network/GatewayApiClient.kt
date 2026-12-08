@@ -114,44 +114,15 @@ class GatewayApiClient @Inject constructor(
         val endpoint = captureEndpoint()
         val latest = read<JsonObject>(GatewayRead.SIDEBAR_STATE)
         requireCurrent(endpoint)
-        val serializer = SidebarStatePayload.serializer()
-        val fullJson = Json(json) { encodeDefaults = true }
-        val before = fullJson.encodeToJsonElement(serializer, previous).jsonObject - "archived_keys" - "updated_at"
-        val after = fullJson.encodeToJsonElement(serializer, proposed).jsonObject - "archived_keys" - "updated_at"
-        val updated = latest.toMutableMap()
-        after.forEach { (field, value) ->
-            val old = before[field]
-            if (old == value) return@forEach
-            if (old is JsonObject && value is JsonObject) {
-                val remote = (updated[field] as? JsonObject).orEmpty().toMutableMap()
-                (old.keys + value.keys).forEach { key ->
-                    if (old[key] != value[key]) value[key]?.let { remote[key] = it } ?: remote.remove(key)
-                }
-                updated[field] = JsonObject(remote)
-            } else if (field == "pinned_keys" && old is JsonArray && value is JsonArray) {
-                // 只应用当前设备增删的置顶项，保留其他设备刚写入的会话。
-                val remote = (updated[field] as? JsonArray).orEmpty()
-                updated[field] = JsonArray(((remote - (old - value).toSet()) + (value - old.toSet())).distinct())
-            } else {
-                updated[field] = value
-            }
-        }
-        if (removeSessionKey != null) {
-            (updated["pinned_keys"] as? JsonArray)?.let { pins ->
-                updated["pinned_keys"] = JsonArray(pins.filterNot { it == JsonPrimitive(removeSessionKey) })
-            }
-            listOf("title_overrides", "tags_by_key").forEach { field ->
-                (updated[field] as? JsonObject)?.let { entries -> updated[field] = JsonObject(entries - removeSessionKey) }
-            }
-        }
+        val updated = mergeSidebarPreferences(json, latest, previous, proposed, removeSessionKey)
         // HTTP 读取和 Socket 写入之间可能退出登录，旧会话的写入必须在此终止。
         check(stillCurrent()) { "session_changed" }
         requireCurrent(endpoint)
         return mutateAt(
             endpoint,
             GatewayMutation.SIDEBAR_UPDATE,
-            serializer,
-            mapOf("state" to JsonObject(updated - "archived_keys")),
+            SidebarStatePayload.serializer(),
+            mapOf("state" to updated),
             stillCurrent,
         )
     }
@@ -159,10 +130,14 @@ class GatewayApiClient @Inject constructor(
     /** 会话标识和技能名必须作为单一路由段编码，业务调用方传原始值。 */
     suspend fun readThread(
         sessionKey: String,
-        query: Map<String, Any?>,
+        before: String?,
+        latest: Boolean,
         previous: ConditionalGatewayResponse<com.nanobot.android.core.model.WebUiThreadPayload>? = null,
-    ): ConditionalGatewayResponse<com.nanobot.android.core.model.WebUiThreadPayload> =
-        getConditional(sessionPath(sessionKey, "webui-thread"), com.nanobot.android.core.model.WebUiThreadPayload.serializer(), query, previous)
+    ): ConditionalGatewayResponse<com.nanobot.android.core.model.WebUiThreadPayload> {
+        // 页大小、方向与游标编码属于 Gateway 契约，由同一入口生成。
+        val query = mapOf("limit" to if (latest) 160 else 120, "direction" to "latest".takeIf { latest }, "before" to before)
+        return getConditional(sessionPath(sessionKey, "webui-thread"), com.nanobot.android.core.model.WebUiThreadPayload.serializer(), query, previous)
+    }
 
     suspend fun readSessionAutomations(sessionKey: String): com.nanobot.android.core.model.AutomationsPayload =
         get(sessionPath(sessionKey, "automations"))

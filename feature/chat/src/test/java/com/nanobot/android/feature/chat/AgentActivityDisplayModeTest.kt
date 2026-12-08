@@ -1,5 +1,11 @@
 package com.nanobot.android.feature.chat
 
+import com.nanobot.android.feature.chat.ui.ActivityDisplayMode
+import com.nanobot.android.feature.chat.ui.ChatScreen
+import com.nanobot.android.feature.chat.ui.activityDisplayMode
+import com.nanobot.android.feature.chat.ui.activityStepCount
+import com.nanobot.android.feature.chat.ui.resolveActivityExpanded
+import com.nanobot.android.feature.chat.ui.visibleChatTimelineItems
 import com.nanobot.android.feature.chat.timeline.ChatTimelineItem
 import com.nanobot.android.core.model.ToolProgressEvent
 import com.nanobot.android.core.model.UiFileEdit
