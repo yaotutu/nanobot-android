@@ -31,4 +31,9 @@
     <string name="model_select_help">Used for new replies.</string>
     <string name="model_settings">Models &amp; providers</string>
     <string name="login_again">Sign in again</string>
+    <string name="conversation_edge_preview">New message in %1$s</string>
+    <plurals name="conversation_edge_unread">
+        <item quantity="one">%d unread conversation</item>
+        <item quantity="other">%d unread conversations</item>
+    </plurals>
 </resources>

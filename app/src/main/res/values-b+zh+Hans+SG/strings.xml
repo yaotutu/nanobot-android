@@ -32,4 +32,9 @@
     <string name="model_select_help">用于新的回复。</string>
     <string name="model_settings">模型与提供商</string>
     <string name="login_again">重新登录</string>
+    <string name="conversation_edge_preview">%1$s 有新消息</string>
+    <plurals name="conversation_edge_unread">
+        <item quantity="one">%d 个未读会话</item>
+        <item quantity="other">%d 个未读会话</item>
+    </plurals>
 </resources>

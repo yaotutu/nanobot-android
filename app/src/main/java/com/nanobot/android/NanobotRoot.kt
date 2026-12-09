@@ -594,6 +594,20 @@ private fun ReadyRoot(
                     viewModel = settingsViewModel,
                 )
             }
+            if (destination == AppDestination.CHAT && drawerState.isClosed) {
+                // 右侧提醒与消息列表独立布局。筛出当前可打开的其他会话，点击沿用侧栏导航，
+                // 由聊天加载流程定位到最新记录并在真正可见后更新已读。
+                ConversationEdgeReminder(
+                    unread = conversationItems.filter { it.unread && it.key != selectedKey },
+                    onOpen = { key ->
+                        dismissIme()
+                        appViewModel.selectSession(key)
+                    },
+                    modifier = Modifier.align(Alignment.CenterEnd)
+                        .imePadding()
+                        .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.End)),
+                )
+            }
             // 顶部和底部 Snackbar 需分别避开状态栏与导航栏/软键盘区域，避免边缘提示被遮挡。
             SnackbarHost(
                 hostState = gatewaySnackbar,

@@ -31,4 +31,9 @@
     <string name="model_select_help">用於新的回覆。</string>
     <string name="model_settings">模型與供應商</string>
     <string name="login_again">重新登入</string>
+    <string name="conversation_edge_preview">%1$s 有新訊息</string>
+    <plurals name="conversation_edge_unread">
+        <item quantity="one">%d 個未讀會話</item>
+        <item quantity="other">%d 個未讀會話</item>
+    </plurals>
 </resources>
