@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -45,17 +44,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -485,7 +487,34 @@ private fun MarkdownCodeBlock(block: MarkdownBlock.Code) {
 
 @Composable
 private fun MarkdownTable(block: MarkdownBlock.Table) {
-    val rows = listOf(block.headers) + block.rows
+    val rows = (listOf(block.headers) + block.rows).map { row -> row.map { inlineMarkdown(it) } }
+    val cellStyle = MaterialTheme.typography.bodySmall
+    val density = LocalDensity.current
+    val measurer = rememberTextMeasurer()
+    val cellPadding = 8.dp
+    val columnWidths = remember(rows, cellStyle, density, measurer) {
+        List(rows.maxOf { it.size }) { columnIndex ->
+            // 按整列最宽的单元格确定宽度，表头用实际的半粗字重参与测量。
+            // 上限约束作用于文本区，超过上限的路径或段落仍留在本列换行。
+            with(density) {
+                val maxTextWidth = (220.dp - cellPadding * 2).roundToPx()
+                val maxCellWidth = rows.mapIndexedNotNull { rowIndex, row ->
+                    row.getOrNull(columnIndex)?.let { cell ->
+                        measurer.measure(
+                            text = cell,
+                            style = cellStyle.copy(
+                                fontWeight = if (rowIndex == 0) FontWeight.SemiBold else FontWeight.Normal,
+                            ),
+                            softWrap = false,
+                            maxLines = 1,
+                            constraints = Constraints(maxWidth = maxTextWidth),
+                        ).size.width
+                    }
+                }.maxOrNull() ?: 0
+                (maxCellWidth.toDp() + cellPadding * 2).coerceIn(112.dp, 220.dp)
+            }
+        }
+    }
     Surface(
         modifier = Modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -494,19 +523,21 @@ private fun MarkdownTable(block: MarkdownBlock.Table) {
         Column(modifier = Modifier.horizontalScroll(rememberScrollState()).padding(8.dp)) {
             rows.forEachIndexed { rowIndex, row ->
                 Row {
-                    row.forEach { cell ->
+                    // 缺少尾部单元格的历史行仍保留对应列宽，分隔线与表格共享滚动区域。
+                    columnWidths.forEachIndexed { columnIndex, width ->
                         Text(
-                            text = inlineMarkdown(cell),
-                            modifier = Modifier.widthIn(min = 112.dp, max = 220.dp).padding(8.dp),
+                            text = row.getOrNull(columnIndex) ?: AnnotatedString(""),
+                            modifier = Modifier.width(width).padding(cellPadding),
                             color = MaterialTheme.colorScheme.onSurface,
-                            style = MaterialTheme.typography.bodySmall,
+                            style = cellStyle,
                             fontWeight = if (rowIndex == 0) FontWeight.SemiBold else FontWeight.Normal,
                         )
                     }
                 }
                 if (rowIndex == 0) {
                     androidx.compose.material3.HorizontalDivider(
-                        color = MaterialTheme.colorScheme.outlineVariant
+                        modifier = Modifier.width(columnWidths.fold(0.dp) { total, width -> total + width }),
+                        color = MaterialTheme.colorScheme.outlineVariant,
                     )
                 }
             }
