@@ -443,13 +443,11 @@ private fun ReadyRoot(
         appViewModel.beginNewTopic()
         chatViewModel.startNewTopic()
     }
-    val visibleConversationChatId = selected?.chatId?.takeIf {
-        destination == AppDestination.CHAT &&
-            drawerState.isClosed && drawerState.targetValue == DrawerValue.Closed
-    }
+    // 侧栏是当前聊天上的临时覆盖层。打开它不会结束当前会话的阅读状态，
+    // 避免同一轮迟到的结束广播在用户查看侧栏时把蓝点重新点亮。
+    val visibleConversationChatId = selected?.chatId?.takeIf { destination == AppDestination.CHAT }
     DisposableEffect(lifecycleOwner, visibleConversationChatId, sidebarViewModel) {
-        // 只有前台真正露出的聊天才清未读。打开抽屉、设置页或切到后台后，
-        // 保留选择，但从 Sidebar 的已读判定中移除它。
+        // 设置等独立页面与 App 后台不再读当前会话；其他会话的未读不受影响。
         fun updateVisibleConversation() {
             sidebarViewModel.markRead(
                 visibleConversationChatId.takeIf {
