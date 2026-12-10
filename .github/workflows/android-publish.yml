@@ -42,12 +42,8 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Run JVM unit tests
-        # Chat 的 MockWebServer 测试依赖 Dispatchers.IO；串行执行各模块测试，避免 CI 高负载时出现调度超时。
-        run: sh gradlew test --no-parallel --console=plain
-
-      - name: Run Android lint
-        run: sh gradlew :app:lint${{ steps.version.outputs.variant }} --console=plain
+      - name: Run JVM unit tests and Android lint
+        run: sh scripts/check-release.sh "${{ steps.version.outputs.variant }}"
 
       # 发布包必须沿用既有签名，禁止把 Gradle 的本地签名兜底当成可升级安装包。
       - name: Check shared signing secrets
