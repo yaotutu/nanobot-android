@@ -404,7 +404,7 @@ constructor(
         if (
             state.value.activeTurnId != null ||
                 queue.value.busy ||
-                current.sending ||
+                current.sending || current.deliveryUnconfirmed ||
                 // hydration 完成前磁盘可能持有更大的 revision。此时允许编辑但禁止发送，避免
                 // 较小 revision 的同步保存被 Room 拒绝后仍调用网络，导致 acceptance 后旧草稿复活。
                 current.hydrating ||
@@ -447,9 +447,12 @@ constructor(
         lateDeliveryJob?.cancel()
         composerCoordinator.value = current.copy(sending = true, error = null)
         viewModelScope.launch {
+            var persistedScope: ComposerDraftScope? = null
             try {
                 // Room 是网络发送的前置条件。若本地保存失败，绝不调用 Repository，Composer 原样保留。
                 val sentDraft = composerCoordinator.persistDraftForSend(requestEpoch, snapshotRevision) ?: return@launch
+
+                persistedScope = sentDraft
 
                 when (
                     val outcome =
@@ -469,7 +472,7 @@ constructor(
                         composerCoordinator.clearAfterAcceptance(sentDraft, requestEpoch, snapshotRevision)
                     }
                     is ChatSendOutcome.DeliveryUnconfirmed -> {
-                        finishSendFailure(requestEpoch, "socket_delivery_unknown")
+                        finishSendFailure(requestEpoch, "socket_delivery_unknown", deliveryUnconfirmed = true)
                         // 迟到 ACK 与后续历史都可确认原回合，但编辑或切换后的草稿不能被清空。
                         lateDeliveryJob = viewModelScope.launch {
                             val confirmed = withTimeoutOrNull(120_000) {
@@ -484,8 +487,12 @@ constructor(
                             if (confirmed == true) composerCoordinator.clearAfterAcceptance(sentDraft, requestEpoch, snapshotRevision)
                         }
                     }
-                    is ChatSendOutcome.NotAccepted -> finishSendFailure(requestEpoch, outcome.reason)
+                    is ChatSendOutcome.NotAccepted -> {
+                        composerCoordinator.releaseRejectedDelivery(sentDraft, snapshotRevision, requestProfile)
+                        finishSendFailure(requestEpoch, outcome.reason)
+                    }
                     is ChatSendOutcome.FailedRetained -> {
+                        composerCoordinator.releaseRejectedDelivery(sentDraft, snapshotRevision, requestProfile)
                         finishSendFailure(requestEpoch, outcome.reason)
                     }
                 }
@@ -493,7 +500,11 @@ constructor(
                 // 取消可能发生在 WebSocket 已写出之后。磁盘 Draft 保持原样，恢复后由用户决定是否重发。
                 throw error
             } catch (error: Exception) {
-                finishSendFailure(requestEpoch, error.message ?: "message_send_failed")
+                // 未分类异常保留原有投递标记时，按待确认处理，避免误开放同一份草稿。
+                val unconfirmed = persistedScope?.let {
+                    composerCoordinator.hasRecordedDelivery(it, snapshotRevision)
+                } == true
+                finishSendFailure(requestEpoch, error.message ?: "message_send_failed", unconfirmed)
             }
         }
     }
@@ -508,11 +519,16 @@ constructor(
     private fun canEditDraft(): Boolean = !composerCoordinator.value.sending
 
     /** 发送失败只解除只读并展示错误；正文、引用、附件和磁盘 Draft 都保持不变。 */
-    private fun finishSendFailure(requestEpoch: Long, reason: String) {
+    private fun finishSendFailure(
+        requestEpoch: Long,
+        reason: String,
+        deliveryUnconfirmed: Boolean = false,
+    ) {
         if (requestEpoch != composerCoordinator.epoch) return
         composerCoordinator.value =
             composerCoordinator.value.copy(
                 sending = false,
+                deliveryUnconfirmed = deliveryUnconfirmed,
                 error = reason,
             )
     }

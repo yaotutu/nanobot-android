@@ -36,4 +36,8 @@
         <item quantity="one">%d conversa não lida</item>
         <item quantity="other">%d conversas não lidas</item>
     </plurals>
+    <plurals name="conversation_edge_running">
+        <item quantity="one">%d conversa em andamento</item>
+        <item quantity="other">%d conversas em andamento</item>
+    </plurals>
 </resources>

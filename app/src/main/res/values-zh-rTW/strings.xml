@@ -36,4 +36,7 @@
         <item quantity="one">%d 個未讀會話</item>
         <item quantity="other">%d 個未讀會話</item>
     </plurals>
+    <plurals name="conversation_edge_running">
+        <item quantity="other">%d 個會話執行中</item>
+    </plurals>
 </resources>

@@ -35,4 +35,7 @@
     <plurals name="conversation_edge_unread">
         <item quantity="other">%d percakapan belum dibaca</item>
     </plurals>
+    <plurals name="conversation_edge_running">
+        <item quantity="other">%d percakapan sedang berjalan</item>
+    </plurals>
 </resources>

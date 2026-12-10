@@ -538,10 +538,17 @@ class ChatViewModelTest {
         viewModel.send()
         runCurrent()
         assertEquals("original", viewModel.composer.value.text)
+        assertTrue(viewModel.composer.value.deliveryUnconfirmed)
+        // 仅移动光标仍是同一份草稿，IME 或按钮重复触发不能再写一帧。
+        viewModel.updateText("original", cursorPosition = 0)
+        viewModel.send()
+        runCurrent()
+        assertEquals(1, repository.sentPrompts.size)
 
         repository.confirmedDeliveryTurns.value = setOf("turn-1")
         runCurrent()
         assertEquals("", viewModel.composer.value.text)
+        assertFalse(viewModel.composer.value.deliveryUnconfirmed)
 
         viewModel.updateText("second")
         repository.sendOutcome = ChatSendOutcome.DeliveryUnconfirmed("turn-2")

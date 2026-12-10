@@ -280,6 +280,8 @@ private fun ReadyRoot(
     val rootUiState by appViewModel.rootUiState.collectAsStateWithLifecycle()
     val gatewayReconfiguration by appViewModel.gatewayReconfiguration.collectAsStateWithLifecycle()
     val selectedKey = rootUiState.selectedKey
+    // 边缘活动与侧栏共用会话选择，只为明确的结果跳转额外请求定位最新消息。
+    var revealLatestSessionKey by remember(authState.sessionEpoch) { mutableStateOf<String?>(null) }
     val destination = rootUiState.destination
     // 配置尺寸跟随窗口调整，但软键盘弹出不会让输入中的两栏突然切回抽屉。
     val configuration = LocalConfiguration.current
@@ -440,6 +442,7 @@ private fun ReadyRoot(
     val requestNewConversation: () -> Unit = {
         // 新建动作只负责进入空白主题，Workspace 选择延后到 Composer，避免默认 Workspace
         // 已经满足需求时还要先打断用户一次。Composer 会在首条消息发送前捕获最终选择。
+        revealLatestSessionKey = null
         appViewModel.beginNewTopic()
         chatViewModel.startNewTopic()
     }
@@ -481,6 +484,7 @@ private fun ReadyRoot(
             containerColor = conversationPaneColor,
             onSelect = { item ->
                 if (wideChat) dismissIme() else closeDrawer()
+                revealLatestSessionKey = null
                 appViewModel.selectSession(item.key)
             },
             onNewTopic = {
@@ -555,6 +559,8 @@ private fun ReadyRoot(
                             .weight(1f)
                             .clip(chatPaneShape),
                         viewModel = chatViewModel,
+                        revealLatestSessionKey = revealLatestSessionKey,
+                        onLatestSessionRevealed = { revealLatestSessionKey = null },
                         title = selected?.displayTitle(sidebar) ?: stringResource(R.string.new_topic),
                         onOpenDrawer = openDrawer.takeIf { canUseDrawer },
                         conversationRenamePending = selected?.key in sidebar.pendingKeys,
@@ -596,9 +602,12 @@ private fun ReadyRoot(
                 // 右侧提醒与消息列表独立布局。筛出当前可打开的其他会话，点击沿用侧栏导航，
                 // 由聊天加载流程定位到最新记录并在真正可见后更新已读。
                 ConversationEdgeReminder(
-                    unread = conversationItems.filter { it.unread && it.key != selectedKey },
+                    conversations = conversationItems.filter {
+                        (it.unread || it.running) && it.key != selectedKey
+                    },
                     onOpen = { key ->
                         dismissIme()
+                        revealLatestSessionKey = key
                         appViewModel.selectSession(key)
                     },
                     modifier = Modifier.align(Alignment.CenterEnd)

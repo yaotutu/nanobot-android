@@ -149,7 +149,7 @@ internal class ChatQueueCoordinator(
         val key = chat.sessionKey ?: return
         val chatId = chat.chatId ?: return
         val draft = composerCoordinator.value
-        if (queueStore == null || mutableQueue.value.busy || mutableQueue.value.sessionKey != key || draft.sending || draft.hydrating || draft.encodingCount > 0 ||
+        if (queueStore == null || mutableQueue.value.busy || mutableQueue.value.sessionKey != key || draft.sending || draft.deliveryUnconfirmed || draft.hydrating || draft.encodingCount > 0 ||
             (draft.text.isBlank() && draft.attachments.isEmpty() && draft.quotedContext.isNullOrBlank())
         ) return
         val epoch = composerCoordinator.epoch

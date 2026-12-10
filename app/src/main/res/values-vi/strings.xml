@@ -35,4 +35,7 @@
     <plurals name="conversation_edge_unread">
         <item quantity="other">%d cuộc trò chuyện chưa đọc</item>
     </plurals>
+    <plurals name="conversation_edge_running">
+        <item quantity="other">%d cuộc trò chuyện đang chạy</item>
+    </plurals>
 </resources>

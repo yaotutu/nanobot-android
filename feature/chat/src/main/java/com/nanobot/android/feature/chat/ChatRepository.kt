@@ -559,8 +559,8 @@ class DefaultChatRepository @Inject constructor(
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            if (options.persistedTurnId != null) {
-                // 入队前失败，包括上传、活动回合复核与连接守卫，都没有写出聊天帧。
+            if (options.persistedTurnId != null || options.recordDirectDelivery != null) {
+                // 入队前失败没有写出帧，直发方也需要明确结论来解除落盘的对账标记。
                 return ChatSendOutcome.NotAccepted(error.message ?: "message_send_failed")
             }
             throw error
@@ -696,6 +696,7 @@ class DefaultChatRepository @Inject constructor(
                 chatId = chatId,
                 generation = cacheRestoreGeneration,
                 queued = options.persistedTurnId != null,
+                hasDurableDirectDraft = options.recordDirectDelivery != null,
             )
         }
     }
@@ -774,6 +775,8 @@ class DefaultChatRepository @Inject constructor(
             when {
                 pending.queued -> ChatSendOutcome.NotAccepted(reason)
                 failedMessageId != null -> ChatSendOutcome.FailedRetained(failedMessageId, reason)
+                // 回执不确定已由专门分支处理；这里明确失败才能解除草稿的投递标记。
+                pending.hasDurableDirectDraft -> ChatSendOutcome.NotAccepted(reason)
                 else -> throw error
             }
         }
@@ -1525,6 +1528,7 @@ private data class PendingLocalSend(
     val chatId: String,
     val generation: Long,
     val queued: Boolean,
+    val hasDurableDirectDraft: Boolean = false,
 )
 
 private fun InboundEvent.chatIdOrNull(): String? = when (this) {

@@ -35,4 +35,7 @@
     <plurals name="conversation_edge_unread">
         <item quantity="other">未読の会話 %d 件</item>
     </plurals>
+    <plurals name="conversation_edge_running">
+        <item quantity="other">実行中の会話 %d 件</item>
+    </plurals>
 </resources>

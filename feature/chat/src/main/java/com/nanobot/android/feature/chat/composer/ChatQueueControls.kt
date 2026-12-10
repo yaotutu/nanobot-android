@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -38,13 +39,26 @@ internal fun ChatQueueControls(
     var open by remember(state.sessionKey) { mutableStateOf(false) }
     var editing by remember(state.sessionKey) { mutableStateOf<ComposerQueueItem?>(null) }
     var discarding by remember(state.sessionKey) { mutableStateOf<ComposerQueueItem?>(null) }
+    // 队首决定是否能自动继续，收起状态也要展示暂停或待确认，避免用户以为队列正在发送。
+    val headStatus = state.queue.items.firstOrNull()?.let { item ->
+        when (item.delivery) {
+            ComposerQueueDelivery.UNKNOWN -> R.string.chat_error_delivery_unknown_title
+            ComposerQueueDelivery.IN_FLIGHT -> R.string.chat_queue_sending
+            ComposerQueueDelivery.WAITING -> R.string.chat_queue_manual.takeUnless { item.autoSend }
+        }
+    }
     // 队列是发送区的辅助操作，与输入框的右侧边线对齐；无内容时不占高度。
     Row(Modifier.padding(horizontal = 16.dp)) {
         if (canEnqueue) TextButton(enabled = !state.busy, onClick = viewModel::enqueueDraft) {
             Text(stringResource(R.string.chat_queue_add))
         }
         if (state.queue.items.isNotEmpty()) TextButton(onClick = { open = true }) {
-            Text(stringResource(R.string.chat_queue_count, state.queue.items.size))
+            Column {
+                Text(stringResource(R.string.chat_queue_count, state.queue.items.size))
+                if (headStatus != null) {
+                    Text(stringResource(headStatus), style = MaterialTheme.typography.labelSmall)
+                }
+            }
         }
     }
     if (state.failed) {
@@ -69,6 +83,7 @@ internal fun ChatQueueControls(
                                         if (item.delivery == ComposerQueueDelivery.UNKNOWN) R.string.chat_queue_unknown
                                         else R.string.chat_queue_sending,
                                     ))
+                                    if (waiting && !item.autoSend) Text(stringResource(R.string.chat_queue_manual))
                                     if (waiting && index == 0) TextButton(enabled = !state.busy && (canSend || canGuide),
                                         onClick = { viewModel.sendQueuedHead(item.id, guide = canGuide) }) {
                                         // Guide 补充正在运行的轮次，不是启动新轮次或提前清除队首。

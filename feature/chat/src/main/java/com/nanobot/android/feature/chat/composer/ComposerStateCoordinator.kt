@@ -59,10 +59,19 @@ internal class ComposerStateCoordinator(
             val previous = mutableState.value
             val payloadChanged =
                 !applyingInternalState && previous.hasDifferentDraftPayload(next)
-            val normalized =
-                if (payloadChanged) next.copy(revision = previous.revision + 1L) else next
+            val outboundChanged = previous.text != next.text || previous.attachments != next.attachments ||
+                previous.quotedContext != next.quotedContext
+            val normalized = when {
+                // 光标移动不能改动待对账 revision；只有正文、引用或附件实际变化才创建新草稿。
+                previous.deliveryUnconfirmed && !outboundChanged -> next
+                payloadChanged -> next.copy(
+                    revision = previous.revision + 1L,
+                    deliveryUnconfirmed = false,
+                )
+                else -> next
+            }
             mutableState.value = normalized
-            if (payloadChanged) scheduleDraftPersistence(normalized)
+            if (normalized.revision != previous.revision) scheduleDraftPersistence(normalized)
         }
 
     var epoch: Long = 0L
@@ -238,6 +247,22 @@ internal class ComposerStateCoordinator(
         }
     }
 
+    /** 只查询该草稿版本是否已有落盘投递标记，旧会话或旧版本的记录不影响当前发送。 */
+    suspend fun hasRecordedDelivery(target: ComposerDraftScope, revision: Long): Boolean =
+        draftPersistenceMutex.withLock { pendingDirectRevisions[target] == revision }
+
+    /** 明确未接收时撤下落盘的对账标记，保留正文供用户手动重试。 */
+    suspend fun releaseRejectedDelivery(target: ComposerDraftScope, revision: Long, expectedProfile: Long) {
+        draftPersistenceMutex.withLock {
+            if (profileGeneration != expectedProfile || pendingDirectRevisions[target] != revision) return@withLock
+            val saved = draftStore.load(target.key) ?: return@withLock
+            if (saved.revision == revision && profileGeneration == expectedProfile) {
+                draftStore.save(target.key, revision, saved.payload.copy(directDelivery = null))
+                pendingDirectRevisions.remove(target, revision)
+            }
+        }
+    }
+
     /** 冷启动只查询规范历史确认，网络失败或不确定时原样保留正文。 */
     suspend fun reconcileDirectDelivery(
         target: ComposerDraftScope,
@@ -312,6 +337,7 @@ internal class ComposerStateCoordinator(
                 attachments = emptyList(),
                 quotedContext = null,
                 sending = false,
+                deliveryUnconfirmed = false,
                 error = null,
             )
         )
@@ -433,4 +459,5 @@ private fun ComposerDraftPayload.toComposerState(
         attachments = attachments.map(ComposerDraftAttachment::toComposerAttachment),
         quotedContext = quotedContext,
         recentCommands = recentCommands,
+        deliveryUnconfirmed = directDelivery != null,
     )

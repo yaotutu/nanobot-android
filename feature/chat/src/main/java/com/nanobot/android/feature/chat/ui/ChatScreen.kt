@@ -53,6 +53,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -98,6 +99,13 @@ private val CHAT_COLUMN_MAX_WIDTH = 720.dp
 
 /** Chat 页面组合入口与顶部状态区域。复杂消息和输入组件按职责放在同包文件中。 */
 @OptIn(ExperimentalMaterial3Api::class)
+/** 阅读锚点跟随时间轴稳定键，分页插入和流式更新不会改变它指向的消息。 */
+private data class ChatReadingAnchor(
+    val itemKey: String,
+    val scrollOffset: Int,
+    val seenTurnKeys: Set<String>,
+)
+
 @Composable
 fun ChatScreen(
     viewModel: ChatViewModel,
@@ -111,6 +119,8 @@ fun ChatScreen(
     conversationMutationError: String? = null,
     onClearConversationMutationError: () -> Unit = {},
     modifier: Modifier = Modifier,
+    revealLatestSessionKey: String? = null,
+    onLatestSessionRevealed: () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val composer by viewModel.composer.collectAsStateWithLifecycle()
@@ -152,7 +162,11 @@ fun ChatScreen(
             // 已执行 Prompt，不能仅凭 role=user 就错误显示入口。
             extractPromptAnchors(state.messages).isNotEmpty()
         }
-    val listState = rememberLazyListState()
+    val sessionKey = state.sessionKey
+    // 独立的 LazyListState 可避免切换时 B 的布局覆盖 A 的滚动位置。
+    val listState = key(sessionKey) { rememberLazyListState() }
+    val readingAnchors = remember { linkedMapOf<String, ChatReadingAnchor>() }
+    var pendingReadingAnchor by remember(sessionKey) { mutableStateOf(readingAnchors[sessionKey]) }
     val coroutineScope = rememberCoroutineScope()
     val timelineItems =
         remember(state.messages, state.activeTurnId, state.stoppingTurnId, state.failedMessageIds) {
@@ -170,10 +184,10 @@ fun ChatScreen(
         }
     val isUserDraggingState = listState.interactionSource.collectIsDraggedAsState()
     val isUserDragging by isUserDraggingState
-    var jumpTargetKey by remember { mutableStateOf<String?>(null) }
-    var highlightedMessageId by remember { mutableStateOf<String?>(null) }
+    var jumpTargetKey by remember(sessionKey) { mutableStateOf<String?>(null) }
+    var highlightedMessageId by remember(sessionKey) { mutableStateOf<String?>(null) }
     var menuDismissSignal by remember { mutableStateOf(0) }
-    var autoFollow by remember { mutableStateOf(true) }
+    var autoFollow by remember(sessionKey) { mutableStateOf(pendingReadingAnchor == null) }
     val incomingTurnKeys =
         remember(state.messages) {
             incomingAssistantTurnKeys(state.messages)
@@ -181,7 +195,9 @@ fun ChatScreen(
     // 已确认的 key 只用于当前会话内的视觉提示，不属于业务未读状态。用户位于底部或开启
     // auto-follow 时，当前所有 assistant turn 都视为已看到；用户向上浏览后才开始累计尾部新增 turn。
     var acknowledgedIncomingTurnKeys by
-        remember(state.sessionKey) { mutableStateOf(incomingTurnKeys.toSet()) }
+        remember(sessionKey) {
+            mutableStateOf(pendingReadingAnchor?.seenTurnKeys ?: incomingTurnKeys.toSet())
+        }
     val unreadTurnCount =
         remember(incomingTurnKeys, acknowledgedIncomingTurnKeys, autoFollow) {
             if (autoFollow) {
@@ -194,9 +210,55 @@ fun ChatScreen(
             }
         }
 
-    LaunchedEffect(state.sessionKey) {
-        // 新会话从底部开始；旧会话的手动浏览状态不能泄漏到新会话。
-        autoFollow = true
+    LaunchedEffect(listState, sessionKey) {
+        if (sessionKey == null) return@LaunchedEffect
+        snapshotFlow {
+            // 在列表仍属于当前会话时记录，而不是在组合销毁时读取可能已被重置的布局。
+            if (pendingReadingAnchor != null || listState.layoutInfo.totalItemsCount == 0) null
+            else if (autoFollow) true to null
+            else {
+                val first = listState.layoutInfo.visibleItemsInfo.firstOrNull {
+                    it.index == listState.firstVisibleItemIndex
+                }
+                val itemKey = first?.key as? String
+                if (itemKey == null || itemKey == "load-older") null
+                else false to ChatReadingAnchor(
+                    itemKey, listState.firstVisibleItemScrollOffset, acknowledgedIncomingTurnKeys,
+                )
+            }
+        }.collect { position ->
+            if (position == null) return@collect
+            val anchor = position.second
+            readingAnchors.remove(sessionKey)
+            if (anchor != null) {
+                // 仅保留最近浏览过的会话，避免内存随会话数量无限增长。
+                if (readingAnchors.size >= 32) readingAnchors.remove(readingAnchors.keys.first())
+                readingAnchors[sessionKey] = anchor
+            }
+        }
+    }
+    val revealLatest = sessionKey != null && sessionKey == revealLatestSessionKey
+    val restoreItems = visibleTimelineItems.takeIf { pendingReadingAnchor != null }
+    LaunchedEffect(listState, state.loading, restoreItems, state.hasMoreBefore, revealLatest) {
+        if (state.loading) return@LaunchedEffect
+        if (revealLatest) {
+            // 点击右侧活动明确想看结果，优先于目标会话之前保存的阅读位置。
+            readingAnchors.remove(sessionKey)
+            pendingReadingAnchor = null
+            autoFollow = true
+            onLatestSessionRevealed()
+        } else {
+            val anchor = pendingReadingAnchor ?: return@LaunchedEffect
+            val index = visibleTimelineItems.indexOfFirst { it.key == anchor.itemKey }
+            if (index >= 0) {
+                val historyHeader = if (state.hasMoreBefore) 1 else 0
+                listState.scrollToItem(index + historyHeader, anchor.scrollOffset)
+            } else {
+                // 历史已移除或离开最近加载窗口时，回到最新消息，避免跳到另一条相同索引的记录。
+                autoFollow = true
+            }
+            pendingReadingAnchor = null
+        }
     }
     LaunchedEffect(incomingTurnKeys, autoFollow) {
         if (autoFollow) {
@@ -207,12 +269,15 @@ fun ChatScreen(
     }
     LaunchedEffect(listState, state.sessionKey) {
         snapshotFlow {
-            Triple(
+            // 布局尚未测量或正在恢复时，canScrollForward=false 不能解释成已经到了底部。
+            if (pendingReadingAnchor != null || listState.layoutInfo.totalItemsCount == 0) null
+            else Triple(
                 isUserDraggingState.value,
                 listState.isScrollInProgress,
                 listState.canScrollForward,
             )
-        }.collect { (dragging, scrolling, canScrollForward) ->
+        }.collect { scroll ->
+            val (dragging, scrolling, canScrollForward) = scroll ?: return@collect
             if (dragging) {
                 // isScrollInProgress 同时包含程序化滚动；若只看它，首次自动定位和点击“新消息”
                 // 也会错误关闭 auto-follow。interactionSource 只表示用户手指拖动，因此只有用户
@@ -336,7 +401,7 @@ fun ChatScreen(
             ChatQueueControls(
                 state = queue,
                 // 已建立会话即使空闲也允许显式存入队列，不将入队与流式回复时长绑定。
-                canEnqueue = !composer.sending && !composer.hydrating &&
+                canEnqueue = !composer.sending && !composer.deliveryUnconfirmed && !composer.hydrating &&
                     composer.encodingCount == 0 && (composer.text.isNotBlank() || composer.attachments.isNotEmpty() ||
                         !composer.quotedContext.isNullOrBlank()),
                 canSend = state.activeTurnId == null && !state.loading && state.error == null &&

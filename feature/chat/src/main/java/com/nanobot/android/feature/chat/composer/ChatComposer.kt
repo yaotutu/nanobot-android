@@ -214,6 +214,7 @@ internal fun ComposerLayout(
             draftEditable &&
             // hydration 期间仍允许编辑，但发送必须等磁盘 revision 收敛后再开放。
             !state.hydrating &&
+            !state.deliveryUnconfirmed &&
             !state.voice.isRecording &&
             !state.voice.isTranscribing &&
             hasDraft
@@ -356,6 +357,18 @@ internal fun ComposerLayout(
                         )
                     }
                 }
+            }
+
+            // 状态紧贴草稿，临时错误条关闭后仍可看见原消息正在等待 Gateway 确认。
+            if (state.sending || state.deliveryUnconfirmed) {
+                Text(
+                    text = stringResource(
+                        if (state.sending) R.string.chat_queue_sending else R.string.chat_error_delivery_unknown_title,
+                    ),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 12.dp),
+                )
             }
 
             workspaceScope?.let { scope ->

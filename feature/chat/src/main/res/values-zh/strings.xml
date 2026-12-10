@@ -249,4 +249,5 @@
     <string name="activity_open_record">查看执行记录</string>
     <string name="activity_record_waiting">等待确认</string>
     <string name="activity_record_failed">执行失败</string>
+    <string name="chat_queue_manual">等待手動傳送</string>
 </resources>

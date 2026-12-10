@@ -17,6 +17,8 @@ data class ComposerUiState(
     val retryingMessageId: String? = null,
     val forkingMessageId: String? = null,
     val sending: Boolean = false,
+    /** 原草稿已尝试投递但未确认，继续显示正文并阻止重复发送该版本。 */
+    val deliveryUnconfirmed: Boolean = false,
     val slashMenuDismissed: Boolean = false,
     val mentionMenuDismissed: Boolean = false,
     val recentCommands: List<String> = emptyList(),
