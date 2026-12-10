@@ -85,6 +85,7 @@ fun SessionInfoSheet(
     onOpenModel: () -> Unit,
     onOpenWorkspaceAccess: () -> Unit,
     onClose: () -> Unit,
+    workspaceAccessLabel: String? = null,
 ) {
     if (!visible) return
 
@@ -168,6 +169,8 @@ fun SessionInfoSheet(
             icon = Icons.Rounded.Folder,
             label = stringResource(R.string.session_info_workspace),
             value = workspaceName ?: stringResource(R.string.session_info_not_available),
+            // 权限放在单独一行，目录名过长时也不会被省略号挡住。
+            valueDetail = workspaceAccessLabel,
             enabled = hasWorkspaceAccess,
             onClick = onOpenWorkspaceAccess,
         )
@@ -367,6 +370,7 @@ private fun SessionDetailRow(
     value: String,
     enabled: Boolean = false,
     onClick: () -> Unit = {},
+    valueDetail: String? = null,
 ) {
     ListItem(
         modifier = Modifier
@@ -374,11 +378,14 @@ private fun SessionDetailRow(
             .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier),
         headlineContent = { Text(label) },
         supportingContent = {
-            Text(
-                text = value,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Column {
+                Text(
+                    text = value,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                valueDetail?.let { Text(it) }
+            }
         },
         leadingContent = {
             Icon(

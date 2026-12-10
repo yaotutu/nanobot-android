@@ -5,8 +5,10 @@ import com.nanobot.android.feature.chat.model.usesExpandedWorkspacePicker
 import com.nanobot.android.core.model.DefaultAccessMode
 import com.nanobot.android.core.model.WorkspaceAccessMode
 import com.nanobot.android.core.model.WorkspaceControls
+import com.nanobot.android.core.model.WorkspaceSandboxStatus
 import com.nanobot.android.core.model.WorkspaceScope
 import com.nanobot.android.core.model.WorkspacesPayload
+import com.nanobot.android.feature.chat.ui.workspaceRestrictionLabel
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -15,6 +17,30 @@ import org.junit.Test
 class WorkspaceSelectionTest {
     private val defaultScope = WorkspaceScope("/srv/default", "Default", WorkspaceAccessMode.FULL)
     private val catalog = WorkspacesPayload(1, DefaultAccessMode.DEFAULT, defaultScope, WorkspaceControls(true, false))
+
+    @Test
+    fun restrictionLabelRequiresGatewayEvidenceForSystemIsolation() {
+        val reported = WorkspaceSandboxStatus(
+            restrictToWorkspace = true,
+            workspaceRoot = "/srv/default",
+            level = "system",
+            enforced = true,
+            provider = "test",
+            providerLabel = "Test",
+            summary = "",
+        )
+        val restricted = defaultScope.copy(accessMode = WorkspaceAccessMode.RESTRICTED)
+        // 只有显式启用且声明为 system 才能显示系统隔离；旧协议缺字段保持未知。
+        assertEquals(R.string.workspace_restriction_system, workspaceRestrictionLabel(restricted.copy(sandboxStatus = reported)))
+        assertEquals(R.string.workspace_restriction_application, workspaceRestrictionLabel(
+            restricted.copy(sandboxStatus = reported.copy(level = "application", enforced = false)),
+        ))
+        assertEquals(R.string.workspace_restriction_unknown, workspaceRestrictionLabel(restricted))
+        assertEquals(R.string.workspace_restriction_unknown, workspaceRestrictionLabel(
+            restricted.copy(sandboxStatus = reported.copy(enforced = false)),
+        ))
+        assertEquals(R.string.workspace_restriction_off, workspaceRestrictionLabel(defaultScope))
+    }
 
     @Test
     fun expandedPickerRequiresRoomForBothPanes() {

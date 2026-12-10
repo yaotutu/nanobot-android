@@ -1,5 +1,8 @@
 package com.nanobot.android.feature.chat.ui
 
+import androidx.annotation.StringRes
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -27,6 +30,18 @@ import com.nanobot.android.core.model.WorkspaceScope
 import com.nanobot.android.core.model.withAccessMode
 import com.nanobot.android.feature.chat.R
 
+/** 单选项表示会话权限；隔离等级单独使用 Gateway 回传的数据，缺字段时不推断系统隔离。 */
+@StringRes
+internal fun workspaceRestrictionLabel(scope: WorkspaceScope): Int {
+    val sandbox = scope.sandboxStatus
+    return when {
+        scope.accessMode == WorkspaceAccessMode.FULL -> R.string.workspace_restriction_off
+        sandbox?.level == "system" && sandbox.enforced -> R.string.workspace_restriction_system
+        sandbox?.level == "application" -> R.string.workspace_restriction_application
+        else -> R.string.workspace_restriction_unknown
+    }
+}
+
 @Composable
 internal fun WorkspaceAccessDialog(
     scope: WorkspaceScope,
@@ -42,9 +57,16 @@ internal fun WorkspaceAccessDialog(
         title = { Text(stringResource(R.string.workspace_access_title)) },
         text = {
             Column(
-                modifier = Modifier.selectableGroup(),
+                // 大字体或横屏低窗口下，说明与单选项可以一起滚动。
+                modifier = Modifier.verticalScroll(rememberScrollState()).selectableGroup(),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
+                Text(
+                    text = stringResource(workspaceRestrictionLabel(scope)),
+                    modifier = Modifier.padding(bottom = 8.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 for (mode in WorkspaceAccessMode.entries) {
                     val fullAccess = mode == WorkspaceAccessMode.FULL
                     val selected = scope.accessMode == mode
@@ -89,7 +111,7 @@ internal fun WorkspaceAccessDialog(
                                 Text(
                                     text = stringResource(
                                         if (fullAccess) R.string.workspace_access_full_description
-                                        else R.string.workspace_access_default_description,
+                                        else R.string.workspace_access_default_scope_description,
                                     ),
                                     style = MaterialTheme.typography.bodySmall,
                                 )

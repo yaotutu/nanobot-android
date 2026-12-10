@@ -289,4 +289,9 @@
     <string name="activity_record_waiting">Waiting for confirmation</string>
     <string name="activity_record_failed">Execution failed</string>
     <string name="chat_queue_manual">Waiting for manual send</string>
+    <string name="workspace_restriction_off">Workspace restriction is off.</string>
+    <string name="workspace_restriction_system">System-enforced workspace isolation is active.</string>
+    <string name="workspace_restriction_application">Nanobot applies workspace checks at the application level.</string>
+    <string name="workspace_restriction_unknown">The Gateway has not reported how this restriction is enforced.</string>
+    <string name="workspace_access_default_scope_description">Use the Gateway’s workspace restriction for this conversation.</string>
 </resources>

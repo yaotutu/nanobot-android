@@ -250,4 +250,9 @@
     <string name="activity_record_waiting">等待确认</string>
     <string name="activity_record_failed">执行失败</string>
     <string name="chat_queue_manual">等待手動傳送</string>
+    <string name="workspace_restriction_off">工作區限制已關閉。</string>
+    <string name="workspace_restriction_system">系統已強制隔離工作區。</string>
+    <string name="workspace_restriction_application">Nanobot 在應用程式層級套用工作區限制。</string>
+    <string name="workspace_restriction_unknown">Gateway 尚未回報限制的執行方式。</string>
+    <string name="workspace_access_default_scope_description">此會話使用 Gateway 的工作區限制。</string>
 </resources>

@@ -81,6 +81,7 @@ import com.nanobot.android.core.designsystem.NanobotMotion
 import com.nanobot.android.core.designsystem.NanobotThemeDefaults
 import com.nanobot.android.core.designsystem.R as DesignR
 import com.nanobot.android.core.model.UiMessage
+import com.nanobot.android.core.model.WorkspaceAccessMode
 import com.nanobot.android.core.model.displayName
 import com.nanobot.android.core.transport.TransportStatus
 import com.nanobot.android.feature.chat.isChannelHistory
@@ -581,6 +582,13 @@ fun ChatScreen(
         title = title,
         sessionKey = state.sessionKey,
         workspaceName = activeWorkspaceScope?.displayName(),
+        workspaceAccessLabel = activeWorkspaceScope?.let { scope ->
+            // 详情只展示当前作用域中的访问模式，选择后由 Gateway 回传新作用域再更新。
+            stringResource(
+                if (scope.accessMode == WorkspaceAccessMode.FULL) R.string.workspace_access_full
+                else R.string.workspace_access_default,
+            )
+        },
         modelName = state.model.displayLabel,
         transportStatus = transportStatus,
         hasPromptNavigator = state.sessionKey != null && hasUserPrompts,
