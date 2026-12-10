@@ -106,8 +106,8 @@ adb -s HGR496PP shell am start -W -n com.nanobot.android.debug/com.nanobot.andro
 ### 推送前硬性检查
 
 - 每个本地 Git checkout 首次使用时执行 `git config --local core.hooksPath .githooks`。推送必须通过版本库自带的 `pre-push`，禁止用 `--no-verify` 或临时改配置绕过。
-- 真机验收后、推送前，以干净工作区中的待推送提交执行完整 JVM 单测、发布变体 lint 和 APK 构建。推向 `main` 使用 `Release`，其他目标使用 `Dev`。任一步失败即中止推送，修复后重新验证。Debug 构建和模块抽测不能替代这道检查。
-- 单测和 lint 由 `scripts/check-release.sh` 提供统一入口，发布工作流调用同一脚本。远端签名、上传、预发布和正式发布仍需核对 Actions 结果。
+- 真机验收后、推送前，以干净工作区中的待推送提交执行完整 JVM 单测和目标发布变体的 lint。推向 `main` 使用 `Release`，其他目标使用 `Dev`。任一步失败即中止推送，修复后重新验证。Debug 构建和模块抽测不能替代这道检查。
+- 单测和 lint 由 `scripts/check-release.sh` 提供统一入口，发布工作流调用同一脚本。推送钩子只做检查，发布 APK 的打包、签名与上传由 Actions 执行；真机验收用的 Debug 构建按任务范围单独运行。
 
 未经明确授权，禁止 reset、覆盖式 checkout、clean、递归删除或移动未知目录、改写历史、强推、创建 PR 或删除远端分支。凭据、令牌、Cookie、会话信息、Provider Key、私钥和真实用户数据不得进入代码、日志、截图、测试产物或提交；APK、缓存和临时文件也不入库。
 

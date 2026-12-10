@@ -28,12 +28,11 @@ if [ -n "$(git status --porcelain)" ]; then
     exit 1
 fi
 
-# 同时推送两个变体时逐一验证；发布签名和版本分配仍由 Actions 执行。
+# 同时推送两个变体时逐一验证 lint；APK 构建、签名与版本分配由 Actions 执行。
 for variant in Dev Release; do
     case "$variant" in
         Dev) [ "$check_dev" = true ] || continue ;;
         Release) [ "$check_release" = true ] || continue ;;
     esac
     sh scripts/check-release.sh "$variant"
-    sh gradlew ":app:assemble$variant" --console=plain
 done
