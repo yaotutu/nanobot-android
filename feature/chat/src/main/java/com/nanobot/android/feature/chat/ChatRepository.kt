@@ -425,14 +425,17 @@ class DefaultChatRepository @Inject constructor(
     }
 
     override fun setWorkspaceScope(workspaceScope: WorkspaceScope) {
-        val current = mutableState.value
-        if (current.activeTurnId != null) return
-        val normalizedScope = workspaceScope.normalized()
-        val chatId = current.chatId
-        if (chatId == null) {
-            mutableState.value = current.copy(workspaceScope = normalizedScope, error = null)
-        } else {
-            transport.setWorkspaceScope(chatId, normalizedScope)
+        synchronized(timelineWriterLock) {
+            val current = mutableState.value
+            // 读取当前会话和运行状态后再发命令，防止切换会话时旧快照回写。
+            if (current.activeTurnId != null || current.isChannelHistory) return
+            val normalizedScope = workspaceScope.normalized()
+            val chatId = current.chatId
+            if (chatId == null) {
+                mutableState.value = current.copy(workspaceScope = normalizedScope, error = null)
+            } else {
+                transport.setWorkspaceScope(chatId, normalizedScope)
+            }
         }
     }
 

@@ -26,7 +26,7 @@ class WorkspaceSelectionTest {
 
     @Test
     fun currentGatewayCatalogDoesNotRequireLegacyFullAccessFlag() {
-        // 旧字段缺失不能让整个目录响应解析失败；收藏、最近和浏览能力仍应保留。
+        // 当前 Gateway 省略旧字段，由 can_change_project 授权；收藏、最近和浏览能力仍应保留。
         val decoded = Json.decodeFromString<WorkspacesPayload>(
             """
             {
@@ -38,7 +38,9 @@ class WorkspaceSelectionTest {
             }
             """.trimIndent(),
         )
-        assertEquals(false, decoded.controls.canUseFullAccess)
+        assertEquals(true, decoded.controls.canUseFullAccess)
+        assertEquals(false, WorkspaceControls(canChangeProject = false).canUseFullAccess)
+        assertEquals(false, WorkspaceControls(true, false).canUseFullAccess)
         assertEquals(true, decoded.controls.canBrowseDirectories)
         assertEquals(true, decoded.controls.canResolveProject)
         assertEquals("/srv/favorite", decoded.favoriteProjects.single().path)

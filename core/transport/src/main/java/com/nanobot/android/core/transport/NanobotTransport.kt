@@ -523,7 +523,12 @@ class NanobotTransport @Inject constructor(
         }
     }
 
-    fun setWorkspaceScope(chatId: String, scope: WorkspaceScope) { synchronized(this) { knownChats += chatId; enqueue("workspace:" + UUID.randomUUID(), OutboundFrame.SetWorkspaceScope(chatId, scope)) } }
+    @Synchronized
+    fun setWorkspaceScope(chatId: String, scope: WorkspaceScope) {
+        // 权限变更只在当次连接中发送；发送失败时由用户重新选择，避免重连重放旧权限。
+        if (mutableState.value.status != TransportStatus.OPEN) return
+        sendIfOpen(OutboundFrame.SetWorkspaceScope(chatId, scope))
+    }
     /**
      * 仅确认指定代次的 canonical refresh。
      *

@@ -40,11 +40,14 @@ data class WorkspacesPayload(
 @Serializable
 data class WorkspaceControls(
     @SerialName("can_change_project") val canChangeProject: Boolean,
-    // 当前 Gateway 不一定声明完全访问能力，缺省时不授予新目录更高权限。
-    @SerialName("can_use_full_access") val canUseFullAccess: Boolean = false,
+    @SerialName("can_use_full_access") private val legacyFullAccess: Boolean? = null,
     @SerialName("can_browse_directories") val canBrowseDirectories: Boolean = false,
     @SerialName("can_resolve_project") val canResolveProject: Boolean = false,
-)
+) {
+    // 当前 Gateway 用 can_change_project 判断是否允许 WebUI 变更到更宽的作用域。
+    // 旧版若显式返回独立的完全访问能力，则保留它的允许或拒绝结论。
+    val canUseFullAccess: Boolean get() = legacyFullAccess ?: canChangeProject
+}
 
 @Serializable
 data class WorkspaceDirectory(val path: String, val name: String)

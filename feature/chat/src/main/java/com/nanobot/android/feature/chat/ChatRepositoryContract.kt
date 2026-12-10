@@ -166,3 +166,8 @@ class StopTurnRequest internal constructor(
 )
 
 /** active 恢复期间的低频 HTTP 补偿间隔，避免 busy loop，同时不依赖缺失的 reconnect TurnEnd。 */
+
+
+/** Gateway 为外部渠道历史分配 channel. 别名，这类会话继承服务端权限，不接受 WebUI 权限写入。 */
+internal val ChatUiState.isChannelHistory: Boolean
+    get() = chatId?.startsWith("channel.") == true

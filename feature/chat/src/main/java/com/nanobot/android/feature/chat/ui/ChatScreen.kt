@@ -82,6 +82,7 @@ import com.nanobot.android.core.designsystem.R as DesignR
 import com.nanobot.android.core.model.UiMessage
 import com.nanobot.android.core.model.displayName
 import com.nanobot.android.core.transport.TransportStatus
+import com.nanobot.android.feature.chat.isChannelHistory
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -518,7 +519,7 @@ fun ChatScreen(
         modelName = state.model.displayLabel,
         transportStatus = transportStatus,
         hasPromptNavigator = state.sessionKey != null && hasUserPrompts,
-        hasWorkspaceAccess = activeWorkspaceScope != null,
+        hasWorkspaceAccess = activeWorkspaceScope != null && !state.isChannelHistory,
         renamePending = conversationRenamePending,
         renameFailed = conversationMutationError != null,
         loadJobs = viewModel.loadSessionAutomations,
@@ -553,11 +554,13 @@ fun ChatScreen(
         )
     }
 
-    if (accessDialogOpen && activeWorkspaceScope != null) {
+    // 渠道历史继承 Gateway 权限；普通会话断线时保留查看能力，避免点击后排队写入。
+    if (accessDialogOpen && activeWorkspaceScope != null && !state.isChannelHistory) {
         WorkspaceAccessDialog(
             scope = activeWorkspaceScope,
             controls = state.workspaces?.controls,
-            disabled = state.activeTurnId != null || composer.sending,
+            disabled = state.activeTurnId != null || composer.sending ||
+                (state.chatId != null && transportStatus != TransportStatus.OPEN),
             onChange = viewModel::setWorkspaceScope,
             onDismiss = { accessDialogOpen = false },
         )
