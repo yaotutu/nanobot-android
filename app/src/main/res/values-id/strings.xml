@@ -31,4 +31,8 @@
     <string name="model_select_help">Digunakan untuk balasan baru.</string>
     <string name="model_settings">Model dan penyedia</string>
     <string name="login_again">Masuk lagi</string>
+    <string name="conversation_edge_preview">Pesan baru di %1$s</string>
+    <plurals name="conversation_edge_unread">
+        <item quantity="other">%d percakapan belum dibaca</item>
+    </plurals>
 </resources>

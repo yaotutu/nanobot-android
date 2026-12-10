@@ -31,4 +31,8 @@
     <string name="model_select_help">새 응답에 사용됩니다.</string>
     <string name="model_settings">모델 및 공급자</string>
     <string name="login_again">다시 로그인</string>
+    <string name="conversation_edge_preview">%1$s에 새 메시지가 있습니다</string>
+    <plurals name="conversation_edge_unread">
+        <item quantity="other">읽지 않은 대화 %d개</item>
+    </plurals>
 </resources>

@@ -31,4 +31,9 @@
     <string name="model_select_help">Usado para novas respostas.</string>
     <string name="model_settings">Modelos e provedores</string>
     <string name="login_again">Entrar novamente</string>
+    <string name="conversation_edge_preview">Nova mensagem em %1$s</string>
+    <plurals name="conversation_edge_unread">
+        <item quantity="one">%d conversa não lida</item>
+        <item quantity="other">%d conversas não lidas</item>
+    </plurals>
 </resources>

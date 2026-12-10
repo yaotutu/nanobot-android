@@ -31,4 +31,8 @@
     <string name="model_select_help">Dùng cho các phản hồi mới.</string>
     <string name="model_settings">Mô hình và nhà cung cấp</string>
     <string name="login_again">Đăng nhập lại</string>
+    <string name="conversation_edge_preview">Có tin nhắn mới trong %1$s</string>
+    <plurals name="conversation_edge_unread">
+        <item quantity="other">%d cuộc trò chuyện chưa đọc</item>
+    </plurals>
 </resources>

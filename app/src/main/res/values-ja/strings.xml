@@ -31,4 +31,8 @@
     <string name="model_select_help">新しい返信に使用します。</string>
     <string name="model_settings">モデルとプロバイダー</string>
     <string name="login_again">再ログイン</string>
+    <string name="conversation_edge_preview">%1$sに新しいメッセージ</string>
+    <plurals name="conversation_edge_unread">
+        <item quantity="other">未読の会話 %d 件</item>
+    </plurals>
 </resources>
