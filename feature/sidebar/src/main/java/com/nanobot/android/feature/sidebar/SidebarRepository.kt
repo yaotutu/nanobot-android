@@ -106,7 +106,8 @@ class DefaultSidebarRepository private constructor(
         activityEvents: Flow<InboundEvent> = emptyFlow(),
         startupCacheStore: StartupCacheStore? = null,
         profileProvider: GatewayProfileProvider? = null,
-    ) : this(api, startupCacheStore, profileProvider, null, activityEvents, emptyFlow(), Unit)
+        recoveryGenerations: Flow<Long> = emptyFlow(),
+    ) : this(api, startupCacheStore, profileProvider, null, activityEvents, recoveryGenerations, Unit)
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutationMutex = Mutex()
@@ -133,6 +134,9 @@ class DefaultSidebarRepository private constructor(
     override val state: StateFlow<SidebarUiState> = mutableState.asStateFlow()
     /** 仅在 [stateLock] 内读写，确保“会话变为可见并清未读”与 turn_end 判定不可交错。 */
     private var visibleChatId: String? = null
+    // 只记录重连前已经观察过的远端活动；请求失败后保留基线，后续刷新可继续对账。
+    // 读写都在 stateLock 内，避免用户打开会话后被在途 HTTP 响应重新标成未读。
+    private val recoveryActivityBaseline = mutableMapOf<String, Long>()
     private val refreshMutex = Mutex()
     private val activityRefreshes = Channel<Long>(Channel.CONFLATED)
     /** 仅在 stateLock 内读写；用于比较远端规范快照，避免相等数据触发列表对象替换和滚动跳动。 */
@@ -152,8 +156,18 @@ class DefaultSidebarRepository private constructor(
         }
         scope.launch {
             recoveryGenerations.collect {
-                // 断线窗口内可能丢失其他会话的终态。重连后按会话列表重建运行标记。
+                // 断线窗口内可能丢失终态；仅用本进程已读到的远端目录作为对账基线，
+                // 冷启动恢复缓存不把积累的旧历史集中标成未读。
                 val generation = synchronized(stateLock) {
+                    val current = mutableState.value
+                    if (current.source == SidebarSnapshotSource.REMOTE) {
+                        current.sessions.forEach { session ->
+                            val activity = session.conversationActivityMs
+                            if (activity != null && session.chatId != visibleChatId) {
+                                recoveryActivityBaseline.putIfAbsent(session.chatId, activity)
+                            }
+                        }
+                    }
                     pendingActivityOverrides.clear()
                     activityGeneration.incrementAndGet()
                     sessionGeneration.get()
@@ -232,6 +246,40 @@ class DefaultSidebarRepository private constructor(
                 // mutation pending 时 GET 可能仍是旧 Sidebar；这轮只提交会话列表，不把旧设置
                 // 标成新的可见/持久化快照。mutation 的规范响应随后会组合当前 sessions 落盘。
                 if (current.pendingKeys.isEmpty()) snapshotToPersist = normalizedSnapshot
+                // 未收到实时事件的会话可由 run_started_at 补齐冷启动状态；尚未被 HTTP 确认的
+                // 实时结论继续覆盖快照。两者一旦一致便释放覆盖，避免旧终态阻止未来外部 turn
+                // 通过 run_started_at 重新显示运行中状态。
+                val runningChatIds = if (requestActivityGeneration == activityGeneration.get()) {
+                    val serverRunningIds = summaries
+                        .filterTo(mutableSetOf()) { it.runStartedAt != null }
+                        .mapTo(mutableSetOf(), ChatSummary::chatId)
+                    val resolvedRunningIds = serverRunningIds.toMutableSet()
+                    pendingActivityOverrides.forEach { (chatId, running) ->
+                        if (running) resolvedRunningIds += chatId else resolvedRunningIds -= chatId
+                    }
+                    val convergedChatIds = pendingActivityOverrides
+                        .filter { (chatId, running) -> (chatId in serverRunningIds) == running }
+                        .keys
+                    pendingActivityOverrides.keys.removeAll(convergedChatIds)
+                    resolvedRunningIds
+                } else {
+                    current.runningChatIds
+                }
+                // 仍在运行的会话留待下一份快照；活动时间未前进的会话和缺字段的旧服务端
+                // 都不推断未读，纯标题或配置更新也不会触发提示。
+                val recoveredUnreadIds = if (recoveryActivityBaseline.isEmpty()) {
+                    emptySet()
+                } else {
+                    val candidates = summaries.filterNot { it.chatId in runningChatIds }
+                    val unread = candidates.filter { session ->
+                        val baseline = recoveryActivityBaseline[session.chatId]
+                        val activity = session.conversationActivityMs
+                        baseline != null && activity != null && activity > baseline &&
+                            session.chatId != visibleChatId
+                    }.mapTo(mutableSetOf(), ChatSummary::chatId)
+                    recoveryActivityBaseline.keys.retainAll(runningChatIds)
+                    unread
+                }
                 current.copy(
                     sessions = if (snapshotUnchanged) current.sessions else summaries,
                     // mutation pending 期间服务端 GET 可能仍是旧值，不能把已在本地生效的 optimistic
@@ -241,25 +289,8 @@ class DefaultSidebarRepository private constructor(
                     } else {
                         sidebar
                     },
-                    // 未收到实时事件的会话可由 run_started_at 补齐冷启动状态；尚未被 HTTP 确认的
-                    // 实时结论继续覆盖快照。两者一旦一致便释放覆盖，避免旧终态阻止未来外部 turn
-                    // 通过 run_started_at 重新显示运行中状态。
-                    runningChatIds = if (requestActivityGeneration == activityGeneration.get()) {
-                        val serverRunningIds = summaries
-                            .filterTo(mutableSetOf()) { it.runStartedAt != null }
-                            .mapTo(mutableSetOf(), ChatSummary::chatId)
-                        val resolvedRunningIds = serverRunningIds.toMutableSet()
-                        pendingActivityOverrides.forEach { (chatId, running) ->
-                            if (running) resolvedRunningIds += chatId else resolvedRunningIds -= chatId
-                        }
-                        val convergedChatIds = pendingActivityOverrides
-                            .filter { (chatId, running) -> (chatId in serverRunningIds) == running }
-                            .keys
-                        pendingActivityOverrides.keys.removeAll(convergedChatIds)
-                        resolvedRunningIds
-                    } else {
-                        current.runningChatIds
-                    },
+                    runningChatIds = runningChatIds,
+                    unreadChatIds = current.unreadChatIds + recoveredUnreadIds,
                     loaded = true,
                     loading = false,
                     refreshing = false,
@@ -421,6 +452,7 @@ class DefaultSidebarRepository private constructor(
             activityGeneration.incrementAndGet()
             activityRefreshes.tryReceive()
             visibleChatId = null
+            recoveryActivityBaseline.clear()
             pendingActivityOverrides.clear()
             activeProfileId = null
             visibleSnapshot = null
@@ -567,6 +599,8 @@ class DefaultSidebarRepository private constructor(
         synchronized(stateLock) {
             visibleChatId = chatId
             if (chatId != null) {
+                // 用户已进入会话，即使对账尚未完成，也不能在离开后把这批历史再点亮。
+                recoveryActivityBaseline.remove(chatId)
                 mutableState.value = mutableState.value.copy(
                     unreadChatIds = mutableState.value.unreadChatIds - chatId,
                 )
@@ -679,6 +713,7 @@ private fun SessionRow.toSummary(): ChatSummary {
         runStartedAt = runStartedAt,
         workspaceScope = workspaceScope,
         archived = archived,
+        conversationActivityMs = conversationActivityMs,
     )
 }
 

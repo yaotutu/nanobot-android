@@ -587,6 +587,50 @@ class SidebarRepositoryTest {
         assertTrue(repository.state.value.unreadChatIds.isEmpty())
     }
 
+    @Test
+    fun recoveryMarksOnlyAdvancedInactiveConversationsUnread() = runBlocking {
+        val recovery = MutableSharedFlow<Long>()
+        val old = """{"sessions":[
+            {"key":"websocket:result","conversation_activity_ms":100,"preview":"same text"},
+            {"key":"websocket:renamed","conversation_activity_ms":100,"title":"Before"},
+            {"key":"websocket:visible","conversation_activity_ms":100},
+            {"key":"websocket:running","conversation_activity_ms":100},
+            {"key":"websocket:legacy","updated_at":"before"}
+        ]}"""
+        val reconnected = """{"sessions":[
+            {"key":"websocket:result","conversation_activity_ms":200,"preview":"same text"},
+            {"key":"websocket:renamed","conversation_activity_ms":100,"title":"After","updated_at":"after"},
+            {"key":"websocket:visible","conversation_activity_ms":200},
+            {"key":"websocket:running","conversation_activity_ms":200,"run_started_at":0.2},
+            {"key":"websocket:legacy","updated_at":"after"}
+        ]}"""
+        val response = java.util.concurrent.atomic.AtomicReference(old)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                "/api/sessions" -> jsonResponse(response.get())
+                "/api/webui/sidebar-state" -> jsonResponse("""{"schema_version":1}""")
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        val repository = newRepository(recoveryGenerations = recovery)
+        withTimeout(2_000) { recovery.subscriptionCount.first { it > 0 } }
+        repository.refresh()
+        repository.markRead("visible")
+        response.set(reconnected)
+        recovery.emit(1L)
+
+        // 相同摘要的回复仍能恢复未读，纯改名、当前会话、旧协议和未结束的任务不亮点。
+        val restored = awaitSidebarState(repository) { "running" in it.runningChatIds }
+        assertEquals(setOf("result"), restored.unreadChatIds)
+
+        // 已打开并清除的会话不能被重新标记；仍在运行的任务等结束后才补标。
+        repository.markRead("result")
+        repository.markRead(null)
+        response.set(reconnected.replace(""","run_started_at":0.2""", ""))
+        repository.refresh()
+        assertEquals(setOf("running"), repository.state.value.unreadChatIds)
+    }
+
     private suspend fun awaitSidebarState(
         repository: DefaultSidebarRepository,
         predicate: (SidebarUiState) -> Boolean,
@@ -596,6 +640,7 @@ class SidebarRepositoryTest {
         activityEvents: Flow<InboundEvent> = kotlinx.coroutines.flow.emptyFlow(),
         startupCacheStore: StartupCacheStore? = null,
         profileProvider: GatewayProfileProvider? = null,
+        recoveryGenerations: Flow<Long> = kotlinx.coroutines.flow.emptyFlow(),
         mutationRequest: suspend (String, JsonObject) -> JsonElement = { action, _ ->
             error("unexpected action $action")
         },
@@ -615,6 +660,7 @@ class SidebarRepositoryTest {
         activityEvents,
         startupCacheStore,
         profileProvider,
+        recoveryGenerations,
     )
 
     private class FixedProfileProvider(private val profileId: String) : GatewayProfileProvider {

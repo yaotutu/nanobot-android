@@ -18,6 +18,8 @@ data class ChatSummary(
     @SerialName("workspaceScope") val workspaceScope: WorkspaceScope? = null,
     // 归档由会话列表提供，侧栏偏好不参与读写。
     val archived: Boolean = false,
+    // 规范会话活动时间，与标题及设置等元数据更新时间分开。旧快照可能没有此字段。
+    @SerialName("conversationActivityMs") val conversationActivityMs: Long? = null,
 )
 
 @Serializable enum class SidebarDensity { @SerialName("comfortable") COMFORTABLE, @SerialName("compact") COMPACT }
@@ -59,6 +61,8 @@ data class SessionRow(
     @SerialName("run_started_at") val runStartedAt: Double? = null,
     @SerialName("workspace_scope") val workspaceScope: WorkspaceScope? = null,
     val archived: Boolean = false,
+    // Gateway 提供毫秒级活动时间，可用于重连对账而不依赖会话摘要或展示时间。
+    @SerialName("conversation_activity_ms") val conversationActivityMs: Long? = null,
 )
 
 @Serializable data class SessionDeleteResult(val deleted: Boolean = false, @SerialName("blocked_by_automations") val blockedByAutomations: Boolean = false)
