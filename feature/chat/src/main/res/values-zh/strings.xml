@@ -255,4 +255,14 @@
     <string name="workspace_restriction_application">Nanobot 在應用程式層級套用工作區限制。</string>
     <string name="workspace_restriction_unknown">Gateway 尚未回報限制的執行方式。</string>
     <string name="workspace_access_default_scope_description">此會話使用 Gateway 的工作區限制。</string>
+    <string name="activity_file_changes">文件变更</string>
+    <string name="activity_back_to_record">返回执行记录</string>
+    <string name="activity_command_check_failed">检查失败</string>
+    <string name="activity_record_stopped">已停止</string>
+    <string name="activity_file_net_unavailable">这轮记录没有可用的净变更</string>
+    <string name="activity_terminal_checks">%1$d 次状态检查</string>
+    <string name="activity_terminal_exit">退出 %1$d</string>
+    <string name="activity_terminal_timeout">执行超时</string>
+    <string name="activity_terminal_idle_timeout">空闲超时</string>
+    <string name="activity_terminal_wait_timeout">等待超时</string>
 </resources>

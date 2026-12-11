@@ -4,6 +4,7 @@ import com.nanobot.android.core.model.ToolProgressEvent
 import java.net.URI
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 
@@ -74,7 +75,7 @@ private val UrlQuery = Regex("""(?i)(https?://[^\s'"?#]+)[?#][^\s'"]*""")
 private val HomePath = Regex("""/(?:Users|home)/[^/\s"']+""")
 private val Whitespace = Regex("""\s+""")
 
-private fun redactActivityDetail(text: String): String {
+internal fun redactActivityDetail(text: String): String {
     // 先在完整原文上掩码，再分行和裁剪，防止先截断带引号的密钥而让后半段漏到摘要里。
     var value = UrlAuth.replace(text) { it.groupValues[1] }
     value = UrlQuery.replace(value) { it.groupValues[1] }
@@ -88,4 +89,65 @@ private fun redactActivityDetail(text: String): String {
 private fun compactHeading(value: String): String {
     val compact = value.trim().replace(Whitespace, " ")
     return if (compact.length <= 92) compact else compact.take(56) + "…" + compact.takeLast(35)
+}
+
+
+internal data class ActivitySearchSource(val title: String, val host: String)
+
+private val SearchTitle = Regex("""^\s*\d+[.)]\s+(.+)$""")
+private val SearchMarkdownLink = Regex("""^\s*(?:\d+[.)]\s*)?\[([^]]+)]\((https?://[^)]+)\)\s*$""")
+private val SearchUrl = Regex("""https?://[^\s<>"']+""", RegexOption.IGNORE_CASE)
+
+/** 搜索回执支持 Gateway 的结构化结果与编号文本；只显示可读标题与经过清理的来源域名。 */
+internal fun ToolProgressEvent.searchSources(): List<ActivitySearchSource> {
+    if (activityName() !in setOf("web_search", "x_search")) return emptyList()
+    val structured = when (val payload = result) {
+        is JsonArray -> payload
+        is JsonObject -> listOf("results", "items", "sources", "data").firstNotNullOfOrNull { payload[it] as? JsonArray }
+        else -> null
+    }
+    val candidates = mutableListOf<Pair<String, String>>()
+    structured.orEmpty().forEach { raw ->
+        val item = raw as? JsonObject ?: return@forEach
+        fun field(keys: List<String>) = keys.firstNotNullOfOrNull { (item[it] as? JsonPrimitive)?.contentOrNull }
+        val url = field(listOf("url", "href", "link", "uri")) ?: return@forEach
+        candidates += field(listOf("title", "name", "label")).orEmpty() to url
+    }
+    val text = when (val payload = result) {
+        is JsonPrimitive -> payload.contentOrNull
+        is JsonObject -> listOf("content", "text", "result").firstNotNullOfOrNull {
+            (payload[it] as? JsonPrimitive)?.contentOrNull
+        }
+        else -> null
+    }
+    var title: String? = null
+    text?.lineSequence()?.forEach { line ->
+        val link = SearchMarkdownLink.matchEntire(line)
+        val numbered = SearchTitle.matchEntire(line)
+        when {
+            link != null -> {
+                candidates += link.groupValues[1] to link.groupValues[2]
+                title = null
+            }
+            numbered != null -> {
+                val candidate = numbered.groupValues[1]
+                val url = SearchUrl.find(candidate)
+                if (url == null) title = candidate else {
+                    candidates += candidate.substringBefore(url.value).trimEnd(' ', ':', '|', '-') to url.value
+                    title = null
+                }
+            }
+            title != null -> SearchUrl.find(line)?.let {
+                candidates += title.orEmpty() to it.value.trimEnd(')', ',', '.', ';')
+                title = null
+            }
+        }
+    }
+    val seen = mutableSetOf<Pair<String, String>>()
+    return candidates.mapNotNull { (heading, url) ->
+        val address = publicActivityUrl(url) ?: return@mapNotNull null
+        if (!seen.add(address)) return@mapNotNull null
+        val display = redactActivityDetail(heading).trim().removeSurrounding("**").ifBlank { address.first }
+        ActivitySearchSource(display, address.first)
+    }.take(8)
 }

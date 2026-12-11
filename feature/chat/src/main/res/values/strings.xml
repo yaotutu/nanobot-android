@@ -294,4 +294,14 @@
     <string name="workspace_restriction_application">Nanobot applies workspace checks at the application level.</string>
     <string name="workspace_restriction_unknown">The Gateway has not reported how this restriction is enforced.</string>
     <string name="workspace_access_default_scope_description">Use the Gateway’s workspace restriction for this conversation.</string>
+    <string name="activity_file_changes">File changes</string>
+    <string name="activity_back_to_record">Back to record</string>
+    <string name="activity_command_check_failed">Check failed</string>
+    <string name="activity_record_stopped">Stopped</string>
+    <string name="activity_file_net_unavailable">Net diff unavailable for this turn</string>
+    <string name="activity_terminal_checks">%1$d status checks</string>
+    <string name="activity_terminal_exit">exit %1$d</string>
+    <string name="activity_terminal_timeout">Timed out</string>
+    <string name="activity_terminal_idle_timeout">Idle timeout</string>
+    <string name="activity_terminal_wait_timeout">Wait timed out</string>
 </resources>

@@ -1,6 +1,24 @@
 package com.nanobot.android.feature.chat
 
 import com.nanobot.android.feature.chat.ui.ActivityDisplayMode
+import com.nanobot.android.feature.chat.ui.TrajectoryEntry
+import com.nanobot.android.feature.chat.ui.TrajectoryOutcome
+import com.nanobot.android.feature.chat.ui.TerminalIssue
+import com.nanobot.android.feature.chat.ui.terminalObservation
+import com.nanobot.android.feature.chat.ui.foldPassiveExecChecks
+import com.nanobot.android.core.model.UiTurnFileDiff
+import com.nanobot.android.core.model.UiFileDiff
+import com.nanobot.android.core.model.SubagentActivityStatus
+import kotlinx.serialization.json.JsonPrimitive
+import com.nanobot.android.feature.chat.ui.buildActivityPresentation
+import com.nanobot.android.feature.chat.ui.currentActivityForRecord
+import com.nanobot.android.feature.chat.ui.orderedTrajectory
+import com.nanobot.android.feature.chat.ui.foldAdjacentExec
+import com.nanobot.android.feature.chat.ui.capabilityInitials
+import com.nanobot.android.feature.chat.ui.parseBrandColorHex
+import com.nanobot.android.feature.chat.ui.trajectoryGeometry
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import com.nanobot.android.feature.chat.ui.ChatScreen
 import com.nanobot.android.feature.chat.ui.activityDisplayMode
 import com.nanobot.android.feature.chat.ui.activityStepCount
@@ -255,6 +273,241 @@ class AgentActivityDisplayModeTest {
             ),
             visible,
         )
+    }
+
+    @Test
+    fun `子代理在创建时分叉且后续思考和工具保留原顺序`() {
+        val create = ToolProgressEvent(
+            callId = "create-a",
+            name = "subagent",
+            phase = "start",
+            arguments = buildJsonObject {
+                put("action", "create")
+                put("label", "Read only QA")
+            },
+        )
+        val createB = create.copy(callId = "create-b")
+        val messages = listOf(
+            message(reasoning = "Plan"),
+            message(toolEvents = listOf(create, createB)),
+            message(reasoning = "Continue"),
+            message(toolEvents = listOf(create.copy(phase = "end", arguments = null))),
+            message(toolEvents = listOf(ToolProgressEvent(callId = "read", name = "read_file"))),
+        )
+        val rows = orderedTrajectory(messages, buildActivityPresentation(messages))
+        val rails = trajectoryGeometry(rows)
+
+        // 回执更新首个节点；等待任务时主线上的推理和读取不会被挪到工具列表之外。
+        assertEquals("end", (rows[1] as TrajectoryEntry.Tool).event.phase)
+        assertEquals(TrajectoryEntry.Reasoning("Continue"), rows[3])
+        assertEquals(listOf(-1, 0, 1, -1, -1), rails.map { it.nodeLane })
+        assertEquals(1, rails[1].rails.single().firstRow)
+        assertEquals(2, rails.last().rails.size)
+        assertFalse(rails.last().rails.any { it.merges })
+        // 支线入场只推进当前行区间，前一段画完后才进入下一行。
+        val branch = rails[1].rails.single()
+        assertEquals(1f, branch.rowProgress(0.25f, 1))
+        assertEquals(0f, branch.rowProgress(0.25f, 2))
+        assertEquals(0.5f, branch.rowProgress(0.375f, 2))
+    }
+
+    @Test
+    fun `同一次文件修改只占一个轨迹节点`() {
+        val patch = ToolProgressEvent(callId = "patch", name = "apply_patch")
+        val read = ToolProgressEvent(callId = "read", name = "read_file")
+        val edit = UiFileEdit(callId = "patch", tool = "apply_patch", path = "src/sample.kt", status = "success")
+        val messages = listOf(
+            message(toolEvents = listOf(patch)),
+            message(fileEdits = listOf(edit)),
+            message(toolEvents = listOf(read)),
+        )
+        val rows = orderedTrajectory(messages, buildActivityPresentation(messages))
+
+        // 文件回执替代同一调用的通用节点，后续无文件回执的工具仍保留。
+        assertEquals(listOf(TrajectoryEntry.File(edit), TrajectoryEntry.Tool(read, null)), rows)
+    }
+
+    @Test
+    fun `执行记录在历史替换实时活动后仍然接收新增工具`() {
+        val original = message(toolEvents = listOf(ToolProgressEvent(callId = "running-call")))
+        val opened = activity(original, isStreaming = true).copy(key = "live")
+        val settled = activity(original, message(toolEvents = listOf(ToolProgressEvent(callId = "new-call"))))
+            .copy(key = "history", turnId = "turn")
+        val unrelated = activity(message(toolEvents = listOf(ToolProgressEvent(callId = "other-call"))))
+            .copy(key = "other")
+
+        // 首次打开实时记录时，回合 ID 可能尚未可用；调用 ID 可以跨回补识别本段。
+        assertEquals(settled, currentActivityForRecord(opened, listOf(unrelated, settled)))
+        assertEquals(opened, currentActivityForRecord(opened, listOf(unrelated)))
+    }
+
+    @Test
+    fun `查看上一轮子代理的结果从上方接入主线`() {
+        val event = ToolProgressEvent(callId = "check", name = "subagent", arguments = buildJsonObject {
+            put("action", "check")
+            put("task_id", "previous-task")
+        })
+        val rows = listOf(TrajectoryEntry.Reasoning("Check the artifact"), TrajectoryEntry.Tool(event, null))
+        val geometry = trajectoryGeometry(rows)
+
+        // 这轮只消费旧任务的结果，因此入边跨过思考行，终点在主线上。
+        val incoming = geometry.first().rails.single()
+        assertTrue(incoming.inherited)
+        assertTrue(incoming.mergeAtNode)
+        assertEquals(1, incoming.lastRow)
+        assertEquals(incoming.lane, geometry.last().mergeLane)
+        assertEquals(-1, geometry.last().nodeLane)
+    }
+
+    @Test
+    fun `并行分支各自等回执再合拢且停止不画汇合线`() {
+        val first = ToolProgressEvent(callId = "first", name = "read_file", phase = "start", batchId = "batch")
+        val second = first.copy(callId = "second", phase = "end")
+        val entries = listOf(TrajectoryEntry.Tool(first, null), TrajectoryEntry.Tool(second, null))
+
+        // 并行兄弟可独立完成；失败和停止不会沿用正在运行的分支形态。
+        val live = trajectoryGeometry(entries, active = true).first().rails
+        assertEquals(listOf(TrajectoryOutcome.Open, TrajectoryOutcome.Settled), live.map { it.outcome })
+        assertFalse(live[0].merges)
+        assertTrue(live[1].merges)
+        assertEquals(TrajectoryOutcome.Stopped, trajectoryGeometry(entries, stopped = true).first().rails[0].outcome)
+        val failed = listOf(TrajectoryEntry.Tool(first.copy(phase = "error"), null), entries[1])
+        assertEquals(TrajectoryOutcome.Error, trajectoryGeometry(failed).first().rails[0].outcome)
+    }
+
+    @Test
+    fun `后台子代理在父工具返回后仍跟踪任务独立状态`() {
+        val task = ToolProgressEvent(
+            callId = "create", name = "subagent", phase = "end",
+            arguments = buildJsonObject { put("action", "create") },
+            result = JsonPrimitive("Subagent [QA] started (id: task-one)."),
+        )
+        val entries = listOf(TrajectoryEntry.Tool(task, null), TrajectoryEntry.Reasoning("Waiting"))
+        val running = SubagentActivityStatus("task-one", "running")
+        val failed = running.copy(state = "error")
+        // 父回合结束不等于子代理结束；明确失败后整条支线停止发光。
+        assertEquals(TrajectoryOutcome.Open,
+            trajectoryGeometry(entries, subagentActivity = mapOf(running.taskId to running)).last().rails.single().outcome)
+        assertEquals(TrajectoryOutcome.Error,
+            trajectoryGeometry(entries, subagentActivity = mapOf(failed.taskId to failed)).last().rails.single().outcome)
+    }
+
+    @Test
+    fun `命令等待收到标准取消回执时支线截断`() {
+        val launch = ToolProgressEvent(
+            callId = "exec", name = "exec", phase = "end",
+            result = JsonPrimitive("Process running. session_id: 012345abcdef\nRuntime remaining: unlimited\nElapsed: 0.5s\nInitial wait ended; session remains active."),
+        )
+        val wait = ToolProgressEvent(
+            callId = "wait", name = "exec_session", phase = "error",
+            arguments = buildJsonObject { put("session_id", "012345abcdef") },
+            error = JsonPrimitive("Tool execution cancelled"),
+        )
+        val entries = listOf(TrajectoryEntry.Tool(launch, null), TrajectoryEntry.Tool(wait, null))
+
+        // 取消回执可能没有 Exit code，仍要认出原命令并保留停止端帽。
+        val branch = trajectoryGeometry(entries).last().rails.single()
+        assertEquals(TrajectoryOutcome.Stopped, branch.outcome)
+        assertFalse(branch.merges)
+    }
+
+    @Test
+    fun `相邻被动等待合到命令行且沿主线显示`() {
+        val start = TrajectoryEntry.Tool(ToolProgressEvent(
+            callId = "exec", name = "exec", phase = "end",
+            result = JsonPrimitive("Process running. session_id: 012345abcdef\nRuntime remaining: unlimited\nElapsed: 0.5s\nInitial wait ended; session remains active."),
+        ), null)
+        val wait = TrajectoryEntry.Tool(ToolProgressEvent(
+            callId = "wait", name = "exec_session", phase = "error",
+            arguments = buildJsonObject { put("session_id", "012345abcdef") },
+            error = JsonPrimitive("Tool execution cancelled"),
+        ), null)
+
+        // 启动提供命令与 ID，等待结果决定行状态；中间有事件或后面仍有等待则保留各行。
+        val folded = foldAdjacentExec(listOf(start, wait))
+        assertEquals(listOf(start.copy(followUp = wait.event)), folded)
+        assertTrue(trajectoryGeometry(folded, stopped = true).single().rails.isEmpty())
+        val intervening = listOf(start, TrajectoryEntry.Reasoning("Other work"), wait)
+        assertEquals(intervening, foldAdjacentExec(intervening))
+        val repeated = listOf(start, wait, wait.copy(event = wait.event.copy(callId = "later")))
+        assertEquals(repeated, foldAdjacentExec(repeated))
+        val stop = wait.copy(event = wait.event.copy(arguments = buildJsonObject {
+            put("session_id", "012345abcdef")
+            put("terminate", true)
+        }))
+        assertEquals(listOf(start, stop), foldAdjacentExec(listOf(start, stop)))
+    }
+
+    @Test
+    fun `相同路径使用整轮 diff 且不伪造旧记录的净变更`() {
+        val first = UiFileEdit(callId = "a", tool = "apply_patch", path = "a.kt", status = "done", added = 8)
+        val next = first.copy(callId = "b", added = 1,
+            turnDiff = UiTurnFileDiff(added = 9, diff = UiFileDiff("unified", text = "net")))
+        fun row(last: UiFileEdit): TrajectoryEntry.File {
+            val messages = listOf(message(fileEdits = listOf(first)), message(fileEdits = listOf(last)))
+            return orderedTrajectory(messages, buildActivityPresentation(messages)).single() as TrajectoryEntry.File
+        }
+
+        // 单次布尔标记与首见 ID 保持稳定；整轮内容由服务器提供。
+        assertEquals(9, row(next).edit.added)
+        assertEquals("net", row(next).edit.diff?.text)
+        assertEquals("a", row(next).edit.callId)
+        val legacy = row(next.copy(turnDiff = null))
+        assertTrue(legacy.netUnavailable)
+        assertEquals(0, legacy.edit.added)
+        assertEquals(null, legacy.edit.diff)
+    }
+
+    @Test
+    fun `终端只使用 Gateway 尾部的退出码与等待状态`() {
+        val command = ToolProgressEvent(name = "exec", phase = "end")
+        val exit = command.copy(result = JsonPrimitive("stdout\nExit code: 7\nElapsed: 0.1s")).terminalObservation()
+        assertEquals(TerminalIssue.NonzeroExit, exit.issue)
+        assertEquals("stdout", exit.output)
+        assertFalse(command.copy(result = JsonPrimitive("Exit code: 7\nmore output")).terminalObservation().terminal)
+        // 等待超时只表示当前观测结束，不能把仍在运行的进程错误归为已退出。
+        val running = command.copy(result = JsonPrimitive(
+            "Process running. session_id: 012345abcdef\nRuntime remaining: unlimited" +
+                "\nElapsed: 0.5s\nWait timed out after 0.5s; session remains active.",
+        )).terminalObservation()
+        assertEquals(TerminalIssue.WaitTimeout, running.issue)
+        assertFalse(running.terminal)
+    }
+
+    @Test
+    fun `被动轮询可批量折叠但失败结果始终保留`() {
+        val query = ToolProgressEvent(name = "exec_session", phase = "end",
+            arguments = buildJsonObject { put("session_id", "012345abcdef") },
+            result = JsonPrimitive("Process running. session_id: 012345abcdef\nRuntime remaining: unlimited\nElapsed: 0.5s"),
+        )
+        val checks = List(5) { TrajectoryEntry.Tool(query.copy(callId = "check-$it"), null) }
+        assertEquals(5, (foldPassiveExecChecks(checks).single() as TrajectoryEntry.CommandChecks).count)
+        val failure = TrajectoryEntry.Tool(query.copy(phase = "error", error = JsonPrimitive("failure")), null)
+        val rows = foldPassiveExecChecks(checks + failure)
+        assertEquals(2, rows.size)
+        assertEquals(failure, rows.last())
+    }
+
+    @Test
+    fun `同批次标识不能跨过其他轨迹行`() {
+        val first = ToolProgressEvent(name = "read_file", batchId = "batch", phase = "end")
+        val entries = listOf(TrajectoryEntry.Tool(first, null), TrajectoryEntry.Reasoning("Between"),
+            TrajectoryEntry.Tool(first.copy(callId = "second"), null))
+        // 即使标识相同，中间的推理也结束当前连续批次。
+        assertTrue(trajectoryGeometry(entries).all { it.rails.isEmpty() })
+    }
+
+    @Test
+    fun `品牌颜色解析与首字母缩写符合 WebUI 回退规则`() {
+        // 合法 3/6/8 位十六进制颜色均可解析，非法字符串返回 null 交由默认支线色兜底。
+        assertEquals(parseBrandColorHex("#112233"), parseBrandColorHex("#123"))
+        assertEquals(androidx.compose.ui.graphics.Color(0xFFE7862D), parseBrandColorHex("#E7862D"))
+        assertEquals(androidx.compose.ui.graphics.Color(0x80E7862D), parseBrandColorHex("#80E7862D"))
+        assertEquals(null, parseBrandColorHex("not-a-color"))
+        assertEquals(null, parseBrandColorHex(""))
+        assertEquals("GC", capabilityInitials("GitHub CLI"))
+        assertEquals("GH", capabilityInitials("gh"))
+        assertEquals("", capabilityInitials("   "))
     }
 
     /** 构造最小展示模型，避免测试被 Mapper 的排序和合并规则干扰。 */

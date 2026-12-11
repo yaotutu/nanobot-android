@@ -59,6 +59,7 @@ internal fun MessageList(
     menuDismissSignal: Int,
     modifier: Modifier = Modifier,
     autoFollow: Boolean = true,
+    onLoadSubagentActivity: suspend (String) -> Unit = {},
 ) {
     val forkIndexes =
         remember(state.messages, state.userMessageOffset) {
@@ -102,10 +103,15 @@ internal fun MessageList(
     // 弹窗由列表容器持有。流式回复把原行滚出视口时，用户仍可继续看这次执行。
     var openedActivity by remember(state.sessionKey, state.chatId) { mutableStateOf<ChatTimelineItem.AgentActivity?>(null) }
     openedActivity?.let { opened ->
-        val current = timelineItems.filterIsInstance<ChatTimelineItem.AgentActivity>()
-            .firstOrNull { it.key == opened.key } ?: opened
+        val current = currentActivityForRecord(opened, timelineItems)
+        val turnId = current.turnId
+        val hasSubagents = current.messages.any { message -> message.toolEvents.orEmpty().any { it.startsSubagent } }
+        LaunchedEffect(state.sessionKey, turnId, hasSubagents) {
+            if (turnId != null && hasSubagents) onLoadSubagentActivity(turnId)
+        }
         AgentActivityRecordDialog(
             item = current,
+            subagentActivity = state.subagentActivity,
             onDismiss = { openedActivity = null },
             onPreview = { path ->
                 openedActivity = null
@@ -199,6 +205,22 @@ internal fun MessageList(
             }
         }
     }
+}
+
+/** Gateway 的历史回补可替换实时行 ID；通过回合与调用 ID 继续跟随同一活动。 */
+internal fun currentActivityForRecord(
+    opened: ChatTimelineItem.AgentActivity,
+    timeline: List<ChatTimelineItem>,
+): ChatTimelineItem.AgentActivity {
+    val candidates = timeline.filterIsInstance<ChatTimelineItem.AgentActivity>()
+    candidates.firstOrNull { it.key == opened.key }?.let { return it }
+    val sameTurn = candidates.filter { opened.turnId != null && it.turnId == opened.turnId }
+    sameTurn.singleOrNull()?.let { return it }
+    val callIds = opened.messages.flatMap { it.toolEvents.orEmpty() }.mapNotNull { it.callId }.toSet()
+    // 无法唯一定位时保留原记录，避免把同会话中的其他回合误接到当前弹窗。
+    return (if (opened.turnId == null) candidates else sameTurn).singleOrNull { item ->
+        item.messages.any { message -> message.toolEvents.orEmpty().any { it.callId in callIds } }
+    } ?: opened
 }
 
 /**

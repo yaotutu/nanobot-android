@@ -48,6 +48,8 @@ internal sealed interface ChatTimelineItem {
         val turnLatencyMs: Long?,
         val startedAtMs: Long?,
         val isStreaming: Boolean,
+        // 停止请求与自然完成都结束流式，但轨迹需要用不同的结束节点。
+        val isStopped: Boolean = false,
     ) : ChatTimelineItem
 
     /**

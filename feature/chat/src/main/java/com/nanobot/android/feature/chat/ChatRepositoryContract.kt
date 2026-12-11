@@ -10,6 +10,7 @@ import com.nanobot.android.core.model.SlashCommand
 import com.nanobot.android.core.model.UiCliAppAttachment
 import com.nanobot.android.core.model.UiMcpPresetAttachment
 import com.nanobot.android.core.model.UiMessage
+import com.nanobot.android.core.model.SubagentActivityStatus
 import com.nanobot.android.core.model.WebUiIngressLimits
 import com.nanobot.android.core.model.WorkspaceDirectories
 import com.nanobot.android.core.model.WorkspaceDirectory
@@ -65,6 +66,8 @@ interface ChatRepository {
     suspend fun transcribeAudio(dataUrl: String, durationMs: Long): String
     suspend fun loadSessionAutomations(sessionKey: String): List<SessionAutomationJob>
     /** 异步加载当前会话中某次文件编辑对应的文件内容。 */
+    suspend fun loadSubagentActivity(turnId: String) = Unit
+
     fun loadFilePreview(path: String)
     /** 关闭预览并清理可能已经过期的加载错误。 */
     fun clearFilePreview()
@@ -154,6 +157,8 @@ data class ChatUiState(
     val filePreview: FilePreviewPayload? = null,
     val filePreviewLoading: Boolean = false,
     val filePreviewError: String? = null,
+    /** 子代理独立于父工具调用结束，按任务 ID 保存当前会话最新状态。 */
+    val subagentActivity: Map<String, SubagentActivityStatus> = emptyMap(),
 )
 
 /** 停止请求携带完整会话身份，用于隔离切换会话、reset 与迟到失败回调。 */

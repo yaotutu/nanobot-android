@@ -870,6 +870,40 @@ class DefaultChatRepository @Inject constructor(
     override suspend fun loadSessionAutomations(sessionKey: String): List<SessionAutomationJob> =
         sessionLoader.loadAutomations(sessionKey)
 
+    override suspend fun loadSubagentActivity(turnId: String) {
+        val (sessionKey, generation) = synchronized(timelineWriterLock) {
+            val key = mutableState.value.sessionKey ?: return
+            key to cacheRestoreGeneration
+        }
+        val tasks = try {
+            api.readSubagentActivity(sessionKey, turnId).tasks
+        } catch (_: com.nanobot.android.core.network.GatewayException) {
+            // 老 Gateway 或短暂断线时继续用工具事件与实时通知，读取失败不关闭记录。
+            return
+        }
+        synchronized(timelineWriterLock) {
+            if (mutableState.value.sessionKey == sessionKey && cacheRestoreGeneration == generation) {
+                publishSubagentActivity(tasks)
+            }
+        }
+    }
+
+    private fun publishSubagentActivity(tasks: List<com.nanobot.android.core.model.SubagentActivityStatus>) {
+        if (tasks.isEmpty()) return
+        mutableState.update { current ->
+            val updated = current.subagentActivity.toMutableMap()
+            for (task in tasks) {
+                val prior = updated[task.taskId]
+                // HTTP 快照和实时帧可能交错，以 Gateway 版本为准。
+                if (prior == null || prior.revision < task.revision) {
+                    updated.remove(task.taskId)
+                    updated[task.taskId] = task
+                }
+            }
+            current.copy(subagentActivity = updated.entries.toList().takeLast(160).associate { it.toPair() })
+        }
+    }
+
     override fun loadFilePreview(path: String) = filePreviewLoader.open(path)
 
     override fun clearFilePreview() = filePreviewLoader.close()
@@ -1220,6 +1254,10 @@ class DefaultChatRepository @Inject constructor(
         synchronized(timelineWriterLock) {
             val eventChat = event.chatIdOrNull() ?: return
             if (eventChat != mutableState.value.chatId) return
+            if (event is InboundEvent.SubagentTask) {
+                publishSubagentActivity(listOf(event.task))
+                return
+            }
             if (event is InboundEvent.MessageAccepted) recordDeliveredTurnsLocked(listOf(event.turnId))
             handleCurrentChatEvent(event, eventChat, cacheRestoreGeneration)
         }
@@ -1537,6 +1575,7 @@ private fun InboundEvent.chatIdOrNull(): String? = when (this) {
     is InboundEvent.MessageAccepted -> chatId
     is InboundEvent.Message -> chatId
     is InboundEvent.FileEdit -> chatId
+    is InboundEvent.SubagentTask -> chatId
     is InboundEvent.Delta -> chatId
     is InboundEvent.ReasoningDelta -> chatId
     is InboundEvent.ReasoningEnd -> chatId

@@ -599,10 +599,10 @@ private fun MarkdownImage(block: MarkdownBlock.Image, resolvedUrl: String) {
  * 因而不会因半个 `**`、反引号或链接而闪烁。HTML 始终只是普通文本。
  */
 @Composable
-private fun inlineMarkdown(text: String): AnnotatedString {
+internal fun inlineMarkdown(text: String, styled: Boolean = true): AnnotatedString {
     val primary = MaterialTheme.colorScheme.primary
     val codeBackground = MaterialTheme.colorScheme.surfaceContainerHighest
-    return remember(text, primary, codeBackground) {
+    return remember(text, styled, primary, codeBackground) {
         buildAnnotatedString {
             var cursor = 0
             while (cursor < text.length) {
@@ -612,6 +612,12 @@ private fun inlineMarkdown(text: String): AnnotatedString {
                     break
                 }
                 if (token.start > cursor) append(text.substring(cursor, token.start))
+                // 折叠预览只取已解析的文字，不建立样式或链接，整行仍只响应展开操作。
+                if (!styled) {
+                    append(token.content)
+                    cursor = token.end
+                    continue
+                }
                 when (token.kind) {
                     InlineKind.BOLD -> pushStyle(SpanStyle(fontWeight = FontWeight.Bold))
                     InlineKind.ITALIC -> pushStyle(SpanStyle(fontStyle = FontStyle.Italic))

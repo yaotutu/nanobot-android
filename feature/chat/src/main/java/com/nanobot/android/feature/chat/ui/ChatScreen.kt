@@ -509,6 +509,7 @@ fun ChatScreen(
                     loadOlder = viewModel::loadOlder,
                     onQuote = { quoteDraft = normalizeQuotedContext(it) },
                     onPreview = viewModel::previewFile,
+                    onLoadSubagentActivity = viewModel::loadSubagentActivity,
                     onFork = { messageId, beforeUserIndex ->
                         viewModel.fork(messageId, beforeUserIndex, forkTitle)
                     },

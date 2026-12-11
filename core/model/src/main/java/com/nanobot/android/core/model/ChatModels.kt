@@ -43,6 +43,18 @@ data class UiMcpPresetAttachment(
     @SerialName("brand_color") val brandColor: String? = null,
 )
 
+/** 轨迹只消费子代理的状态、用时与版本；结果正文继续由工具回执承载。 */
+@Serializable
+data class SubagentActivityStatus(
+    @SerialName("task_id") val taskId: String,
+    val state: String,
+    val revision: Long = 0,
+    @SerialName("elapsed_seconds") val elapsedSeconds: Double? = null,
+)
+
+@Serializable
+data class SubagentActivityPayload(val tasks: List<SubagentActivityStatus> = emptyList())
+
 @Serializable data class UiMessageSource(val kind: String, val label: String? = null)
 
 @Serializable
@@ -57,6 +69,8 @@ data class ToolProgressEvent(
     val files: List<JsonElement>? = null,
     val embeds: List<JsonElement>? = null,
     val function: JsonElement? = null,
+    // Gateway 仅为并行批次下发标识，旧记录可以缺省。
+    @SerialName("batch_id") val batchId: String? = null,
 )
 
 @Serializable
@@ -65,6 +79,14 @@ data class UiFileDiff(
     val context: Int? = null,
     val truncated: Boolean? = null,
     val text: String? = null,
+)
+
+/** Gateway 提供的整轮净修改，不能从逐次 Diff 的行数推导。 */
+@Serializable
+data class UiTurnFileDiff(
+    val added: Int = 0,
+    val deleted: Int = 0,
+    val diff: UiFileDiff? = null,
 )
 
 @Serializable
@@ -84,6 +106,7 @@ data class UiFileEdit(
     val error: String? = null,
     val pending: Boolean? = null,
     val diff: UiFileDiff? = null,
+    @SerialName("turn_diff") val turnDiff: UiTurnFileDiff? = null,
 )
 
 @Serializable data class AgentUiBlob(val kind: String, val data: JsonElement? = null)
@@ -282,6 +305,13 @@ sealed interface InboundEvent {
         @SerialName("turn_id") val turnId: String? = null,
         @SerialName("turn_phase") val turnPhase: String? = null,
         @SerialName("turn_seq") val turnSeq: Int? = null,
+    ) : InboundEvent
+
+    @Serializable
+    @SerialName("subagent_task")
+    data class SubagentTask(
+        @SerialName("chat_id") val chatId: String,
+        val task: SubagentActivityStatus,
     ) : InboundEvent
 
     @Serializable

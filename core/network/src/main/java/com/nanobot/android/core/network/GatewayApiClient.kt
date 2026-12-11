@@ -139,6 +139,17 @@ class GatewayApiClient @Inject constructor(
         return getConditional(sessionPath(sessionKey, "webui-thread"), com.nanobot.android.core.model.WebUiThreadPayload.serializer(), query, previous)
     }
 
+    /** 大活动摘要只提供详情引用；使用相同会话鉴权读取原始事件。 */
+    suspend fun readThreadTraceDetail(sessionKey: String, ref: String): JsonObject =
+        get(sessionPath(sessionKey, "webui-thread/trace-detail"), mapOf("ref" to ref))
+
+    /** 打开记录时恢复当前回合的任务生命周期，补齐打开弹窗前已发出的实时通知。 */
+    suspend fun readSubagentActivity(
+        sessionKey: String,
+        turnId: String,
+    ): com.nanobot.android.core.model.SubagentActivityPayload =
+        get(sessionPath(sessionKey, "subagents"), mapOf("scope" to "window", "turn_id" to turnId))
+
     suspend fun readSessionAutomations(sessionKey: String): com.nanobot.android.core.model.AutomationsPayload =
         get(sessionPath(sessionKey, "automations"))
 

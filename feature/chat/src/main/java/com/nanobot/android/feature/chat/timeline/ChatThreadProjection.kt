@@ -21,7 +21,7 @@ internal fun WebUiThreadPayload.projectMessages(): WebUiThreadPayload {
     val rows = mutableListOf<UiMessage>()
     val pending = mutableMapOf<Pair<String?, String?>, Int>()
     val reasoning = mutableMapOf<Pair<String?, String?>, Int>()
-    val fileEditRows = mutableMapOf<String, Int>()
+    val fileEditRows = mutableMapOf<Pair<String, List<String>>, Int>()
     events.forEachIndexed { index, event ->
         val turn = event.string("turn_id")
         val key = turn to event.string("stream_id")
@@ -110,9 +110,10 @@ internal fun WebUiThreadPayload.projectMessages(): WebUiThreadPayload {
             "file_edit" -> {
                 val edits = event.list<UiFileEdit>("edits").orEmpty()
                 if (edits.isNotEmpty()) {
-                    // 无回合标识的旧数据无法安全合并；有标识时同一回合更新已有活动行。
-                    val slot = turn?.let { fileEditRows[it] } ?: append("assistant", kind = "trace")
-                    if (turn != null) fileEditRows[turn] = slot
+                    // 同一批文件更新原位置；不同调用保留其时序，避免整轮 Diff 被挪到第一个文件之后。
+                    val editKey = turn?.let { it to edits.map(UiFileEdit::callId).distinct().sorted() }
+                    val slot = fileEditRows[editKey] ?: append("assistant", kind = "trace")
+                    if (editKey != null) fileEditRows[editKey] = slot
                     val previous = rows[slot]
                     rows[slot] = previous.copy(
                         turnPhase = event.string("turn_phase") ?: "activity",

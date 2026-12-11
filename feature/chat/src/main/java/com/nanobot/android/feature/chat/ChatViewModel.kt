@@ -611,6 +611,8 @@ constructor(
     fun clearError() = repository.clearError()
 
     /** 请求当前会话的文件预览；仓储层负责校验会话并隔离迟到响应。 */
+    suspend fun loadSubagentActivity(turnId: String) = repository.loadSubagentActivity(turnId)
+
     fun previewFile(path: String) = repository.loadFilePreview(path)
 
     fun closeFilePreview() = repository.clearFilePreview()

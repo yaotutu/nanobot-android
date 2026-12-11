@@ -316,6 +316,7 @@ internal class ChatStreamFold(
                     name = event.name ?: previous.name,
                     arguments = event.arguments ?: previous.arguments,
                     function = event.function ?: previous.function,
+                    batchId = event.batchId ?: previous.batchId,
                 )
             } else merged += event
         }

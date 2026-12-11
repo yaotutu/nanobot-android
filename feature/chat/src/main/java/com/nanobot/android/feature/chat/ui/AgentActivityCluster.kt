@@ -4,10 +4,6 @@ import com.nanobot.android.feature.chat.R
 import com.nanobot.android.feature.chat.timeline.ACTIVITY_TRACE_KINDS
 import com.nanobot.android.feature.chat.timeline.ChatTimelineItem
 import com.nanobot.android.feature.chat.timeline.hasRenderableAssistantContent
-import androidx.compose.foundation.Canvas
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -15,12 +11,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -55,6 +45,7 @@ internal enum class ActivityDisplayMode {
 private enum class ActivityStatus {
     Running,
     Waiting,
+    Stopped,
     Failed,
     Completed,
 }
@@ -151,6 +142,7 @@ internal fun AgentActivityCluster(
 
     val status =
         when {
+            item.isStopped || !item.isStreaming && presentation.tools.any { it.wasCancelled } -> ActivityStatus.Stopped
             presentation.failed -> ActivityStatus.Failed
             presentation.waiting -> ActivityStatus.Waiting
             item.isStreaming -> ActivityStatus.Running
@@ -167,35 +159,50 @@ internal fun AgentActivityCluster(
 
     val durationMs = activityDurationMs(item, nowMs)
     val latestTool = presentation.latestTool.takeIf { status == ActivityStatus.Running }
+    val stopped = status == ActivityStatus.Stopped
+    // 复算一次轨迹条目并同时驱动标题计数、分支图标与文件菱形标记，避免多处遍历重复推导。
+    val entries = remember(item.messages, presentation) { orderedTrajectory(item.messages, presentation) }
+    val hasBranches = remember(entries, item.isStreaming, stopped) {
+        trajectoryGeometry(entries, item.isStreaming, stopped).any { it.rails.isNotEmpty() }
+    }
+    val hasEdits = presentation.fileEdits.isNotEmpty() || entries.any { it is TrajectoryEntry.File }
+    val recordCount = remember(entries, presentation) {
+        // 有终端会话或文件修改时，摘要数量与弹窗使用同一份合并规则，避免把被动等待计作第二条命令。
+        if (presentation.fileEdits.isNotEmpty() || presentation.tools.any { it.activityName() == "exec_session" }) {
+            (entries.size + presentation.cliApps.size + presentation.mcpPresets.size)
+                .coerceAtLeast(1)
+        } else presentation.itemCount
+    }
     val statusText =
         when (status) {
+            ActivityStatus.Stopped -> stringResource(R.string.activity_record_stopped)
             ActivityStatus.Failed ->
                 pluralStringResource(
                     R.plurals.activity_failed_count,
-                    presentation.itemCount,
-                    presentation.itemCount,
+                    recordCount,
+                    recordCount,
                 )
             ActivityStatus.Waiting ->
                 pluralStringResource(
                     R.plurals.activity_waiting_count,
-                    presentation.itemCount,
-                    presentation.itemCount,
+                    recordCount,
+                    recordCount,
                 )
             ActivityStatus.Running ->
                 pluralStringResource(
                     R.plurals.activity_running_count,
-                    presentation.itemCount,
-                    presentation.itemCount,
+                    recordCount,
+                    recordCount,
                 )
             ActivityStatus.Completed ->
                 pluralStringResource(
                     R.plurals.activity_completed_count,
-                    presentation.itemCount,
-                    presentation.itemCount,
+                    recordCount,
+                    recordCount,
                 )
         }
     val summaryText =
-        if (durationMs > 0L) {
+        if (durationMs > 0L && status != ActivityStatus.Stopped) {
             stringResource(
                 R.string.activity_status_with_duration,
                 statusText,
@@ -215,7 +222,16 @@ internal fun AgentActivityCluster(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        ActivityStateIcon(status)
+        // 聊天主时间线与执行记录弹窗统一使用 WebUI 的 TrajectoryMiniGraph 矢量轨迹图标，
+        // 空心节点和菱形外沿传入聊天画布底色 surface，避免出现灰底穿帮。
+        ActivityTrajectoryGlyph(
+            hasBranches = hasBranches,
+            hasEdits = hasEdits,
+            active = status == ActivityStatus.Running || status == ActivityStatus.Waiting,
+            stopped = stopped,
+            errored = status == ActivityStatus.Failed,
+            haloColor = MaterialTheme.colorScheme.surface,
+        )
         if (status == ActivityStatus.Running) {
             val elapsed = formatMessageLatency(durationMs)
             // 计时独立于滚动区域，调用切换只替换右侧图标、动作和目标。
@@ -231,7 +247,7 @@ internal fun AgentActivityCluster(
                 text = summaryText,
                 color = when (status) {
                     ActivityStatus.Failed -> MaterialTheme.colorScheme.error
-                    ActivityStatus.Waiting -> NanobotThemeDefaults.statusColors.warning
+                    ActivityStatus.Waiting, ActivityStatus.Stopped -> NanobotThemeDefaults.statusColors.warning
                     else -> MaterialTheme.colorScheme.onSurfaceVariant
                 },
                 style = MaterialTheme.typography.labelLarge,
@@ -239,49 +255,6 @@ internal fun AgentActivityCluster(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-    }
-}
-
-@Composable
-private fun ActivityStateIcon(status: ActivityStatus) {
-    when (status) {
-        ActivityStatus.Running -> {
-            val color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.64f)
-            Canvas(Modifier.size(15.dp)) {
-                // 波形在左侧固定，调用进入和退出时不会挪动计时或状态标记。
-                val path = Path().apply {
-                    moveTo(0f, size.height * 0.55f)
-                    lineTo(size.width * 0.24f, size.height * 0.55f)
-                    lineTo(size.width * 0.37f, size.height * 0.22f)
-                    lineTo(size.width * 0.54f, size.height * 0.82f)
-                    lineTo(size.width * 0.69f, size.height * 0.55f)
-                    lineTo(size.width, size.height * 0.55f)
-                }
-                drawPath(path, color, style = Stroke(width = 1.4.dp.toPx(), cap = StrokeCap.Round))
-            }
-        }
-        ActivityStatus.Waiting ->
-            Icon(
-                Icons.Rounded.Schedule,
-                contentDescription = null,
-                modifier = Modifier.size(19.dp),
-                tint = NanobotThemeDefaults.statusColors.warning,
-            )
-        ActivityStatus.Failed ->
-            Icon(
-                Icons.Rounded.ErrorOutline,
-                contentDescription = null,
-                modifier = Modifier.size(19.dp),
-                tint = MaterialTheme.colorScheme.error,
-            )
-        ActivityStatus.Completed ->
-            Icon(
-                Icons.Rounded.Check,
-                contentDescription = null,
-                modifier = Modifier.size(16.dp),
-                // 完成图标保留成功语义，但降低饱和度，避免历史 Activity 与正在执行的状态竞争。
-                tint = NanobotThemeDefaults.statusColors.success.copy(alpha = 0.78f),
-            )
     }
 }
 
@@ -307,7 +280,14 @@ internal fun buildActivityPresentation(messages: List<com.nanobot.android.core.m
         message.toolEvents.orEmpty().forEachIndexed { index, event ->
             // callId 在 start/end 更新之间稳定；旧服务端缺失 callId 时退化到 name+index，仍保持确定顺序。
             val key = event.callId?.takeIf(String::isNotBlank) ?: "${message.id}:$index"
-            toolByKey[key] = event
+            val previous = toolByKey[key]
+            // 历史投影可能分别返回开始和结束事件；结束事件缺字段时保留节点的分组与描述。
+            toolByKey[key] = event.copy(
+                name = event.name ?: previous?.name,
+                arguments = event.arguments ?: previous?.arguments,
+                function = event.function ?: previous?.function,
+                batchId = event.batchId ?: previous?.batchId,
+            )
         }
         message.fileEdits.orEmpty().forEach { edit ->
             fileByKey["${edit.callId}:${edit.path}"] = edit

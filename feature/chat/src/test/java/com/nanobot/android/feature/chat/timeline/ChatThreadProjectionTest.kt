@@ -83,8 +83,8 @@ class ChatThreadProjectionTest {
         val payload = Json.decodeFromString<WebUiThreadPayload>(
             """{"schemaVersion":3,"projection":"events","events":[
             {"event":"user_message","projection_id":"u1","turn_id":"t1","text":"查一下"},
-            {"event":"message","projection_id":"h1","turn_id":"t1","kind":"tool_hint","text":"","tool_events":[{"phase":"start","call_id":"c1","name":"read_file"}]},
-            {"event":"message","projection_id":"p1","turn_id":"t1","kind":"progress","text":"","tool_events":[{"phase":"end","call_id":"c1","name":"read_file"}]},
+            {"event":"message","projection_id":"h1","turn_id":"t1","kind":"tool_hint","text":"","tool_events":[{"phase":"start","call_id":"c1","name":"read_file","batch_id":"i1:b0"}]},
+            {"event":"message","projection_id":"p1","turn_id":"t1","kind":"progress","text":"","tool_events":[{"phase":"end","call_id":"c1","name":"read_file","batch_id":"i1:b0"}]},
             {"event":"message","projection_id":"a1","turn_id":"t1","text":"查到了"},
             {"event":"turn_end","turn_id":"t1"}]}""",
         ).projectMessages()
@@ -94,6 +94,9 @@ class ChatThreadProjectionTest {
         assertEquals("read_file", payload.messages[1].toolEvents?.single()?.name)
         assertEquals("trace", payload.messages[2].kind)
         assertEquals("end", payload.messages[2].toolEvents?.single()?.phase)
+        // 历史投影保留 Gateway 批次标识，使重开会话后仍能恢复并行支线。
+        assertEquals("i1:b0", payload.messages[1].toolEvents?.single()?.batchId)
+        assertEquals("i1:b0", payload.messages[2].toolEvents?.single()?.batchId)
         assertEquals("查到了", payload.messages[3].content)
     }
 

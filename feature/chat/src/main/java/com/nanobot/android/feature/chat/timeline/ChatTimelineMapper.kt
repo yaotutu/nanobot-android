@@ -306,6 +306,8 @@ private fun buildActivityRuns(
                 turnLatencyMs = activityTurnLatencyMs(runMessages, remainingVisibleMessages),
                 startedAtMs = startedAtMs,
                 isStreaming = isStreaming,
+                // 规范历史用紧随活动的 turn_stopped 消息确认停止，重开会话仍保留端帽。
+                isStopped = stoppingLocally || remainingVisibleMessages.firstOrNull()?.kind == "turn_stopped",
             )
         run.clear()
         runBucket = null
@@ -327,9 +329,9 @@ private fun buildActivityRuns(
                 !segmentId.isNullOrBlank() &&
                 runSegmentId != segmentId
 
-        // 文件修改与普通工具活动使用不同信息密度；文件 segment 变化也表示一个新的原子修改批次。
-        if ((runBucket != null && bucket != runBucket) || segmentChanged) flushRun()
-        runBucket = bucket
+        // 推理、文件和调用共享连续轨迹；明确分隔的旧文件批次仍保留各自的活动边界。
+        if (segmentChanged) flushRun()
+        if (runBucket == null) runBucket = bucket
         if (!segmentId.isNullOrBlank()) runSegmentId = segmentId
         run += indexed
     }
