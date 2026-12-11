@@ -15,6 +15,10 @@ import com.nanobot.android.feature.chat.ui.currentActivityForRecord
 import com.nanobot.android.feature.chat.ui.orderedTrajectory
 import com.nanobot.android.feature.chat.ui.foldAdjacentExec
 import com.nanobot.android.feature.chat.ui.capabilityInitials
+import com.nanobot.android.feature.chat.ui.computeTrajectoryMotionSchedule
+import com.nanobot.android.feature.chat.ui.incrementalGrowthDurationMs
+import com.nanobot.android.feature.chat.ui.initialRowSweepDelayMs
+import com.nanobot.android.feature.chat.ui.initialSweepDurationMs
 import com.nanobot.android.feature.chat.ui.parseBrandColorHex
 import com.nanobot.android.feature.chat.ui.trajectoryGeometry
 import kotlinx.serialization.json.buildJsonObject
@@ -508,6 +512,120 @@ class AgentActivityDisplayModeTest {
         assertEquals("GC", capabilityInitials("GitHub CLI"))
         assertEquals("GH", capabilityInitials("gh"))
         assertEquals("", capabilityInitials("   "))
+    }
+
+    @Test
+    fun `首次扫屏时长与节点行错峰节奏随行数自适应`() {
+        assertEquals(320, initialSweepDurationMs(1))
+        assertEquals(520, initialSweepDurationMs(16))
+        assertEquals(290, incrementalGrowthDurationMs(1))
+        assertEquals(390, incrementalGrowthDurationMs(5))
+        assertEquals(0, initialRowSweepDelayMs(0, 4))
+
+        val reasoning = TrajectoryEntry.Reasoning("分析中")
+        val spawn = TrajectoryEntry.Tool(
+            ToolProgressEvent(
+                callId = "spawn-1",
+                name = "spawn",
+                phase = "end",
+                arguments = buildJsonObject { put("label", "worker") },
+            ),
+            elapsedMs = null,
+        )
+        val entries = listOf(reasoning, spawn)
+        val geometry = trajectoryGeometry(entries, active = true)
+        val (schedule, _) = computeTrajectoryMotionSchedule(entries, geometry, previous = null)
+
+        assertEquals(320, schedule.stemDurationMs)
+        // 首次扫屏时，主线节点延迟 = 扫屏偏移 + 35，侧轨节点延迟 = 扫屏偏移 + 115。
+        assertEquals(35, schedule.rowNodeDelays["event:0"])
+        assertEquals(initialRowSweepDelayMs(1, 2) + 115, schedule.rowNodeDelays["tool:spawn-1"])
+        assertEquals(0, schedule.rowTextDelays["event:0"])
+        assertEquals(22, schedule.rowTextDelays["tool:spawn-1"])
+    }
+
+    @Test
+    fun `实时多分支分叉由内向外错峰且同时汇合由外向内错峰`() {
+        val baseNote = TrajectoryEntry.Reasoning("start")
+        val baseEntries = listOf(baseNote)
+        val (_, snapshot0) = computeTrajectoryMotionSchedule(
+            baseEntries,
+            trajectoryGeometry(baseEntries, active = true),
+            previous = null,
+        )
+
+        val spawn0 = TrajectoryEntry.Tool(
+            ToolProgressEvent(
+                callId = "sp-0",
+                name = "spawn",
+                phase = "end",
+                arguments = buildJsonObject { put("label", "a") },
+                result = JsonPrimitive("Subagent [a] started (id: t-0)."),
+            ),
+            elapsedMs = null,
+        )
+        val spawn1 = TrajectoryEntry.Tool(
+            ToolProgressEvent(
+                callId = "sp-1",
+                name = "spawn",
+                phase = "end",
+                arguments = buildJsonObject { put("label", "b") },
+                result = JsonPrimitive("Subagent [b] started (id: t-1)."),
+            ),
+            elapsedMs = null,
+        )
+        val forkedEntries = listOf(baseNote, spawn0, spawn1)
+        val (forkSchedule, snapshot1) = computeTrajectoryMotionSchedule(
+            forkedEntries,
+            trajectoryGeometry(forkedEntries, active = true),
+            previous = snapshot0,
+        )
+
+        // 内轨 lane=0 先分叉（0ms），外轨 lane=1 滞后 50ms。
+        assertEquals(0, forkSchedule.branchForkDelays["subagent:sp-0"])
+        assertEquals(50, forkSchedule.branchForkDelays["subagent:sp-1"])
+        // 已锁存的首行保留初始延迟 35ms，不因增量更新被重置。
+        assertEquals(35, forkSchedule.rowNodeDelays["event:0"])
+
+        val check0 = TrajectoryEntry.Tool(
+            ToolProgressEvent(
+                callId = "chk-0",
+                name = "subagent",
+                phase = "end",
+                arguments = buildJsonObject {
+                    put("action", "check")
+                    put("task_id", "t-0")
+                },
+            ),
+            elapsedMs = null,
+        )
+        val check1 = TrajectoryEntry.Tool(
+            ToolProgressEvent(
+                callId = "chk-1",
+                name = "subagent",
+                phase = "end",
+                arguments = buildJsonObject {
+                    put("action", "check")
+                    put("task_id", "t-1")
+                },
+            ),
+            elapsedMs = null,
+        )
+        val mergedEntries = forkedEntries + listOf(check0, check1)
+        val (mergeSchedule, _) = computeTrajectoryMotionSchedule(
+            mergedEntries,
+            trajectoryGeometry(mergedEntries, active = true),
+            previous = snapshot1,
+        )
+
+        // 外轨 lane=1 先收拢（0ms），内轨 lane=0 滞后 55ms。
+        assertEquals(0, mergeSchedule.branchMergeDelays["subagent:sp-1"])
+        assertEquals(55, mergeSchedule.branchMergeDelays["subagent:sp-0"])
+        assertEquals(165, mergeSchedule.rowNodeDelays["tool:chk-1"])
+        assertEquals(55 + 165, mergeSchedule.rowNodeDelays["tool:chk-0"])
+        // 既有分叉节点保留早先锁存的延迟。
+        assertEquals(150, mergeSchedule.rowNodeDelays["tool:sp-0"])
+        assertEquals(200, mergeSchedule.rowNodeDelays["tool:sp-1"])
     }
 
     /** 构造最小展示模型，避免测试被 Mapper 的排序和合并规则干扰。 */

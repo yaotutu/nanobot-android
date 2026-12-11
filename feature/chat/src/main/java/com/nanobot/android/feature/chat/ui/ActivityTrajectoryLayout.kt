@@ -4,6 +4,7 @@ import com.nanobot.android.core.model.ToolProgressEvent
 import com.nanobot.android.core.model.SubagentActivityStatus
 import com.nanobot.android.core.model.UiFileEdit
 import com.nanobot.android.core.model.UiMessage
+import kotlin.math.roundToInt
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -388,4 +389,165 @@ internal fun trajectoryRowKey(index: Int, entry: TrajectoryEntry): String = when
     is TrajectoryEntry.File -> "file:${entry.edit.fileIdentity()}"
     is TrajectoryEntry.CommandChecks -> "checks:${entry.event.callId ?: index}"
     else -> "event:$index"
+}
+
+/** 首次展开弹窗时的主干扫屏总时长，按行数在 320ms..520ms 之间自适应（对齐 WebUI #7144）。 */
+internal fun initialSweepDurationMs(rowCount: Int): Int = (280 + rowCount * 20).coerceIn(320, 520)
+
+/** 增量追加行或延续开放支线时的平滑生长时长，控制在 260ms..390ms 之间。 */
+internal fun incrementalGrowthDurationMs(deltaRows: Int): Int = (240 + deltaRows.coerceAtLeast(1) * 50).coerceIn(260, 390)
+
+/** 首次扫屏时按行位置换算错峰起点，保证主干扫过每一行后分支与节点依次显现。 */
+internal fun initialRowSweepDelayMs(index: Int, rowCount: Int): Int {
+    if (rowCount <= 1) return 0
+    val clamped = index.coerceIn(0, rowCount - 1)
+    return ((clamped.toFloat() / (rowCount - 1)) * (initialSweepDurationMs(rowCount) * 0.68f)).roundToInt()
+}
+
+/**
+ * 已提交轨迹动效的锁存快照。
+ *
+ * 实时流式刷新只为新出现的行、新分叉或刚转为汇合的支线编排入场，
+ * 已经入场的节点与文案继续沿用各自锁存的延迟，避免重复播放动画。
+ */
+internal data class TrajectoryChoreographySnapshot(
+    val seenRowIds: Set<String> = emptySet(),
+    val nodeDelays: Map<String, Int> = emptyMap(),
+    val textDelays: Map<String, Int> = emptyMap(),
+    val openBranches: Set<String> = emptySet(),
+    val seenBranches: Set<String> = emptySet(),
+    val branchForkDelays: Map<String, Int> = emptyMap(),
+)
+
+/** 单次构建输出的因果错峰时间表，供弹窗动画控制器与画布消费。 */
+internal data class TrajectoryMotionSchedule(
+    val stemDurationMs: Int,
+    val rowTextDelays: Map<String, Int>,
+    val rowNodeDelays: Map<String, Int>,
+    val branchForkDelays: Map<String, Int>,
+    val branchMergeDelays: Map<String, Int>,
+    val branchExtendDelays: Map<String, Int>,
+    val shimmerDelays: Map<String, Int>,
+)
+
+/**
+ * 计算轨迹生长的因果错峰时间表。
+ *
+ * - 首次打开按主干扫屏进度均匀错开分支与节点，并在 320ms..520ms 内完成整体铺开。
+ * - 增量更新时，多条新分叉由内向外间隔 50ms 依次岔出，多条支线同时汇合时由外向内间隔 55ms 依次收拢，
+ *   节点与行文案分别滞后于对应路径，形成先长线、再绽放节点、最后显现文案的阅读节奏。
+ */
+internal fun computeTrajectoryMotionSchedule(
+    entries: List<TrajectoryEntry>,
+    geometry: List<TrajectoryGeometry>,
+    previous: TrajectoryChoreographySnapshot?,
+): Pair<TrajectoryMotionSchedule, TrajectoryChoreographySnapshot> {
+    val rowCount = entries.size
+    val rowKeys = entries.mapIndexed { index, entry -> trajectoryRowKey(index, entry) }
+    val branches = geometry.flatMap { it.rails }.distinctBy { it.id }
+    val isInitial = previous == null
+
+    val hasNewMainRow = !isInitial && entries.indices.any { index ->
+        geometry[index].nodeLane < 0 && rowKeys[index] !in previous!!.seenRowIds
+    }
+    val newForkLanes = if (isInitial) emptyList() else {
+        branches.filter { it.id !in previous!!.seenBranches && !it.syncAtNode && !it.inherited }
+            .map { it.lane }.distinct().sorted()
+    }
+    val settlingLanes = if (isInitial) emptyList() else {
+        branches.filter { it.id in previous!!.openBranches && it.merges }.map { it.lane }
+    }
+    val maxSettlingLane = if (settlingLanes.size >= 2) settlingLanes.max() else -1
+
+    val branchForkDelays = mutableMapOf<String, Int>()
+    val branchMergeDelays = mutableMapOf<String, Int>()
+    val branchExtendDelays = mutableMapOf<String, Int>()
+    val shimmerDelays = mutableMapOf<String, Int>()
+
+    for (branch in branches) {
+        val forkDelay = when {
+            !isInitial && branch.id in previous!!.branchForkDelays -> previous.branchForkDelays.getValue(branch.id)
+            branch.inherited -> 0
+            isInitial -> {
+                val base = initialRowSweepDelayMs(branch.firstRow, rowCount)
+                if (branch.syncAtNode) base else base + branch.lane.coerceAtLeast(0) * 35
+            }
+            branch.syncAtNode -> 20
+            else -> {
+                val rank = newForkLanes.indexOf(branch.lane).coerceAtLeast(0)
+                (if (hasNewMainRow) 45 else 0) + rank * 50
+            }
+        }
+        val mergeDelay = if (maxSettlingLane < 0) 0 else (maxSettlingLane - branch.lane).coerceAtLeast(0) * 55
+        val extendDelay = ((branch.lane + 1) * 34).coerceAtMost(96)
+        branchForkDelays[branch.id] = forkDelay
+        branchMergeDelays[branch.id] = mergeDelay
+        branchExtendDelays[branch.id] = extendDelay
+        shimmerDelays[branch.id] = if (branch.inherited) 0 else forkDelay + 260
+    }
+
+    val rowNodeDelays = mutableMapOf<String, Int>()
+    val rowTextDelays = mutableMapOf<String, Int>()
+    var newMainCursor = 0
+    var newTextCursor = 0
+
+    for (index in entries.indices) {
+        val rowId = rowKeys[index]
+        val track = geometry[index]
+        val latchedNode = previous?.nodeDelays?.get(rowId)
+        rowNodeDelays[rowId] = when {
+            latchedNode != null -> latchedNode
+            isInitial -> initialRowSweepDelayMs(index, rowCount) + if (track.nodeLane >= 0) 115 else 35
+            track.mergeLane != null -> {
+                val mergeEdge = track.rails.firstOrNull {
+                    it.lane == track.mergeLane && it.merges && it.lastRow == index
+                }
+                (mergeEdge?.let { branchMergeDelays[it.id] } ?: 0) + 165
+            }
+            track.rails.any { it.syncAtNode && it.firstRow == index } -> 155
+            track.nodeLane >= 0 -> {
+                val forkEdge = track.rails.firstOrNull { it.lane == track.nodeLane }
+                (forkEdge?.let { branchForkDelays[it.id] } ?: 0) + 150
+            }
+            else -> 115 + (newMainCursor++) * 40
+        }
+
+        val latchedText = previous?.textDelays?.get(rowId)
+        rowTextDelays[rowId] = when {
+            latchedText != null -> latchedText
+            isInitial -> (index * 22).coerceAtMost(220)
+            else -> {
+                val laneOffset = if (track.nodeLane >= 0) 75 + track.nodeLane * 45 else 55
+                laneOffset + (newTextCursor++) * 36
+            }
+        }
+    }
+
+    val stemDurationMs = if (isInitial) {
+        initialSweepDurationMs(rowCount)
+    } else {
+        val delta = (rowCount - previous!!.seenRowIds.size).coerceAtLeast(1)
+        incrementalGrowthDurationMs(delta)
+    }
+
+    val schedule = TrajectoryMotionSchedule(
+        stemDurationMs = stemDurationMs,
+        rowTextDelays = rowTextDelays,
+        rowNodeDelays = rowNodeDelays,
+        branchForkDelays = branchForkDelays,
+        branchMergeDelays = branchMergeDelays,
+        branchExtendDelays = branchExtendDelays,
+        shimmerDelays = shimmerDelays,
+    )
+    val snapshot = TrajectoryChoreographySnapshot(
+        seenRowIds = rowKeys.toSet(),
+        nodeDelays = rowNodeDelays,
+        textDelays = rowTextDelays,
+        openBranches = branches.filter {
+            !it.syncAtNode && !it.merges && it.outcome == TrajectoryOutcome.Open
+        }.mapTo(mutableSetOf()) { it.id },
+        seenBranches = branches.mapTo(mutableSetOf()) { it.id },
+        branchForkDelays = branchForkDelays,
+    )
+    return schedule to snapshot
 }

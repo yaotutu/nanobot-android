@@ -65,9 +65,11 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import kotlin.math.roundToInt
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontFamily
@@ -172,35 +174,86 @@ internal fun AgentActivityRecordDialog(
     )
 }
 
-private data class RowReveal(val text: State<Float>, val node: State<Float>)
+private data class RowReveal(
+    val text: State<Float>,
+    val node: State<Float>,
+    val pulse: State<Float>,
+)
 
 private data class TrajectoryReveal(
-    val stem: State<Float>,
+    val stemFrontier: State<Float>,
     val rows: Map<String, RowReveal>,
-    val branches: Map<String, State<Float>>,
+    val branchFrontier: Map<String, State<Float>>,
     val joins: Map<String, State<Float>>,
+    val shimmerAlpha: Map<String, State<Float>>,
 )
+
+private class ChoreographyStateHolder {
+    var snapshot: TrajectoryChoreographySnapshot? = null
+}
 
 private val TrajectoryEaseOut = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 
-/** 首次打开错峰生长；后续只有新的回执标识才建立一次入场动画。 */
+/**
+ * 首次打开按行扫屏错峰生长；实时流式更新时只推进新增主干、支线前沿和合拢段，
+ * 已出现节点继续锁存原有节奏，不重复播放入场动画。
+ */
 @Composable
 private fun rememberTrajectoryReveal(
     entries: List<TrajectoryEntry>,
     geometry: List<TrajectoryGeometry>,
 ): TrajectoryReveal {
-    val opened = remember { booleanArrayOf(false) }
+    val holder = remember { ChoreographyStateHolder() }
+    val (schedule, nextSnapshot) = remember(entries, geometry) {
+        computeTrajectoryMotionSchedule(entries, geometry, holder.snapshot)
+    }
     val branches = geometry.flatMap { it.rails }.distinctBy { it.id }
-    val branchProgress = mutableMapOf<String, State<Float>>()
+    val branchFrontier = mutableMapOf<String, State<Float>>()
     val joins = mutableMapOf<String, State<Float>>()
+    val shimmerAlpha = mutableMapOf<String, State<Float>>()
     for (branch in branches) {
         key(branch.id) {
-            val delay = remember { if (opened[0]) 0 else (branch.firstRow * 12).coerceAtMost(100) }
-            branchProgress[branch.id] = rememberTraceProgress(delay, 380, if (branch.inherited) 1f else 0f)
-            // 初次打开已完成的历史直接使用整条边的入场；实时回执到达才单独画合拢段。
+            val span = (branch.lastRow - branch.firstRow + 1).coerceAtLeast(1).toFloat()
             val firstMerged = remember { branch.merges }
-            if (branch.merges && !firstMerged) {
-                joins[branch.id] = rememberTraceProgress(0, 220)
+            val mergingNow = branch.merges && !firstMerged
+            val isFirstSpawn = remember { mutableStateOf(true) }
+            var prevSpan by remember { mutableFloatStateOf(span) }
+            val forkDelay = remember { schedule.branchForkDelays[branch.id] ?: 0 }
+            val mergeDelay = remember(mergingNow) { schedule.branchMergeDelays[branch.id] ?: 0 }
+            val extendDelay = schedule.branchExtendDelays[branch.id] ?: 0
+            val (frontierDelay, frontierDuration) = when {
+                branch.inherited -> 0 to 0
+                isFirstSpawn.value -> forkDelay to if (branch.syncAtNode) 340 else 380
+                mergingNow -> mergeDelay to if (branch.id.startsWith("parallel:")) 360 else 380
+                else -> {
+                    val delta = (span - prevSpan).roundToInt().coerceAtLeast(1)
+                    extendDelay to incrementalGrowthDurationMs(delta)
+                }
+            }
+            branchFrontier[branch.id] = rememberFrontierProgress(
+                target = span,
+                delay = frontierDelay,
+                duration = frontierDuration,
+                initial = if (branch.inherited) span else 0f,
+                snap = branch.inherited,
+            )
+            // 初次打开已完成的历史直接随整体轨迹呈现；实时运行中转为汇合时按外→内错峰画出合拢段。
+            if (mergingNow) {
+                joins[branch.id] = rememberTraceProgress(
+                    delay = mergeDelay,
+                    duration = if (branch.id.startsWith("parallel:")) 360 else 380,
+                )
+            }
+            // 运行中的持续流光延迟到分叉完成大部分生长后再淡入，避免与线头光斑重叠。
+            val shimmerDelay = remember { schedule.shimmerDelays[branch.id] ?: 260 }
+            shimmerAlpha[branch.id] = if (branch.inherited) {
+                remember { mutableFloatStateOf(1f) }
+            } else {
+                rememberTraceProgress(delay = shimmerDelay, duration = 320, initial = 0f)
+            }
+            SideEffect {
+                isFirstSpawn.value = false
+                prevSpan = span
             }
         }
     }
@@ -208,12 +261,28 @@ private fun rememberTrajectoryReveal(
     entries.forEachIndexed { index, entry ->
         val id = trajectoryRowKey(index, entry)
         key(id) {
-            val delay = remember { if (opened[0]) 0 else (index * 12).coerceAtMost(100) }
-            rows[id] = RowReveal(rememberTraceProgress(delay, 220), rememberTraceProgress(delay + 20, 240))
+            val textDelay = remember { schedule.rowTextDelays[id] ?: 0 }
+            val nodeDelay = remember { schedule.rowNodeDelays[id] ?: 0 }
+            rows[id] = RowReveal(
+                text = rememberTraceProgress(textDelay, 240),
+                node = rememberTraceProgress(nodeDelay, 220),
+                // 运行态脉冲滞后节点绽放 170ms 接入，避免节点刚出现时脉冲圈突兀闪出。
+                pulse = rememberTraceProgress(nodeDelay + 170, 160),
+            )
         }
     }
-    SideEffect { if (entries.isNotEmpty()) opened[0] = true }
-    return TrajectoryReveal(rememberTraceProgress(0, 340), rows, branchProgress, joins)
+    val stemFrontier = rememberFrontierProgress(
+        target = entries.size.toFloat(),
+        delay = 0,
+        duration = schedule.stemDurationMs,
+        initial = 0f,
+    )
+    SideEffect {
+        if (entries.isNotEmpty()) {
+            holder.snapshot = nextSnapshot
+        }
+    }
+    return TrajectoryReveal(stemFrontier, rows, branchFrontier, joins, shimmerAlpha)
 }
 
 @Composable
@@ -221,7 +290,30 @@ private fun rememberTraceProgress(delay: Int, duration: Int, initial: Float = 0f
     val progress = remember { Animatable(initial) }
     LaunchedEffect(progress) {
         // Animatable 遵循系统动画时长缩放，关闭动画时直接跳到完整轨迹。
-        progress.animateTo(1f, tween(duration, delayMillis = delay, easing = TrajectoryEaseOut))
+        if (!ValueAnimator.areAnimatorsEnabled() || duration <= 0) {
+            progress.snapTo(1f)
+        } else {
+            progress.animateTo(1f, tween(duration, delayMillis = delay, easing = TrajectoryEaseOut))
+        }
+    }
+    return progress.asState()
+}
+
+@Composable
+private fun rememberFrontierProgress(
+    target: Float,
+    delay: Int,
+    duration: Int,
+    initial: Float = 0f,
+    snap: Boolean = false,
+): State<Float> {
+    val progress = remember { Animatable(initial) }
+    LaunchedEffect(target) {
+        if (snap || !ValueAnimator.areAnimatorsEnabled() || duration <= 0) {
+            progress.snapTo(target)
+        } else {
+            progress.animateTo(target, tween(duration, delayMillis = delay, easing = TrajectoryEaseOut))
+        }
     }
     return progress.asState()
 }
@@ -288,11 +380,13 @@ private fun AgentActivityRecord(
                     rowIndex = index,
                     rowReveal = rowReveal.text,
                     nodeReveal = rowReveal.node,
-                    stemReveal = reveal.stem,
-                    rowCount = entries.size,
+                    pulseReveal = rowReveal.pulse,
+                    stemFrontier = reveal.stemFrontier,
+                    activeTurn = active,
                     flow = liveMotion,
-                    branchReveal = reveal.branches,
+                    branchFrontier = reveal.branchFrontier,
                     joins = reveal.joins,
+                    shimmerAlpha = reveal.shimmerAlpha,
                     stopped = stopped,
                     hasPrevious = index > 0,
                     hasNext = index < entries.lastIndex,

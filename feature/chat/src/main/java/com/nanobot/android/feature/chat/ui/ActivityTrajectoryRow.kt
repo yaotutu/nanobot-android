@@ -1,6 +1,7 @@
 package com.nanobot.android.feature.chat.ui
 
 import android.animation.ValueAnimator
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -31,8 +33,16 @@ import kotlin.math.sin
 
 // 同一条支线的节点、连线与子代理图标使用一致的颜色。
 private val TrajectoryBranchColors = listOf(Color(0xFFE7862D), Color(0xFF27838A), Color(0xFF7778AE), Color(0xFFC06C35))
+private val TrajectoryHighlightLight = listOf(Color(0xFFFBCB89), Color(0xFF8EDCD8), Color(0xFFC0C1EE), Color(0xFFF5BA85))
+private val TrajectoryHighlightDark = listOf(Color(0xFFFFF3DF), Color(0xFFBCEEEB), Color(0xFFDCDCF9), Color(0xFFFDE6C4))
+private val TrajectoryColorEase = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 
 internal fun trajectoryBranchColor(lane: Int): Color = TrajectoryBranchColors[lane % TrajectoryBranchColors.size]
+
+private fun trajectoryBranchHighlight(lane: Int, dark: Boolean): Color {
+    val palette = if (dark) TrajectoryHighlightDark else TrajectoryHighlightLight
+    return palette[lane % palette.size]
+}
 
 /** 绘制与工具行同高的轨迹，详情换行或放大字体后，节点仍与标题对齐。 */
 @Composable
@@ -40,11 +50,13 @@ internal fun ActivityTrajectoryRow(
     rowIndex: Int,
     rowReveal: State<Float>,
     nodeReveal: State<Float>,
-    stemReveal: State<Float>,
-    rowCount: Int,
+    pulseReveal: State<Float>,
+    stemFrontier: State<Float>,
+    activeTurn: Boolean,
     flow: State<Float>?,
-    branchReveal: Map<String, State<Float>>,
+    branchFrontier: Map<String, State<Float>>,
     joins: Map<String, State<Float>>,
+    shimmerAlpha: Map<String, State<Float>>,
     stopped: Boolean,
     hasPrevious: Boolean,
     hasNext: Boolean,
@@ -58,27 +70,43 @@ internal fun ActivityTrajectoryRow(
     content: @Composable () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    val dark = colors.surface.red < 0.5f
     val rail = colors.outlineVariant
+    val containerBg = colors.surfaceContainerHigh
     // 用固定语义色区分相邻的任务轨道，避免动态主题把几个分支映射为近似色。
     val branchColors = TrajectoryBranchColors
-    val stoppedColor = if (colors.surface.red > 0.5f) Color(0xFFAD450B) else Color(0xFFFBCB89)
+    val accent = Color(if (dark) 0xFFF4A949 else 0xFFEF8E30)
+    val accentHighlight = Color(if (dark) 0xFFFFF3DF else 0xFFFBCB89)
+    val stoppedColor = if (dark) Color(0xFFFBCB89) else Color(0xFFAD450B)
     fun TrajectoryRail.tint(): Color = when (outcome) {
         TrajectoryOutcome.Error -> colors.error
         TrajectoryOutcome.Stopped -> stoppedColor
         // 连续经过主线事件时，颜色仍取边自身的 lane，而非当前节点的 -1。
         else -> trajectoryBranchColor(this.lane)
     }
+    fun TrajectoryRail.highlight(): Color = when (outcome) {
+        TrajectoryOutcome.Error -> colors.error
+        TrajectoryOutcome.Stopped -> accentHighlight
+        else -> trajectoryBranchHighlight(this.lane, dark)
+    }
     val currentRail = rails.firstOrNull { it.lane == lane }
     val mergeRail = rails.firstOrNull { it.lane == mergeLane }
-    val node = when {
+    val nodeTarget = when {
         failed -> colors.error
         mergeRail != null -> mergeRail.tint()
         currentRail != null -> currentRail.tint()
         diamond -> branchColors.first()
         else -> colors.onSurfaceVariant
     }
+    // 节点状态切换（如运行转失败）使用 260ms 平滑过渡，与 WebUI .trajectory-node-shape 对齐。
+    val node by animateColorAsState(
+        targetValue = nodeTarget,
+        animationSpec = tween(260, easing = TrajectoryColorEase),
+        label = "trajectory node color",
+    )
     val pathMeasure = remember { PathMeasure() }
     val visiblePath = remember { Path() }
+    val cometPath = remember { Path() }
     Box(Modifier.fillMaxWidth()) {
         Box(Modifier.padding(start = 59.dp).graphicsLayer {
             // 正文只改透明度，行高和节点坐标在入场期间保持稳定。
@@ -122,27 +150,100 @@ internal fun ActivityTrajectoryRow(
                 pathMeasure.getSegment(0f, pathMeasure.length * fraction, visiblePath, true)
                 return visiblePath
             }
+            // 线头生长拖尾光斑：仅在当前前沿行绘制外层柔光 + 内层亮芯，并在收尾前自然淡出。
+            fun drawCometTip(
+                path: Path,
+                fraction: Float,
+                tint: Color,
+                highlight: Color,
+                peakOpacity: Float,
+            ) {
+                if (fraction <= 0.01f || fraction >= 0.99f) return
+                pathMeasure.setPath(path, false)
+                val total = pathMeasure.length
+                if (total < 4.dp.toPx()) return
+                val head = total * fraction
+                val envelope = when {
+                    fraction < 0.16f -> fraction / 0.16f
+                    fraction < 0.54f -> 1f - 0.15f * ((fraction - 0.16f) / 0.38f)
+                    else -> 0.85f * (1f - (fraction - 0.54f) / 0.46f)
+                }.coerceIn(0f, 1f)
+                if (envelope <= 0.02f) return
+                val bloomLen = (total * 0.74f).coerceIn(9.dp.toPx(), 30.dp.toPx())
+                val coreLen = (total * 0.34f).coerceIn(4.dp.toPx(), 12.dp.toPx())
+                cometPath.reset()
+                if (pathMeasure.getSegment((head - bloomLen).coerceAtLeast(0f), head, cometPath, true)) {
+                    drawPath(
+                        cometPath,
+                        tint.copy(alpha = peakOpacity * 0.58f * envelope),
+                        style = Stroke(3.2.dp.toPx(), cap = StrokeCap.Round),
+                    )
+                }
+                cometPath.reset()
+                if (pathMeasure.getSegment((head - coreLen).coerceAtLeast(0f), head, cometPath, true)) {
+                    drawPath(
+                        cometPath,
+                        highlight.copy(alpha = peakOpacity * 0.94f * envelope),
+                        style = Stroke(1.65.dp.toPx(), cap = StrokeCap.Round),
+                    )
+                }
+            }
             fun TrajectoryRail.progress(): Float =
-                rowProgress(branchReveal[id]?.value ?: 1f, rowIndex)
+                ((branchFrontier[id]?.value ?: Float.POSITIVE_INFINITY) - (rowIndex - firstRow)).coerceIn(0f, 1f)
             fun TrajectoryRail.forksHere(): Boolean = !inherited && firstRow == rowIndex
             fun TrajectoryRail.mergesHere(): Boolean = merges && lastRow == rowIndex
 
-            val stemFraction = (stemReveal.value * rowCount - rowIndex).coerceIn(0f, 1f)
+            val stemFraction = (stemFrontier.value - rowIndex).coerceIn(0f, 1f)
             if (bottom > top && stemFraction > 0f) {
-                drawLine(
-                    rail, Offset(spineX, top), Offset(spineX, top + (bottom - top) * stemFraction), stroke.width,
-                )
+                val trunkEndY = top + (bottom - top) * stemFraction
+                drawLine(rail, Offset(spineX, top), Offset(spineX, trunkEndY), stroke.width)
+                if (stemFraction in 0.01f..0.99f) {
+                    val cometSpan = (bottom - top).coerceAtLeast(1f)
+                    val envelope = when {
+                        stemFraction < 0.16f -> stemFraction / 0.16f
+                        stemFraction < 0.54f -> 1f - 0.15f * ((stemFraction - 0.16f) / 0.38f)
+                        else -> 0.85f * (1f - (stemFraction - 0.54f) / 0.46f)
+                    }.coerceIn(0f, 1f)
+                    val trunkPeak = (if (activeTurn) 0.68f else 0.34f) * envelope
+                    if (trunkPeak > 0.01f) {
+                        val bloomTail = (cometSpan * 0.74f).coerceIn(9.dp.toPx(), 30.dp.toPx())
+                        val coreTail = (cometSpan * 0.34f).coerceIn(4.dp.toPx(), 12.dp.toPx())
+                        val trunkTint = if (activeTurn) accent else rail
+                        val trunkHighlight = if (activeTurn) accentHighlight else colors.onSurfaceVariant
+                        drawLine(
+                            trunkTint.copy(alpha = trunkPeak * 0.58f),
+                            Offset(spineX, (trunkEndY - bloomTail).coerceAtLeast(top)),
+                            Offset(spineX, trunkEndY),
+                            3.2.dp.toPx(),
+                            StrokeCap.Round,
+                        )
+                        drawLine(
+                            trunkHighlight.copy(alpha = trunkPeak * 0.94f),
+                            Offset(spineX, (trunkEndY - coreTail).coerceAtLeast(top)),
+                            Offset(spineX, trunkEndY),
+                            1.65.dp.toPx(),
+                            StrokeCap.Round,
+                        )
+                    }
+                }
             }
             val phase = flow?.value
-            fun drawFlow(path: Path, tint: Color, center: Float) {
+            fun drawFlow(path: Path, tint: Color, center: Float, gate: Float = 1f) {
+                if (gate <= 0.01f) return
                 // 同一分支的所有行共用光带位置。外层柔光与内层亮芯沿同一段曲线移动。
                 val spread = 17.dp.toPx()
                 drawPath(path, Brush.verticalGradient(
-                    listOf(tint.copy(alpha = 0f), tint.copy(alpha = 0.40f), tint.copy(alpha = 0f)),
+                    listOf(tint.copy(alpha = 0f), tint.copy(alpha = 0.40f * gate), tint.copy(alpha = 0f)),
                     center - spread, center + spread,
                 ), style = Stroke(4.dp.toPx(), cap = StrokeCap.Round))
                 drawPath(path, Brush.verticalGradient(
-                    listOf(tint.copy(alpha = 0f), tint, Color.White.copy(alpha = 0.88f), tint, tint.copy(alpha = 0f)),
+                    listOf(
+                        tint.copy(alpha = 0f),
+                        tint.copy(alpha = gate),
+                        Color.White.copy(alpha = 0.88f * gate),
+                        tint.copy(alpha = gate),
+                        tint.copy(alpha = 0f),
+                    ),
                     center - spread * 0.78f, center + spread * 0.78f,
                 ), style = Stroke(1.7.dp.toPx(), cap = StrokeCap.Round))
             }
@@ -164,13 +265,21 @@ internal fun ActivityTrajectoryRow(
                             pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 2.5.dp.toPx())))
                     } else stroke
                     val color = branch.tint()
+                    val branchHighlight = branch.highlight()
                     val segment = visibleSegment(path, fraction)
                     drawPath(segment, color.copy(alpha = 0.80f), style = branchStroke)
+                    if (!branch.inherited) {
+                        val tipPeak = if (branch.syncAtNode) 0.82f else 0.86f
+                        drawCometTip(path, fraction, color, branchHighlight, tipPeak)
+                        if (branch.mergesHere() && join in 0.01f..0.99f && fraction >= 0.99f) {
+                            drawCometTip(path, join, color, branchHighlight, tipPeak)
+                        }
+                    }
                     if (branch.outcome == TrajectoryOutcome.Open && phase != null) {
                         val offset = (phase + 1f - (branch.lane * 0.14f) % 1f) % 1f
                         val rows = branch.lastRow - branch.firstRow + 1
                         val head = offset * (rows + 0.8f) - 0.4f - (rowIndex - branch.firstRow)
-                        drawFlow(segment, color, head * size.height)
+                        drawFlow(segment, color, head * size.height, shimmerAlpha[branch.id]?.value ?: 1f)
                     }
                     if (branch.outcome == TrajectoryOutcome.Stopped && rowIndex == branch.lastRow && fraction >= 1f) {
                         val y = if (endsAtNode) nodeY else bottom - 2.dp.toPx()
@@ -202,15 +311,35 @@ internal fun ActivityTrajectoryRow(
                     val center = top - 18.dp.toPx() + phase * (bottom - top + 36.dp.toPx())
                     drawFlow(visibleSegment(lanePath(x, false, false), fraction), node, center)
                 }
-                val pulse = sin(phase * Math.PI).toFloat()
-                drawCircle(node.copy(alpha = 0.25f * pulse), (5f + 3f * pulse).dp.toPx(), nodeCenter)
+                // 脉冲相位对齐 WebUI trajectory-pulse：16% 处达到峰值 0.56，80% 扩散至 1.9x 淡出。
+                val pulseGate = pulseReveal.value
+                if (pulseGate > 0.01f) {
+                    val pulseAlpha = when {
+                        phase < 0.16f -> (phase / 0.16f) * 0.56f
+                        phase < 0.80f -> 0.56f * (1f - (phase - 0.16f) / 0.64f)
+                        else -> 0f
+                    } * pulseGate
+                    val pulseScale = when {
+                        phase < 0.16f -> 0.88f + (1.02f - 0.88f) * (phase / 0.16f)
+                        phase < 0.80f -> 1.02f + (1.90f - 1.02f) * ((phase - 0.16f) / 0.64f)
+                        else -> 1.90f
+                    }
+                    if (pulseAlpha > 0.01f) {
+                        drawCircle(
+                            node.copy(alpha = pulseAlpha),
+                            radius = 3.3.dp.toPx() * pulseScale,
+                            center = nodeCenter,
+                            style = Stroke(1.2.dp.toPx()),
+                        )
+                    }
+                }
             }
             if (bloom <= 0f) return@Canvas
-            val radius = 3.dp.toPx() * (0.72f + 0.28f * bloom)
+            val radius = 3.dp.toPx() * (0.5f + 0.5f * bloom)
             val nodeColor = node.copy(alpha = node.alpha * bloom)
             when {
                 mergeLane != null -> {
-                    drawCircle(colors.surface, radius * 1.35f, nodeCenter)
+                    drawCircle(containerBg, radius * 1.35f, nodeCenter)
                     drawCircle(nodeColor, radius * 1.35f, nodeCenter, style = stroke)
                     drawCircle(nodeColor, radius * 0.48f, nodeCenter)
                 }
@@ -222,7 +351,7 @@ internal fun ActivityTrajectoryRow(
                     close()
                 }, nodeColor)
                 hollow -> {
-                    drawCircle(colors.surface.copy(alpha = bloom), radius, nodeCenter)
+                    drawCircle(containerBg.copy(alpha = bloom), radius, nodeCenter)
                     drawCircle(nodeColor, radius, nodeCenter, style = stroke)
                 }
                 else -> drawCircle(nodeColor, radius, nodeCenter)
