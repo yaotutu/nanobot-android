@@ -1,10 +1,18 @@
 package com.nanobot.android.feature.chat.ui
 
+import com.nanobot.android.core.designsystem.NanobotMotion
+import com.nanobot.android.core.designsystem.NanobotThemeDefaults
 import com.nanobot.android.feature.chat.R
 import com.nanobot.android.feature.chat.media.MessageReader
 import com.nanobot.android.feature.chat.timeline.MessageAction
 import android.content.ClipData
 import android.content.ClipboardManager
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -23,6 +31,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckBox
 import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
 import androidx.compose.material.icons.rounded.Close
@@ -34,6 +43,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,15 +65,15 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.nanobot.android.core.designsystem.NanobotThemeDefaults
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
+import kotlinx.coroutines.delay
 
 /** 受控的 Markdown 块模型；只覆盖聊天正文已确认的首阶段能力，不执行 HTML 或脚本。 */
 internal sealed interface MarkdownBlock {
@@ -344,11 +354,62 @@ private fun MarkdownListItem(block: MarkdownBlock.ListItem) {
     }
 }
 
+/**
+ * 对齐 WebUI MorphCopyIcon 的带状态反馈复制按钮。
+ *
+ * 点击后立即切为翠绿 `✓` 并在 1600ms 后自动复位；供代码块右上角与回复底部共用。
+ */
+@Composable
+internal fun CopyFeedbackIconButton(
+    onCopy: () -> Unit,
+    modifier: Modifier = Modifier,
+    iconSize: Dp = 17.dp,
+    tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+) {
+    var copied by remember { mutableStateOf(false) }
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(1600L)
+            copied = false
+        }
+    }
+    IconButton(
+        onClick = {
+            onCopy()
+            copied = true
+        },
+        modifier = modifier,
+    ) {
+        val statusColors = NanobotThemeDefaults.statusColors
+        AnimatedContent(
+            targetState = copied,
+            transitionSpec = {
+                (fadeIn(NanobotMotion.effectsFast()) + scaleIn(
+                    animationSpec = NanobotMotion.spatialFast(),
+                    initialScale = 0.72f,
+                )) togetherWith (fadeOut(NanobotMotion.effectsFast()) + scaleOut(
+                    animationSpec = NanobotMotion.spatialFast(),
+                    targetScale = 0.72f,
+                ))
+            },
+            label = "copy-feedback-icon",
+        ) { isCopied ->
+            Icon(
+                imageVector = if (isCopied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
+                contentDescription = stringResource(if (isCopied) R.string.copied else R.string.copy),
+                modifier = Modifier.size(iconSize),
+                tint = if (isCopied) statusColors.success else tint,
+            )
+        }
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MarkdownCodeBlock(block: MarkdownBlock.Code) {
     val context = LocalContext.current
     val clipboard = remember(context) { context.getSystemService(ClipboardManager::class.java) }
+    val contentColors = NanobotThemeDefaults.contentColors
     val lines = remember(block.content) { block.content.lines() }
     var expanded by rememberSaveable(block.content) { mutableStateOf(lines.size <= 18) }
     var menuOpen by remember(block.content) { mutableStateOf(false) }
@@ -356,6 +417,10 @@ private fun MarkdownCodeBlock(block: MarkdownBlock.Code) {
     var detailOpen by rememberSaveable(block.content) { mutableStateOf(false) }
     val visibleLines = if (expanded) lines else lines.take(18)
     val visibleContent = visibleLines.joinToString("\n")
+    val highlightedCode = remember(visibleContent, block.language, contentColors) {
+        highlightCodeSyntax(visibleContent, block.language, contentColors)
+    }
+    val languageLabel = block.language?.trim()?.lowercase()?.takeIf(String::isNotBlank)
     val codeTextStyle =
         MaterialTheme.typography.bodyMedium.copy(
             fontFamily = FontFamily.Monospace,
@@ -374,23 +439,23 @@ private fun MarkdownCodeBlock(block: MarkdownBlock.Code) {
                         menuOpen = true
                     },
                 ),
-            // 代码块采用 surfaceContainerLow + 细描边与 16dp 圆角，在正文中形成清晰的阅读边界。
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            shape = RoundedCornerShape(16.dp),
+            // 对齐 WebUI CodeBlock：18dp 柔和圆角与清透中性容器底，默认不显示行号以留足窄屏阅读宽度。
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            shape = RoundedCornerShape(18.dp),
             border = BorderStroke(
                 1.dp,
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
             ),
         ) {
             Column {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp),
+                    modifier = Modifier.fillMaxWidth().padding(start = 16.dp, top = 4.dp, end = 4.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = block.language ?: stringResource(R.string.markdown_code),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        text = languageLabel.orEmpty(),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
                         style = MaterialTheme.typography.labelMedium,
                     )
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -401,10 +466,9 @@ private fun MarkdownCodeBlock(block: MarkdownBlock.Code) {
                                 style = MaterialTheme.typography.labelSmall,
                             )
                         }
-                        // 长按菜单适合高级操作，但复制代码是高频动作；显式按钮提升可发现性，
-                        // 且仍复用系统剪贴板，不引入新的消息状态或业务副作用。
-                        IconButton(
-                            onClick = {
+                        // 复制后切为翠绿 ✓ 反馈，与 WebUI CodeBlock MorphCopyIcon 体验保持一致。
+                        CopyFeedbackIconButton(
+                            onCopy = {
                                 runCatching {
                                     clipboard?.setPrimaryClip(
                                         ClipData.newPlainText("code", block.content)
@@ -412,43 +476,28 @@ private fun MarkdownCodeBlock(block: MarkdownBlock.Code) {
                                 }
                             },
                             modifier = Modifier.size(40.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.ContentCopy,
-                                contentDescription = stringResource(R.string.copy),
-                                modifier = Modifier.size(18.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+                            iconSize = 17.dp,
+                        )
                     }
                 }
-                Row(
+                Box(
                     modifier =
                         Modifier.fillMaxWidth()
                             .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.Top,
+                            .padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 14.dp),
                 ) {
-                    // 行号和代码共用同一字体与行高，保证滚动、展开和流式追加时逐行对齐。
-                    // 行号只承担扫描定位，不参与复制，因此使用低对比色并与正文分列渲染。
                     Text(
-                        text = visibleLines.indices.joinToString("\n") { index -> "${index + 1}" },
-                        modifier = Modifier.width(28.dp),
-                        color = MaterialTheme.colorScheme.outline,
-                        style = codeTextStyle,
-                        textAlign = TextAlign.End,
-                        softWrap = false,
-                    )
-                    Text(
-                        text = visibleContent,
+                        text = highlightedCode,
                         color = MaterialTheme.colorScheme.onSurface,
                         style = codeTextStyle,
                         softWrap = false,
                     )
                 }
                 if (lines.size > 18) {
-                    TextButton(onClick = { expanded = !expanded }) {
+                    TextButton(
+                        onClick = { expanded = !expanded },
+                        modifier = Modifier.padding(start = 8.dp, bottom = 4.dp),
+                    ) {
                         Text(
                             if (expanded) stringResource(R.string.collapse)
                             else stringResource(R.string.expand)

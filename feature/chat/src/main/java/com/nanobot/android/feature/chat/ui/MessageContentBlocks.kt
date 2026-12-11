@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -405,6 +406,21 @@ internal fun AssistantTimelineMessage(
                     strokeWidth = 1.8.dp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            } else if (hasContent && structuredError == null) {
+                // 对齐 WebUI MessageCopyButton：回复完成后在左下方提供轻量单键复制（带翠绿 ✓ 反馈），
+                // 避免高频复制动作每次都要长按唤起悬浮菜单；负向水平偏移让图标左缘对齐正文。
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Start,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CopyFeedbackIconButton(
+                        onCopy = { copyText(message.content) },
+                        modifier = Modifier.offset(x = (-10).dp).size(40.dp),
+                        iconSize = 16.dp,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                    )
+                }
             }
         }
 

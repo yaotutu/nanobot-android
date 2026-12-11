@@ -132,10 +132,10 @@ data class NanobotStatusColors(
 )
 
 /**
- * 对齐官方 WebUI `tokens.css` 的内容级语义色（青绿链接、暖橙行内引用高亮、Diff 增删前背景）。
+ * 对齐官方 WebUI `tokens.css` 的内容级语义色（链接、行内引用高亮、Diff 增删色与五色语法高亮）。
  *
- * 当全局 `primary` 切换为 WebUI 中性炭黑/近白后，正文链接与引用高亮不能跟着变成黑灰字，
- * 因此在这里独立声明，供 Markdown、代码块与文件对比等阅读组件消费。
+ * 将阅读文档与代码块着色集中在此处，保证浅/深色切换时代码、链接与 Diff 的语义对比度
+ * 与官方 WebUI 保持一致，避免不同页面各自硬编码高亮色板。
  */
 @Immutable
 data class NanobotContentColors(
@@ -145,6 +145,13 @@ data class NanobotContentColors(
     val diffAddedForeground: Color,
     val diffDeleted: Color,
     val diffDeletedForeground: Color,
+    // 以下 5 个语法角色严格对应 WebUI tokens.css 中的 --code-comment / --code-string /
+    // --code-keyword / --code-function / --code-property。
+    val codeComment: Color,
+    val codeString: Color,
+    val codeKeyword: Color,
+    val codeFunction: Color,
+    val codeProperty: Color,
 )
 
 private val LightStatusColors = NanobotStatusColors(
@@ -176,6 +183,11 @@ internal val LightContentColors = NanobotContentColors(
     diffAddedForeground = Color(0xFF047857),
     diffDeleted = Color(0x17F43F5E),
     diffDeletedForeground = Color(0xFFBE123C),
+    codeComment = Color(0xFF62626B),
+    codeString = Color(0xFF207781),
+    codeKeyword = Color(0xFFAD450B),
+    codeFunction = Color(0xFF50598E),
+    codeProperty = Color(0xFF69513E),
 )
 
 internal val DarkContentColors = NanobotContentColors(
@@ -185,6 +197,11 @@ internal val DarkContentColors = NanobotContentColors(
     diffAddedForeground = Color(0xFF6EE7B7),
     diffDeleted = Color(0x1CFDA4AF),
     diffDeletedForeground = Color(0xFFFDA4AF),
+    codeComment = Color(0xFFB0AFB5),
+    codeString = Color(0xFF91D6DE),
+    codeKeyword = Color(0xFFF4A949),
+    codeFunction = Color(0xFFC6C9E4),
+    codeProperty = Color(0xFFD4B799),
 )
 
 /**

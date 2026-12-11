@@ -30,13 +30,19 @@ class Material3ThemeTokensTest {
         assertEquals(Color(0xFF2C2E33), NanobotDarkColorScheme.surfaceContainer)
         assertEquals(Color(0xFF32343A), NanobotDarkColorScheme.surfaceContainerHigh)
 
-        // 青绿次强调、内容链接及行内引用高亮持续保持 WebUI 语义色，绝不退回模板紫或旧冷钴蓝。
+        // 青绿次强调、内容链接、行内引用及五色语法高亮保持 WebUI 语义色，绝不退回模板紫或旧冷钴蓝。
         assertEquals(Color(0xFF1E757F), NanobotLightColorScheme.tertiary)
         assertEquals(Color(0xFF91D6DE), NanobotDarkColorScheme.tertiary)
         assertEquals(Color(0xFF207781), LightContentColors.link)
         assertEquals(Color(0xFFAD450B), LightContentColors.inlineHighlight)
+        assertEquals(Color(0xFFAD450B), LightContentColors.codeKeyword)
+        assertEquals(Color(0xFF207781), LightContentColors.codeString)
+        assertEquals(Color(0xFF50598E), LightContentColors.codeFunction)
         assertEquals(Color(0xFF91D6DE), DarkContentColors.link)
         assertEquals(Color(0xFFEF8E30), DarkContentColors.inlineHighlight)
+        assertEquals(Color(0xFFF4A949), DarkContentColors.codeKeyword)
+        assertEquals(Color(0xFF91D6DE), DarkContentColors.codeString)
+        assertEquals(Color(0xFFC6C9E4), DarkContentColors.codeFunction)
 
         assertNotEquals(Color(0xFF6750A4), NanobotLightColorScheme.primary)
         assertNotEquals(Color(0xFF2B5BB8), NanobotLightColorScheme.primary)
