@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 来源：nanobot WebUI icons/index.tsx ComposerStopIcon（24x24 圆润方角停止块，供 Compose tint 着色）。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M12.76 7.5c1.44 0 2.16 0 2.69 0.32a2.2 2.2 0 0 1 0.73 0.73c0.32 0.53 0.32 1.25 0.32 2.69L16.5 12.76c0 1.44 0 2.16-0.32 2.69a2.2 2.2 0 0 1-0.73 0.73c-0.53 0.32-1.25 0.32-2.69 0.32L11.24 16.5c-1.44 0-2.16 0-2.69-0.32a2.2 2.2 0 0 1-0.73-0.73c-0.32-0.53-0.32-1.25-0.32-2.69L7.5 11.24c0-1.44 0-2.16 0.32-2.69a2.2 2.2 0 0 1 0.73-0.73c0.53-0.32 1.25-0.32 2.69-0.32Z" />
+</vector>

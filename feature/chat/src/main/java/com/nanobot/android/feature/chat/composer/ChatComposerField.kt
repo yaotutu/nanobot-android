@@ -23,11 +23,9 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.Image
-import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -44,6 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -195,22 +194,14 @@ internal fun AttachmentMenuButton(
             shape = CircleShape,
             color = Color.Transparent,
         ) {
-            // 外层维持 48dp 触控热区，内层使用 36dp 柔和圆底提升输入胶囊左侧按钮的触感。
+            // 对齐 WebUI 左侧附件按钮：去掉多余圆底噪点，仅保留纯净 48dp 触控热区与中性“+”号图标。
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Surface(
-                    modifier = Modifier.size(36.dp),
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                ) {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Icon(
-                            Icons.Rounded.Add,
-                            contentDescription = stringResource(R.string.add_attachment),
-                            modifier = Modifier.size(20.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
+                Icon(
+                    Icons.Rounded.Add,
+                    contentDescription = stringResource(R.string.add_attachment),
+                    modifier = Modifier.size(22.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
 
@@ -356,13 +347,13 @@ internal fun ComposerPrimaryActionButton(
         // “停止”语义和 disabled 状态，测试与读屏都能感知请求已经进入 pending。
         modifier = Modifier.size(48.dp).semantics { contentDescription = actionDescription },
         shape = CircleShape,
-        // 外层透明 Surface 保留完整 48dp 点击与涟漪区域，内部视觉圆只占 40dp，
-        // 因而输入胶囊更轻巧，同时不会牺牲无障碍触控尺寸。
+        // 外层透明 Surface 保留完整 48dp 点击与涟漪区域，内部视觉圆对齐 WebUI h-9 w-9（36dp），
+        // 让输入栏更精致轻巧且不牺牲无障碍触控面积。
         color = Color.Transparent,
     ) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Surface(
-                modifier = Modifier.size(40.dp),
+                modifier = Modifier.size(36.dp),
                 shape = CircleShape,
                 color = targetColor,
             ) {
@@ -388,16 +379,17 @@ internal fun ComposerPrimaryActionButton(
                                     color = sendContentColor,
                                 )
                             ComposerActionVisualState.Stop ->
+                                // 使用 WebUI ComposerStopIcon 圆润方角图标，区别于一般播放器方块。
                                 Icon(
-                                    Icons.Rounded.Stop,
+                                    painter = painterResource(R.drawable.ic_webui_composer_stop),
                                     contentDescription = null,
                                     modifier = Modifier.size(20.dp),
                                     tint = sendContentColor,
                                 )
                             ComposerActionVisualState.Send ->
-                                // 纸飞机和“回到底部”的下箭头具有不同轮廓，降低两个右侧动作的导航歧义。
+                                // 使用 WebUI ComposerSendIcon 向上箭头，替代与品牌气质不符的纸飞机图标。
                                 Icon(
-                                    Icons.AutoMirrored.Rounded.Send,
+                                    painter = painterResource(R.drawable.ic_webui_composer_send),
                                     contentDescription = null,
                                     modifier = Modifier.size(20.dp),
                                     tint = sendContentColor,

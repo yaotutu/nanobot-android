@@ -59,6 +59,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import com.nanobot.android.core.designsystem.NanobotThemeDefaults
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -287,7 +288,8 @@ private fun MarkdownQuote(text: String) {
             modifier =
                 Modifier.width(3.dp)
                     .heightIn(min = 28.dp)
-                    .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(2.dp))
+                    // 引用块竖线沿用 WebUI 中性边框色，避免随炭黑/近白主色显得生硬或反黑/反白。
+                    .background(MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(2.dp))
         )
         Text(
             text = inlineMarkdown(text),
@@ -600,9 +602,10 @@ private fun MarkdownImage(block: MarkdownBlock.Image, resolvedUrl: String) {
  */
 @Composable
 internal fun inlineMarkdown(text: String, styled: Boolean = true): AnnotatedString {
-    val primary = MaterialTheme.colorScheme.primary
+    // 链接复用 WebUI `--content-link` 青绿色（#207781 / #91D6DE），确保主色切为炭黑/近白后仍保持清晰可识别。
+    val linkColor = NanobotThemeDefaults.contentColors.link
     val codeBackground = MaterialTheme.colorScheme.surfaceContainerHighest
-    return remember(text, styled, primary, codeBackground) {
+    return remember(text, styled, linkColor, codeBackground) {
         buildAnnotatedString {
             var cursor = 0
             while (cursor < text.length) {
@@ -633,7 +636,7 @@ internal fun inlineMarkdown(text: String, styled: Boolean = true): AnnotatedStri
                 }
                 if (token.kind == InlineKind.LINK && token.url != null) {
                     pushLink(LinkAnnotation.Url(token.url))
-                    pushStyle(SpanStyle(color = primary, textDecoration = TextDecoration.Underline))
+                    pushStyle(SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline))
                     append(token.content)
                     pop()
                     pop()

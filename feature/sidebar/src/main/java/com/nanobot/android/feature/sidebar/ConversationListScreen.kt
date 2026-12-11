@@ -232,12 +232,12 @@ fun ConversationListDrawerContent(
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                // 新建会话收敛为带主色容器底的加号图标按钮并置于最右锚点，与左侧低频工具图标形成清晰主次区分。
+                // 新建会话采用清透中性容器底的加号按钮并置于最右锚点，遵循“大面积中性、小面积点睛”，避免顶部出现孤立暖色圆块。
                 FilledTonalIconButton(
                     onClick = onNewTopic,
                     colors = IconButtonDefaults.filledTonalIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                     ),
                 ) {
                     Icon(

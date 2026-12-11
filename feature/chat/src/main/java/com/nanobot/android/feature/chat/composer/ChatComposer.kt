@@ -99,6 +99,7 @@ internal fun HeroComposer(
         state = state,
         active = active,
         stopping = stopping,
+        isHero = true,
         slashCommands = slashCommands,
         skills = skills,
         cliApps = cliApps,
@@ -146,6 +147,7 @@ internal fun ConversationComposer(
         state = state,
         active = active,
         stopping = stopping,
+        isHero = false,
         slashCommands = slashCommands,
         skills = skills,
         cliApps = cliApps,
@@ -176,6 +178,7 @@ internal fun ComposerLayout(
     state: ComposerUiState,
     active: Boolean,
     stopping: Boolean = false,
+    isHero: Boolean = false,
     slashCommands: List<SlashCommand>,
     skills: List<SkillSummary>,
     cliApps: List<CliAppInfo>,
@@ -246,21 +249,21 @@ internal fun ComposerLayout(
     } else {
         MaterialTheme.colorScheme.surfaceContainerHigh
     }
-    val actionActive = stopButton || (sendEnabled && hasDraft)
-    val actionColor =
-        if (actionActive) {
-            MaterialTheme.colorScheme.primary
-        } else if (isLightSurface) {
-            MaterialTheme.colorScheme.surfaceContainerHigh
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerHighest
-        }
-    val actionContentColor =
-        if (actionActive) {
-            MaterialTheme.colorScheme.onPrimary
-        } else {
-            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.58f)
-        }
+    val actionActive = !stopButton && sendEnabled && hasDraft
+    // 方案 A 主操作配色：
+    // - 发送就绪：品牌暖橙圆形实底 + 纯白/深褐图标，承担整页交互焦点；
+    // - 停止运行：柔和品牌暖橙浅底 + 暖橙方块，让用户一眼识别当前回合处于运行中；
+    // - 禁用/空草稿：克制中性浅底，不喧宾夺主。
+    val actionColor = when {
+        stopButton -> MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+        actionActive -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
+    }
+    val actionContentColor = when {
+        stopButton -> MaterialTheme.colorScheme.primary
+        actionActive -> MaterialTheme.colorScheme.onPrimary
+        else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+    }
 
     Surface(
         modifier =
@@ -394,12 +397,13 @@ internal fun ComposerLayout(
                             // 测试标签只标记输入胶囊的真实视觉边界，用于验证会话按钮确实在其外侧；
                             // 不参与业务状态，也不会改变 TalkBack 的 contentDescription。
                             .testTag(CHAT_INPUT_CONTAINER_TEST_TAG),
-                    shape = RoundedCornerShape(28.dp),
+                    // 区分首页 Hero（26dp）与会话内（22dp）容器圆角，对齐 WebUI --radius-prominent / [22px] 比例。
+                    shape = RoundedCornerShape(if (isHero) 26.dp else 22.dp),
                     color = inputContainerColor,
                     border = BorderStroke(
                         1.dp,
                         MaterialTheme.colorScheme.outlineVariant.copy(
-                            alpha = if (isLightSurface) 0.7f else 0.5f,
+                            alpha = if (isLightSurface) 0.85f else 0.6f,
                         ),
                     ),
                     tonalElevation = 0.dp,
@@ -434,7 +438,7 @@ internal fun ComposerLayout(
                             sendEnabled = sendEnabled,
                             sending = state.sending,
                             stopping = stopping,
-                            // 悬浮输入胶囊右侧始终保留 40dp 圆形操作底座，通过容器色与动画状态明确传达可发送与运行状态。
+                            // 悬浮输入栏右侧保留 36dp 视觉圆底（外层保持 48dp 触控区），随状态在炭黑发送与柔和停止之间切换。
                             controlColor = actionColor,
                             sendColor = actionColor,
                             sendContentColor = actionContentColor,

@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!--
-        这些资源只服务于 Android View/启动窗口；Compose 内容的正式颜色仍由
-        core:designsystem 中的 Material 3 ColorScheme 统一提供。
+        这些资源只服务于 Android View/启动窗口；与方案 A 清透中性底与 Nanobot 品牌暖橙主色对齐，
+        进入 Compose 后由 core:designsystem 统一接管完整色板。
     -->
-    <color name="md3_light_background">#FFF9FAFB</color>
-    <color name="md3_light_primary">#FF415F91</color>
-    <color name="md3_dark_background">#FF151719</color>
-    <color name="md3_dark_primary">#FFAAC7FF</color>
+    <color name="md3_light_background">#FFFFFFFF</color>
+    <color name="md3_light_primary">#FFD46212</color>
+    <color name="md3_dark_background">#FF1E1F22</color>
+    <color name="md3_dark_primary">#FFF4A949</color>
     <!-- 桌面底板使用低饱和暖米白，衬托橙色猫脸并保留轮廓对比。 -->
     <color name="nanobot_launcher_background">#FFFFF3E4</color>
 </resources>

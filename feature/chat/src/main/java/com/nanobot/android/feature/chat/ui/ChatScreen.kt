@@ -72,10 +72,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nanobot.android.core.designsystem.dismissImeAfterTouch
-import com.nanobot.android.core.designsystem.NanobotEmptyState
 import com.nanobot.android.core.designsystem.NanobotErrorState
 import com.nanobot.android.core.designsystem.NanobotMotion
 import com.nanobot.android.core.designsystem.NanobotThemeDefaults
@@ -780,7 +780,7 @@ private fun ChatTimelineLoadingSkeleton(modifier: Modifier = Modifier) {
         Surface(
             modifier = Modifier.align(Alignment.End).fillMaxWidth(0.62f).height(70.dp),
             color = MaterialTheme.colorScheme.surfaceContainer,
-            shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 6.dp),
+            shape = RoundedCornerShape(18.dp),
         ) {}
         Surface(
             modifier = Modifier.fillMaxWidth(0.42f).height(14.dp),
@@ -825,7 +825,8 @@ private fun ChatLoadFailure(
 
 @Composable
 internal fun EmptyChat(modifier: Modifier = Modifier) {
-    // 常规高度下居中展示欢迎态；软键盘弹出压缩可视区域后允许垂直滚动，防止图标与文案被裁切。
+    // 常规高度下居中展示清晰的全彩 Nanobot 暖橙猫脸，去掉多余灰化处理，保留品牌温度；
+    // 软键盘弹出压缩可视区域后允许垂直滚动，防止图标与文案被裁切。
     BoxWithConstraints(modifier = modifier) {
         Box(
             modifier = Modifier
@@ -835,18 +836,30 @@ internal fun EmptyChat(modifier: Modifier = Modifier) {
                 .padding(vertical = 16.dp),
             contentAlignment = Alignment.Center,
         ) {
-            NanobotEmptyState(
-                title = stringResource(R.string.empty_title),
-                description = stringResource(R.string.empty_body),
-                icon = {
-                    Icon(
-                        painter = painterResource(DesignR.drawable.nanobot_mark),
-                        contentDescription = null,
-                        modifier = Modifier.size(36.dp),
-                        tint = Color.Unspecified,
-                    )
-                },
-            )
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Icon(
+                    painter = painterResource(DesignR.drawable.nanobot_mark),
+                    contentDescription = null,
+                    modifier = Modifier.size(64.dp),
+                    tint = Color.Unspecified,
+                )
+                Text(
+                    text = stringResource(R.string.empty_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center,
+                )
+                Text(
+                    text = stringResource(R.string.empty_body),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            }
         }
     }
 }

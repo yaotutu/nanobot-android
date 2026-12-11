@@ -8,30 +8,41 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Test
 
 /**
- * 锁定 Nanobot Android 在 Material 3 之上的增量令牌契约。
+ * 锁定 Nanobot Android 在 Material 3 之上对齐官方 WebUI 的令牌契约。
  *
- * 这些测试不渲染 UI，只验证主题入口不会悄悄退回模板紫色、旧品牌橙色、非 MD3 间距
- * 或不完整的 type scale。
+ * 这些测试不渲染 UI，只验证主题入口已彻底切换到官方 WebUI 暖中性/炭灰体系，
+ * 不会悄然退回模板紫色（#6750A4）或旧版冷钴蓝（#2B5BB8），同时保障间距与字阶完整。
  * 组件实际呈现由指定平板验收。
  */
 class Material3ThemeTokensTest {
     @Test
     fun colorSchemesUseTheNanobotBrandRoles() {
-        // 品牌主色使用冷钴蓝，浅色与深色分别使用同一 tonal palette 的不同角色并拉开 Surface 层次。
-        assertEquals(Color(0xFF2B5BB8), NanobotLightColorScheme.primary)
-        assertEquals(Color(0xFFADC6FF), NanobotDarkColorScheme.primary)
-        // 同时锁定背景和实际用于侧栏、搜索与输入的容器，避免后者退回模板默认色。
-        assertEquals(Color(0xFFF8F9FE), NanobotLightColorScheme.background)
-        assertEquals(Color(0xFFEAF0F8), NanobotLightColorScheme.surfaceContainer)
-        assertEquals(Color(0xFFE3E9F4), NanobotLightColorScheme.surfaceContainerHigh)
-        assertEquals(Color(0xFF111319), NanobotDarkColorScheme.background)
-        assertEquals(Color(0xFF1E232D), NanobotDarkColorScheme.surfaceContainer)
-        assertEquals(Color(0xFF262C38), NanobotDarkColorScheme.surfaceContainerHigh)
+        // 方案 A：清透中性画布搭配 Nanobot 品牌暖橙主色与 WebUI 青绿/琥珀点缀，兼顾品牌温度与高对比度。
+        assertEquals(Color(0xFFD46212), NanobotLightColorScheme.primary)
+        assertEquals(Color(0xFFFFF4E8), NanobotLightColorScheme.primaryContainer)
+        assertEquals(Color(0xFFF4A949), NanobotDarkColorScheme.primary)
+        assertEquals(Color(0xFF3A3129), NanobotDarkColorScheme.primaryContainer)
+        assertEquals(Color(0xFFFFFFFF), NanobotLightColorScheme.background)
+        assertEquals(Color(0xFFF6F6F8), NanobotLightColorScheme.surfaceContainerLow)
+        assertEquals(Color(0xFFF0F1F4), NanobotLightColorScheme.surfaceContainer)
+        assertEquals(Color(0xFFEBECEF), NanobotLightColorScheme.surfaceContainerHigh)
+        assertEquals(Color(0xFF1E1F22), NanobotDarkColorScheme.background)
+        assertEquals(Color(0xFF2C2E33), NanobotDarkColorScheme.surfaceContainer)
+        assertEquals(Color(0xFF32343A), NanobotDarkColorScheme.surfaceContainerHigh)
 
-        // Material 模板紫色和旧版 Nanobot 橙色都不应重新成为全局强调角色。
+        // 青绿次强调、内容链接及行内引用高亮持续保持 WebUI 语义色，绝不退回模板紫或旧冷钴蓝。
+        assertEquals(Color(0xFF1E757F), NanobotLightColorScheme.tertiary)
+        assertEquals(Color(0xFF91D6DE), NanobotDarkColorScheme.tertiary)
+        assertEquals(Color(0xFF207781), LightContentColors.link)
+        assertEquals(Color(0xFFAD450B), LightContentColors.inlineHighlight)
+        assertEquals(Color(0xFF91D6DE), DarkContentColors.link)
+        assertEquals(Color(0xFFEF8E30), DarkContentColors.inlineHighlight)
+
         assertNotEquals(Color(0xFF6750A4), NanobotLightColorScheme.primary)
-        assertNotEquals(Color(0xFFEF8E30), NanobotLightColorScheme.tertiary)
-        assertNotEquals(Color(0xFFEF8E30), NanobotDarkColorScheme.tertiary)
+        assertNotEquals(Color(0xFF2B5BB8), NanobotLightColorScheme.primary)
+        assertNotEquals(Color(0xFFADC6FF), NanobotDarkColorScheme.primary)
+        assertNotEquals(Color(0xFFF8F9FE), NanobotLightColorScheme.background)
+        assertNotEquals(Color(0xFF111319), NanobotDarkColorScheme.background)
     }
 
     @Test

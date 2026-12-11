@@ -20,97 +20,98 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * Nanobot Android 的固定浅色角色（Google Pixel / M3 Expressive 冷钴蓝与冷灰阶梯）。
+ * Nanobot Android 的默认浅色角色（方案 A：清透雪白中性底 + Nanobot 品牌暖橙主色 + WebUI 青绿点缀）。
  *
- * 相比旧版几乎全白无层次的灰色调，这里显式拉开 `surface` / `surfaceContainerLow` /
- * `surfaceContainerLowest` 与 `primaryContainer` 的明度与色相步进：
- * - 页面主画布或侧栏使用 `surfaceContainerLow`，分组内容容器使用纯白 `surfaceContainerLowest`，
- *   即使不使用阴影和重描边也能一眼看清信息分组。
- * - 固定 scheme 避免壁纸动态色让 Gateway 状态、选中态等业务语义在不同设备上发生漂移。
+ * - 主画布保持纯净雪白（`#FFFFFF`），侧栏与次级容器使用干净微冷中性雪灰（`#F6F6F8` / `#F0F1F4`），
+ *   彻底去除上一版偏黄褐导致的陈旧发灰感。
+ * - 主操作色采用 Nanobot 品牌活力暖橙（`#D46212`，白字对比度 > 4.5:1），用于发送按钮、开关、未读提醒；
+ *   用户气泡采用柔和暖米浅底（`#FFF4E8`，呼应启动底板）与主体白底清晰区分而不发灰；
+ *   `tertiary` 保留 WebUI 青绿（`#1E757F`）用于链接之外的次强调与状态层次。
  */
 val NanobotLightColorScheme: ColorScheme = lightColorScheme(
-    primary = Color(0xFF2B5BB8),
+    primary = Color(0xFFD46212),
     onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFD8E2FF),
-    onPrimaryContainer = Color(0xFF001A43),
-    inversePrimary = Color(0xFFADC6FF),
-    secondary = Color(0xFF525E7A),
+    primaryContainer = Color(0xFFFFF4E8),
+    onPrimaryContainer = Color(0xFF2B1C10),
+    inversePrimary = Color(0xFFF4A949),
+    secondary = Color(0xFF595A62),
     onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFDCE3F9),
-    onSecondaryContainer = Color(0xFF101C33),
-    tertiary = Color(0xFF65558F),
+    secondaryContainer = Color(0xFFEBECEF),
+    onSecondaryContainer = Color(0xFF18191C),
+    tertiary = Color(0xFF1E757F),
     onTertiary = Color(0xFFFFFFFF),
-    tertiaryContainer = Color(0xFFEADDFF),
-    onTertiaryContainer = Color(0xFF211047),
-    background = Color(0xFFF8F9FE),
-    onBackground = Color(0xFF181B22),
-    surface = Color(0xFFF8F9FE),
-    // 五级容器严格沿冷色调渐进，确保设置卡片、侧边栏、输入框与对话框各自有明确的 tonal 位置。
-    surfaceDim = Color(0xFFD7DCE8),
+    tertiaryContainer = Color(0xFFDDF3F5),
+    onTertiaryContainer = Color(0xFF0A3A40),
+    background = Color(0xFFFFFFFF),
+    onBackground = Color(0xFF18191C),
+    surface = Color(0xFFFFFFFF),
+    // 浅色容器改用清透无黄偏的雪灰阶梯，保持桌面级通透感。
+    surfaceDim = Color(0xFFE2E3E7),
     surfaceBright = Color(0xFFFFFFFF),
     surfaceContainerLowest = Color(0xFFFFFFFF),
-    surfaceContainerLow = Color(0xFFF1F4FB),
-    surfaceContainer = Color(0xFFEAF0F8),
-    surfaceContainerHigh = Color(0xFFE3E9F4),
-    surfaceContainerHighest = Color(0xFFDCE3F0),
-    onSurface = Color(0xFF181B22),
-    surfaceVariant = Color(0xFFE0E5F0),
-    onSurfaceVariant = Color(0xFF444A58),
-    surfaceTint = Color(0xFF2B5BB8),
-    inverseSurface = Color(0xFF2D3038),
-    inverseOnSurface = Color(0xFFEFF1F9),
-    outline = Color(0xFF737A89),
-    outlineVariant = Color(0xFFC4CAD8),
-    error = Color(0xFFBA1A1A),
+    surfaceContainerLow = Color(0xFFF6F6F8),
+    surfaceContainer = Color(0xFFF0F1F4),
+    surfaceContainerHigh = Color(0xFFEBECEF),
+    surfaceContainerHighest = Color(0xFFE3E4E8),
+    onSurface = Color(0xFF18191C),
+    surfaceVariant = Color(0xFFEBECF0),
+    onSurfaceVariant = Color(0xFF5F626B),
+    surfaceTint = Color(0xFF71747D),
+    inverseSurface = Color(0xFF232428),
+    inverseOnSurface = Color(0xFFF6F6F8),
+    outline = Color(0xFF8A8D96),
+    outlineVariant = Color(0xFFE2E4E9),
+    error = Color(0xFFC62828),
     onError = Color(0xFFFFFFFF),
-    errorContainer = Color(0xFFFFDAD6),
-    onErrorContainer = Color(0xFF410002),
+    errorContainer = Color(0xFFFEE4E2),
+    onErrorContainer = Color(0xFF550C0C),
     scrim = Color(0xFF000000),
 )
 
 /**
- * Nanobot Android 的固定深色角色。
+ * Nanobot Android 的默认深色角色（通透中性炭灰底 + 明亮 Nanobot 琥珀橙 `#F4A949` + 亮青绿 `#91D6DE`）。
  *
- * 深色方案采用独立 tonal roles，而不是机械反相：暗色下 `surfaceContainerLowest`（深渊黑灰）与
- * `surfaceContainerLow` / `surfaceContainerHigh` 保持稳健反差，避免夜间模式下卡片边界塌陷。
+ * - 选用更深且通透的中性炭灰画布（`#1E1F22`）和侧栏（`#25262B`），拉开层次而不发蓝；
+ * - 主操作色采用明亮高辨识琥珀橙（`#F4A949`），用户气泡使用带微暖烟熏感的 `#3A3129`，
+ *   与灰白画布自然形成视觉呼吸。
  */
 val NanobotDarkColorScheme: ColorScheme = darkColorScheme(
-    primary = Color(0xFFADC6FF),
-    onPrimary = Color(0xFF002E6E),
-    primaryContainer = Color(0xFF1A438E),
-    onPrimaryContainer = Color(0xFFD8E2FF),
-    inversePrimary = Color(0xFF2B5BB8),
-    secondary = Color(0xFFBAC6E3),
-    onSecondary = Color(0xFF243049),
-    secondaryContainer = Color(0xFF394662),
-    onSecondaryContainer = Color(0xFFDCE3F9),
-    tertiary = Color(0xFFD0BCFF),
-    onTertiary = Color(0xFF36275D),
-    tertiaryContainer = Color(0xFF4D3D75),
-    onTertiaryContainer = Color(0xFFEADDFF),
-    background = Color(0xFF111319),
-    onBackground = Color(0xFFE2E6F0),
-    surface = Color(0xFF111319),
-    // 深色容器保持冷灰阶梯，输入胶囊与弹层自然浮于阅读画布之上。
-    surfaceDim = Color(0xFF111319),
-    surfaceBright = Color(0xFF363C4B),
-    surfaceContainerLowest = Color(0xFF0B0E14),
-    surfaceContainerLow = Color(0xFF181C24),
-    surfaceContainer = Color(0xFF1E232D),
-    surfaceContainerHigh = Color(0xFF262C38),
-    surfaceContainerHighest = Color(0xFF303746),
-    onSurface = Color(0xFFE2E6F0),
-    surfaceVariant = Color(0xFF434857),
-    onSurfaceVariant = Color(0xFFC3C9D7),
-    surfaceTint = Color(0xFFADC6FF),
-    inverseSurface = Color(0xFFE2E6F0),
-    inverseOnSurface = Color(0xFF2D3038),
-    outline = Color(0xFF8D93A2),
-    outlineVariant = Color(0xFF434857),
-    error = Color(0xFFFFB4AB),
-    onError = Color(0xFF690005),
-    errorContainer = Color(0xFF93000A),
-    onErrorContainer = Color(0xFFFFDAD6),
+    primary = Color(0xFFF4A949),
+    onPrimary = Color(0xFF2B1700),
+    primaryContainer = Color(0xFF3A3129),
+    onPrimaryContainer = Color(0xFFF7F2EC),
+    inversePrimary = Color(0xFFD46212),
+    secondary = Color(0xFFB4B6BE),
+    onSecondary = Color(0xFF222327),
+    secondaryContainer = Color(0xFF3A3C42),
+    onSecondaryContainer = Color(0xFFF3F4F6),
+    tertiary = Color(0xFF91D6DE),
+    onTertiary = Color(0xFF043036),
+    tertiaryContainer = Color(0xFF173D42),
+    onTertiaryContainer = Color(0xFFCFF3F7),
+    background = Color(0xFF1E1F22),
+    onBackground = Color(0xFFF2F3F5),
+    surface = Color(0xFF1E1F22),
+    // 深色容器保持通透炭灰阶梯，卡片与输入框自然浮出而不显沉闷。
+    surfaceDim = Color(0xFF17181B),
+    surfaceBright = Color(0xFF3E4047),
+    surfaceContainerLowest = Color(0xFF16171A),
+    surfaceContainerLow = Color(0xFF25262B),
+    surfaceContainer = Color(0xFF2C2E33),
+    surfaceContainerHigh = Color(0xFF32343A),
+    surfaceContainerHighest = Color(0xFF3D4047),
+    onSurface = Color(0xFFF2F3F5),
+    surfaceVariant = Color(0xFF383A40),
+    onSurfaceVariant = Color(0xFFB0B3BC),
+    surfaceTint = Color(0xFF9A9DA6),
+    inverseSurface = Color(0xFFF2F3F5),
+    inverseOnSurface = Color(0xFF1E1F22),
+    outline = Color(0xFF70737C),
+    outlineVariant = Color(0xFF3E4047),
+    error = Color(0xFFFCA5A5),
+    onError = Color(0xFF450A0A),
+    errorContainer = Color(0xFF5F1B1B),
+    onErrorContainer = Color(0xFFFEE2E2),
     scrim = Color(0xFF000000),
 )
 
@@ -130,26 +131,60 @@ data class NanobotStatusColors(
     val onWarningContainer: Color,
 )
 
+/**
+ * 对齐官方 WebUI `tokens.css` 的内容级语义色（青绿链接、暖橙行内引用高亮、Diff 增删前背景）。
+ *
+ * 当全局 `primary` 切换为 WebUI 中性炭黑/近白后，正文链接与引用高亮不能跟着变成黑灰字，
+ * 因此在这里独立声明，供 Markdown、代码块与文件对比等阅读组件消费。
+ */
+@Immutable
+data class NanobotContentColors(
+    val link: Color,
+    val inlineHighlight: Color,
+    val diffAdded: Color,
+    val diffAddedForeground: Color,
+    val diffDeleted: Color,
+    val diffDeletedForeground: Color,
+)
+
 private val LightStatusColors = NanobotStatusColors(
-    success = Color(0xFF2D6A4F),
+    success = Color(0xFF047857),
     onSuccess = Color(0xFFFFFFFF),
-    successContainer = Color(0xFFB9F0D0),
-    onSuccessContainer = Color(0xFF002114),
-    warning = Color(0xFF805600),
+    successContainer = Color(0xFFD1FAE5),
+    onSuccessContainer = Color(0xFF064E3B),
+    warning = Color(0xFFB8550B),
     onWarning = Color(0xFFFFFFFF),
-    warningContainer = Color(0xFFFFDEA4),
-    onWarningContainer = Color(0xFF281900),
+    warningContainer = Color(0xFFFEEAD2),
+    onWarningContainer = Color(0xFF6B2F04),
 )
 
 private val DarkStatusColors = NanobotStatusColors(
-    success = Color(0xFF9BD8B5),
-    onSuccess = Color(0xFF003824),
-    successContainer = Color(0xFF0C5038),
-    onSuccessContainer = Color(0xFFB9F0D0),
-    warning = Color(0xFFF7BD58),
-    onWarning = Color(0xFF432C00),
-    warningContainer = Color(0xFF614100),
-    onWarningContainer = Color(0xFFFFDEA4),
+    success = Color(0xFF6EE7B7),
+    onSuccess = Color(0xFF022C22),
+    successContainer = Color(0xFF0F3D2E),
+    onSuccessContainer = Color(0xFFD1FAE5),
+    warning = Color(0xFFF4A949),
+    onWarning = Color(0xFF331B00),
+    warningContainer = Color(0xFF4A2E10),
+    onWarningContainer = Color(0xFFFDE3C2),
+)
+
+internal val LightContentColors = NanobotContentColors(
+    link = Color(0xFF207781),
+    inlineHighlight = Color(0xFFAD450B),
+    diffAdded = Color(0x1710B981),
+    diffAddedForeground = Color(0xFF047857),
+    diffDeleted = Color(0x17F43F5E),
+    diffDeletedForeground = Color(0xFFBE123C),
+)
+
+internal val DarkContentColors = NanobotContentColors(
+    link = Color(0xFF91D6DE),
+    inlineHighlight = Color(0xFFEF8E30),
+    diffAdded = Color(0x1C6EE7B7),
+    diffAddedForeground = Color(0xFF6EE7B7),
+    diffDeleted = Color(0x1CFDA4AF),
+    diffDeletedForeground = Color(0xFFFDA4AF),
 )
 
 /**
@@ -186,6 +221,7 @@ private val CompactSpacing = NanobotSpacing(
 
 val LocalNanobotSpacing = staticCompositionLocalOf { ComfortableSpacing }
 val LocalNanobotStatusColors = staticCompositionLocalOf { LightStatusColors }
+val LocalNanobotContentColors = staticCompositionLocalOf { LightContentColors }
 
 object NanobotThemeDefaults {
     /** 当前 CompositionLocal 中的全局间距令牌。 */
@@ -195,6 +231,10 @@ object NanobotThemeDefaults {
     /** Material 3 未覆盖的 Success / Warning 产品状态颜色。 */
     val statusColors: NanobotStatusColors
         @Composable get() = LocalNanobotStatusColors.current
+
+    /** 对齐官方 WebUI 的链接、行内高亮与 Diff 语义颜色。 */
+    val contentColors: NanobotContentColors
+        @Composable get() = LocalNanobotContentColors.current
 }
 
 /**
@@ -233,11 +273,13 @@ fun NanobotTheme(
         else -> NanobotLightColorScheme
     }
     val statusColors = if (darkTheme) DarkStatusColors else LightStatusColors
+    val contentColors = if (darkTheme) DarkContentColors else LightContentColors
     val spacing = if (compact) CompactSpacing else ComfortableSpacing
 
     CompositionLocalProvider(
         LocalNanobotSpacing provides spacing,
         LocalNanobotStatusColors provides statusColors,
+        LocalNanobotContentColors provides contentColors,
     ) {
         MaterialTheme(
             colorScheme = colorScheme,

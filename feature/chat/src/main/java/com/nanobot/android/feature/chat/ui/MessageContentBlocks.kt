@@ -11,6 +11,7 @@ import com.nanobot.android.feature.chat.timeline.UserMessageDeliveryState
 import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
@@ -24,10 +25,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.FormatQuote
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -45,6 +49,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -62,13 +67,8 @@ private const val USER_BUBBLE_MAX_WIDTH_FRACTION = 0.84f
 private const val COLLAPSIBLE_USER_MESSAGE_CHARS = 900
 private const val COLLAPSIBLE_USER_MESSAGE_LINES = 14
 
-// 非对称尾角气泡形状（右下角 6dp 指向用户侧），在纯平面时间轴中直观标出对话方向。
-private val UserBubbleShape = RoundedCornerShape(
-    topStart = 20.dp,
-    topEnd = 20.dp,
-    bottomStart = 20.dp,
-    bottomEnd = 6.dp,
-)
+// 对齐 WebUI rounded-floating（18dp 对称圆角），配合细描边与轻投影呈现干净的中性卡片质感。
+private val UserBubbleShape = RoundedCornerShape(18.dp)
 
 internal data class StructuredTimelineError(val detail: String)
 
@@ -125,11 +125,12 @@ internal fun UserTimelineMessage(
                 hasContent = hasText,
             )
         }
-    // 用户气泡默认采用温和的 primaryContainer，使问答双方视觉分工明确；
-    // Prompt 跳转高亮时叠加 primary 描边与轻阴影，落点更醒目且不改变布局。
+    val isLightSurface = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+    // 用户气泡遵循“大面积中性、小面积点睛”：常态使用清透中性 surfaceContainer 配合细描边，
+    // 不把大面积气泡染成暖黄或棕色；仅 Prompt 跳转高亮时叠加 primary 暖橙描边。
     val bubbleColor by
         animateColorAsState(
-            targetValue = MaterialTheme.colorScheme.primaryContainer,
+            targetValue = MaterialTheme.colorScheme.surfaceContainer,
             animationSpec = NanobotMotion.effectsFast(),
             label = "user-message-highlight",
         )
@@ -160,12 +161,22 @@ internal fun UserTimelineMessage(
                         modifier =
                             Modifier.widthIn(min = 48.dp, max = maxBubbleWidth)
                                 .then(
-                                    // 0dp 仍可能画一根 hairline，只有跳转高亮时才添加描边。
-                                    if (highlighted) Modifier.border(
-                                        width = 2.dp,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        shape = UserBubbleShape,
-                                    ) else Modifier
+                                    if (highlighted) {
+                                        Modifier.border(
+                                            width = 2.dp,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            shape = UserBubbleShape,
+                                        )
+                                    } else {
+                                        // 常态使用清透中性 1dp 细描边，对齐 WebUI .user-message-surface 轮廓感。
+                                        Modifier.border(
+                                            width = 1.dp,
+                                            color = MaterialTheme.colorScheme.outlineVariant.copy(
+                                                alpha = if (isLightSurface) 0.80f else 0.60f,
+                                            ),
+                                            shape = UserBubbleShape,
+                                        )
+                                    }
                                 )
                                 .let(menuAnchor::track)
                                 .combinedClickable(
@@ -181,10 +192,14 @@ internal fun UserTimelineMessage(
                         shape = UserBubbleShape,
                         color = bubbleColor,
                         tonalElevation = 0.dp,
-                        shadowElevation = if (highlighted) 2.dp else 0.dp,
+                        shadowElevation = when {
+                            highlighted -> 2.dp
+                            isLightSurface -> 1.dp
+                            else -> 0.dp
+                        },
                     ) {
                         Column(
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp),
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             parsed.quotedContext?.takeIf(String::isNotBlank)?.let { quote ->
@@ -216,8 +231,8 @@ internal fun UserTimelineMessage(
                             if (parsed.content.isNotBlank()) {
                                 Text(
                                     text = parsed.content,
-                                    // 与 primaryContainer 成对使用 onPrimaryContainer，保障浅深色高对比度。
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    // 中性气泡与 onSurface 保持稳定高对比度，避免误用暖棕文字色。
+                                    color = MaterialTheme.colorScheme.onSurface,
                                     style = MaterialTheme.typography.bodyLarge,
                                     maxLines =
                                         if (shouldCollapse && !expanded) COLLAPSIBLE_USER_MESSAGE_LINES
@@ -225,14 +240,36 @@ internal fun UserTimelineMessage(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 if (shouldCollapse) {
-                                    TextButton(
+                                    // 对齐 WebUI .user-message-pull-tab 居中紧凑药丸，在保留无障碍点击的同时弱化占行按钮感。
+                                    Surface(
                                         onClick = { expanded = !expanded },
-                                        modifier = Modifier.align(Alignment.End),
+                                        modifier = Modifier.align(Alignment.CenterHorizontally),
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.surface,
+                                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        border = BorderStroke(
+                                            1.dp,
+                                            MaterialTheme.colorScheme.outlineVariant.copy(
+                                                alpha = if (isLightSurface) 0.9f else 0.7f,
+                                            ),
+                                        ),
+                                        shadowElevation = if (isLightSurface) 1.dp else 0.dp,
                                     ) {
-                                        Text(
-                                            if (expanded) stringResource(R.string.collapse)
-                                            else stringResource(R.string.expand)
-                                        )
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(
+                                                text = if (expanded) stringResource(R.string.collapse) else stringResource(R.string.expand),
+                                                style = MaterialTheme.typography.labelMedium,
+                                            )
+                                            Icon(
+                                                imageVector = if (expanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(14.dp),
+                                            )
+                                        }
                                     }
                                 }
                             }

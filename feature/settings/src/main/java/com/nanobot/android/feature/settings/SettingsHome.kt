@@ -192,7 +192,8 @@ private fun GatewaySummaryCard(
         NanobotStatusTone.Success -> statusColors.successContainer to statusColors.onSuccessContainer
         NanobotStatusTone.Warning -> statusColors.warningContainer to statusColors.onWarningContainer
         NanobotStatusTone.Error -> MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
-        NanobotStatusTone.Active -> MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
+        // 连接中/活跃态与设计系统统一使用暖琥珀容器，保证状态辨识度不发灰。
+        NanobotStatusTone.Active -> statusColors.warningContainer to statusColors.onWarningContainer
         NanobotStatusTone.Neutral -> MaterialTheme.colorScheme.surfaceContainerHigh to MaterialTheme.colorScheme.onSurfaceVariant
     }
 

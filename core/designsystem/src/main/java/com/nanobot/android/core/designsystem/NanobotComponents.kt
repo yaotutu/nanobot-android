@@ -60,7 +60,7 @@ private data class ResolvedStatusColors(
     val container: Color,
 )
 
-/** 统一产品 Section 标题；采用 M3 Expressive 主色类别强调，不与正文或副标题混色。 */
+/** 统一产品 Section 标题；采用克制的次级中性色，对齐 WebUI 分组小标题，避免深黑色标题抢夺正文视觉重心。 */
 @Composable
 fun NanobotSectionHeader(
     text: String,
@@ -70,7 +70,7 @@ fun NanobotSectionHeader(
         text = text,
         modifier = modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp),
         style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.primary,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 }
 
@@ -433,9 +433,10 @@ private fun resolveStatusColors(tone: NanobotStatusTone): ResolvedStatusColors {
             foreground = scheme.onSurfaceVariant,
             container = scheme.surfaceContainerHigh,
         )
+        // Active 运行/活跃状态保持 Nanobot 暖琥珀橙容器语义，与青绿链接及正常中性界面明确区分。
         NanobotStatusTone.Active -> ResolvedStatusColors(
-            foreground = scheme.onPrimaryContainer,
-            container = scheme.primaryContainer,
+            foreground = status.onWarningContainer,
+            container = status.warningContainer,
         )
         NanobotStatusTone.Success -> ResolvedStatusColors(
             foreground = status.onSuccessContainer,
