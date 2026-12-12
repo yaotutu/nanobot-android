@@ -8,6 +8,20 @@
     <string name="conversation_empty">还没有会话</string>
     <string name="conversation_no_results">没有匹配的会话</string>
     <string name="conversation_new_topic">新建会话</string>
+    <string name="conversation_just_now">剛剛</string>
+    <plurals name="conversation_minutes_ago">
+        <item quantity="other">%d 分鐘前</item>
+    </plurals>
+    <plurals name="conversation_hours_ago">
+        <item quantity="other">%d 小時前</item>
+    </plurals>
+    <plurals name="conversation_days_ago">
+        <item quantity="other">%d 天前</item>
+    </plurals>
+    <plurals name="conversation_weeks_ago">
+        <item quantity="other">%d 週前</item>
+    </plurals>
+    <string name="conversation_untitled">未命名會話</string>
     <string name="topic_actions">会话操作</string>
     <string name="pin">置顶</string>
     <string name="unpin">取消置顶</string>
@@ -20,5 +34,6 @@
     <string name="save">保存</string>
     <string name="conversation_back">返回聊天</string>
     <string name="cancel">取消</string>
+    <string name="conversation_pinned">已置頂</string>
     <string name="conversation_unread">未讀</string>
 </resources>

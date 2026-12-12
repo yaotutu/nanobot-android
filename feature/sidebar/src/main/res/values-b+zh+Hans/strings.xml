@@ -6,6 +6,21 @@
     <string name="conversation_empty">还没有会话</string>
     <string name="conversation_no_results">没有匹配的会话</string>
     <string name="conversation_new_topic">新建会话</string>
+    <string name="conversation_pinned">已置顶</string>
+    <string name="conversation_just_now">刚刚</string>
+    <plurals name="conversation_minutes_ago">
+        <item quantity="other">%d 分钟前</item>
+    </plurals>
+    <plurals name="conversation_hours_ago">
+        <item quantity="other">%d 小时前</item>
+    </plurals>
+    <plurals name="conversation_days_ago">
+        <item quantity="other">%d 天前</item>
+    </plurals>
+    <plurals name="conversation_weeks_ago">
+        <item quantity="other">%d 周前</item>
+    </plurals>
+    <string name="conversation_untitled">未命名会话</string>
     <string name="topic_actions">会话操作</string>
     <string name="pin">置顶</string>
     <string name="unpin">取消置顶</string>

@@ -9,6 +9,24 @@
     <string name="conversation_empty">No conversations yet.</string>
     <string name="conversation_no_results">No matching conversations.</string>
     <string name="conversation_new_topic">New topic</string>
+    <string name="conversation_just_now">Just now</string>
+    <plurals name="conversation_minutes_ago">
+        <item quantity="one">%d minute ago</item>
+        <item quantity="other">%d minutes ago</item>
+    </plurals>
+    <plurals name="conversation_hours_ago">
+        <item quantity="one">%d hour ago</item>
+        <item quantity="other">%d hours ago</item>
+    </plurals>
+    <plurals name="conversation_days_ago">
+        <item quantity="one">%d day ago</item>
+        <item quantity="other">%d days ago</item>
+    </plurals>
+    <plurals name="conversation_weeks_ago">
+        <item quantity="one">%d week ago</item>
+        <item quantity="other">%d weeks ago</item>
+    </plurals>
+    <string name="conversation_untitled">Untitled conversation</string>
     <string name="topic_actions">Conversation actions</string>
     <string name="pin">Pin</string>
     <string name="unpin">Unpin</string>
@@ -22,5 +40,6 @@
     <string name="conversation_back">Back to chat</string>
     <string name="cancel">Cancel</string>
     <string name="conversation_archive_empty">No archived conversations</string>
+    <string name="conversation_pinned">Pinned</string>
     <string name="conversation_unread">Unread</string>
 </resources>

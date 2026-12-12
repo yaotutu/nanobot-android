@@ -8,6 +8,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,14 +21,12 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
@@ -38,12 +37,10 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -52,6 +49,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -61,16 +59,21 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.nanobot.android.core.designsystem.dismissImeAfterTouch
 import com.nanobot.android.core.designsystem.NanobotMotion
 import com.nanobot.android.core.designsystem.NanobotRowDivider
 import com.nanobot.android.core.designsystem.NanobotSearchBar
 import com.nanobot.android.core.designsystem.NanobotThemeDefaults
+import kotlinx.coroutines.delay
 
 /**
  * 会话列表只依赖这个轻量 UI 模型，避免聊天 feature 反向依赖 app 的 Root 状态或 Sidebar UI。
@@ -83,7 +86,7 @@ data class ConversationListItem(
     val pinned: Boolean,
     /** 归档态由客户端已有 Sidebar 快照推导，不会改变服务端数据结构。 */
     val archived: Boolean = false,
-    /** Sidebar mutation 未完成时禁用管理入口并显示进度，避免同一行重复提交。 */
+    /** Sidebar mutation 未完成时禁用管理入口，避免同一行重复提交。 */
     val pending: Boolean = false,
     /** 当前会话有 agent turn 在运行。 */
     val running: Boolean = false,
@@ -93,6 +96,10 @@ data class ConversationListItem(
     val workspaceName: String? = null,
     /** 真正最后一条可读消息摘要（按需从会话尾部拉取），专供右侧未读卡片展示，区别于开场 `preview`。 */
     val latestReply: String? = null,
+    /** 左栏只使用明确标题。空值在 UI 本地化为未命名；右侧提醒仍可使用既有展示标题。 */
+    val sidebarTitle: String? = title,
+    /** 最近会话活动的 Unix 毫秒时间戳，缺失时侧栏不占用时间列。 */
+    val activityTimeMs: Long? = null,
 )
 
 /**
@@ -266,6 +273,7 @@ fun ConversationListDrawerContent(
             onArchive = onArchive,
             onDelete = onDelete,
             showHeader = false,
+            paneVisible = paneVisible,
             archivedMode = archivedMode,
             searchVisible = searchVisible,
             queryState = activeQuery,
@@ -292,6 +300,7 @@ private fun ConversationListContent(
     onDelete: (ConversationListItem) -> Unit,
     modifier: Modifier = Modifier,
     showHeader: Boolean,
+    paneVisible: Boolean = true,
     archivedMode: Boolean = false,
     searchVisible: Boolean = false,
     queryState: TextFieldState = rememberTextFieldState(),
@@ -309,16 +318,32 @@ private fun ConversationListContent(
     var renameTarget by remember { mutableStateOf<ConversationListItem?>(null) }
     var deleteTarget by remember { mutableStateOf<ConversationListItem?>(null) }
 
+    // 搜索仍匹配原有摘要与工作区，结果行与普通行使用同一种标题与时间布局。
+    val untitledTitle = stringResource(R.string.conversation_untitled)
     val normalizedQuery = query.trim()
     val filtered = items.filter { item ->
         normalizedQuery.isBlank() ||
             item.title.contains(normalizedQuery, ignoreCase = true) ||
+            (item.sidebarTitle ?: untitledTitle).contains(normalizedQuery, ignoreCase = true) ||
             item.preview.contains(normalizedQuery, ignoreCase = true) ||
             item.workspaceName.orEmpty().contains(normalizedQuery, ignoreCase = true) ||
             item.key.contains(normalizedQuery, ignoreCase = true)
     }
     val pinned = filtered.filter(ConversationListItem::pinned)
     val recent = filtered.filterNot(ConversationListItem::pinned)
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val hasTimestamps = items.any { it.activityTimeMs != null }
+    // 全部行共享时钟。抽屉关闭、后台或没有时间数据时暂停，恢复可见就立即刷新。
+    val now = produceState(System.currentTimeMillis(), lifecycle, paneVisible, hasTimestamps) {
+        if (paneVisible && hasTimestamps) {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (true) {
+                    value = System.currentTimeMillis()
+                    delay(30_000L)
+                }
+            }
+        }
+    }
 
     Column(
         modifier = modifier.background(containerColor),
@@ -412,11 +437,13 @@ private fun ConversationListContent(
                 }
             } else {
                 if (pinned.isNotEmpty()) {
-                    // 置顶项已通过行尾图钉图标与底部分隔线区分层级，不再重复渲染“置顶会话”分组标题。
+                    // 置顶通过排序和已有分隔线识别，行内保留标题空间。
                     items(pinned, key = ConversationListItem::key) { item ->
                         ConversationRow(
                             item = item,
-                            selected = item.key == selectedKey,
+                            title = item.sidebarTitle ?: untitledTitle,
+                            activityLabel = item.activityTimeMs?.let { conversationTimeLabel(it, now.value) },
+                            isSelected = item.key == selectedKey,
                             onClick = if (archivedMode) null else ({ onSelect(item) }),
                             onTogglePinned = { onTogglePinned(item.key) },
                             onRename = { renameTarget = item },
@@ -435,7 +462,9 @@ private fun ConversationListContent(
                     items(recent, key = ConversationListItem::key) { item ->
                         ConversationRow(
                             item = item,
-                            selected = item.key == selectedKey,
+                            title = item.sidebarTitle ?: untitledTitle,
+                            activityLabel = item.activityTimeMs?.let { conversationTimeLabel(it, now.value) },
+                            isSelected = item.key == selectedKey,
                             onClick = if (archivedMode) null else ({ onSelect(item) }),
                             onTogglePinned = { onTogglePinned(item.key) },
                             onRename = { renameTarget = item },
@@ -450,7 +479,8 @@ private fun ConversationListContent(
 
     renameTarget?.let { item ->
         RenameConversationDialog(
-            initial = item.title,
+            // 未命名会话打开改名时留空，避免误把占位文案或消息摘要提交为标题。
+            initial = item.sidebarTitle.orEmpty(),
             onDismiss = { renameTarget = null },
             onConfirm = { title ->
                 renameTarget = null
@@ -460,7 +490,7 @@ private fun ConversationListContent(
     }
     deleteTarget?.let { item ->
         DeleteConversationDialog(
-            title = item.title,
+            title = item.sidebarTitle ?: untitledTitle,
             onDismiss = { deleteTarget = null },
             onConfirm = {
                 deleteTarget = null
@@ -473,7 +503,9 @@ private fun ConversationListContent(
 @Composable
 private fun ConversationRow(
     item: ConversationListItem,
-    selected: Boolean,
+    title: String,
+    activityLabel: String?,
+    isSelected: Boolean,
     onClick: (() -> Unit)?,
     onTogglePinned: () -> Unit,
     onRename: () -> Unit,
@@ -493,7 +525,7 @@ private fun ConversationRow(
     }
 
     val containerColor by animateColorAsState(
-        targetValue = if (selected) {
+        targetValue = if (isSelected) {
             MaterialTheme.colorScheme.secondaryContainer
         } else {
             Color.Transparent
@@ -501,140 +533,95 @@ private fun ConversationRow(
         animationSpec = NanobotMotion.effectsFast(),
         label = "conversation-row-container",
     )
-    val headlineColor = if (selected) {
+    val headlineColor = if (isSelected) {
         MaterialTheme.colorScheme.onSecondaryContainer
     } else {
         MaterialTheme.colorScheme.onSurface
     }
-    val secondaryTextColor = if (selected) {
-        MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.78f)
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant
-    }
+    // 置顶与未读同时存在时都由整行播报，图钉与圆点无需单独获取焦点。
+    val rowStatus = listOfNotNull(
+        if (item.pinned) stringResource(R.string.conversation_pinned) else null,
+        if (item.unread) stringResource(R.string.conversation_unread) else null,
+    ).joinToString()
+    val actionsLabel = stringResource(R.string.topic_actions)
+    val openMenu = { menuOpen = true }
 
-    val unreadLabel = stringResource(R.string.conversation_unread)
-    val workspaceName = item.workspaceName.orEmpty()
-    val metadata = item.preview.ifBlank { workspaceName }
-    // 参照 WebUI Sidebar 紧凑列表密度：12dp 圆角高亮框、48dp 单标题最小高度与紧凑行间距；
-    // 双行内容在保留垂直留白的同时保持整行语义居中，字体放大时允许自然增高。
+    // 标题占满单行，最小触控高度保持 48dp。长按只打开菜单，与进入会话的短按分开。
+    // 归档行的短按也打开管理菜单，只有明确执行恢复后才可打开会话。
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 8.dp, vertical = 2.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(containerColor)
-            // 同一个列表项播报未读，装饰圆点不单独占用读屏焦点。
-            .then(if (item.unread) Modifier.semantics { stateDescription = unreadLabel } else Modifier)
-            // 已归档会话需要先明确恢复再打开，避免点击后被 Root 的选择校验切回其他会话。
-            .then(if (onClick == null) Modifier else Modifier.selectable(selected = selected, onClick = onClick))
+            .semantics {
+                if (onClick != null) selected = isSelected
+                if (rowStatus.isNotEmpty()) stateDescription = rowStatus
+            }
+            .combinedClickable(
+                enabled = onClick != null || !item.pending,
+                onClickLabel = actionsLabel.takeIf { onClick == null },
+                onLongClickLabel = actionsLabel.takeUnless { item.pending },
+                onLongClick = openMenu.takeUnless { item.pending },
+                onClick = onClick ?: openMenu,
+            )
             .heightIn(min = 48.dp)
             .padding(start = 12.dp, end = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .padding(vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(7.dp),
-            ) {
-                // 参照 WebUI h-1.5 w-1.5 暖橙小圆点：仅作轻量未读焦点提示，不与运行态或尾部菜单冲突。
-                if (item.unread) {
-                    Box(Modifier.size(6.dp).background(NanobotThemeDefaults.brandAccent, CircleShape))
-                }
-                Text(
-                    text = item.title,
-                    color = headlineColor,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = if (selected || item.unread) FontWeight.SemiBold else FontWeight.Normal,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            // 摘要缺失时用工作区名称提供上下文，两项都为空时直接省掉第二行。
-            if (metadata.isNotBlank()) {
-                val showWorkspaceBesidePreview = item.preview.isNotBlank() && workspaceName.isNotBlank()
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    val metadataStyle = MaterialTheme.typography.bodySmall
-                    Text(
-                        text = metadata,
-                        modifier = Modifier.weight(1f),
-                        style = metadataStyle,
-                        color = secondaryTextColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (showWorkspaceBesidePreview) {
-                        // 参照 WebUI 工作区圆角小标签：保持 6dp 小圆角与 0dp 纵向内边距，避免撑高摘要行影响居中与高度一致断言。
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = if (selected) {
-                                MaterialTheme.colorScheme.surface.copy(alpha = 0.72f)
-                            } else {
-                                MaterialTheme.colorScheme.surfaceContainerHigh
-                            },
-                        ) {
-                            Text(
-                                text = workspaceName,
-                                modifier = Modifier
-                                    .widthIn(max = 96.dp)
-                                    .padding(horizontal = 6.dp, vertical = 0.dp),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = secondaryTextColor,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                }
-            }
+        if (item.unread) {
+            // 圆点是视觉提示，未读语义由会话行统一播报。
+            Box(Modifier.padding(end = 7.dp).size(6.dp).background(NanobotThemeDefaults.brandAccent, CircleShape))
         }
         Row(
+            modifier = Modifier.weight(1f).padding(end = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            // 仅显示有信息量的 WebUI 细线置顶图钉；普通会话不重复占用左侧标题空间。
+            // 标题只占自身所需宽度，图钉紧跟文字；空间不足时优先缩短标题，保留图钉和时间。
+            Text(
+                text = title,
+                modifier = Modifier.weight(1f, fill = false).padding(vertical = 8.dp),
+                color = headlineColor,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = if (isSelected || item.unread) FontWeight.SemiBold else FontWeight.Normal,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
             if (item.pinned) {
                 Icon(
                     painter = painterResource(R.drawable.ic_webui_pin),
                     contentDescription = null,
-                    modifier = Modifier.size(14.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+                    modifier = Modifier.padding(start = 6.dp).size(14.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            when {
-                item.pending || item.running -> CircularProgressIndicator(
-                    modifier = Modifier.size(16.dp),
-                    strokeWidth = 1.75.dp,
-                    // 运行状态使用统一的琥珀色，与未读品牌点在语义和形状上区分。
-                    color = NanobotThemeDefaults.statusColors.warning,
-                )
-            }
-            ConversationActionsMenu(
-                item = item,
-                expanded = menuOpen,
-                enabled = !item.pending,
-                onExpand = { menuOpen = true },
-                onDismiss = { menuOpen = false },
-                onAction = { action ->
-                    // 先记录动作并关闭 Popup；真正的 mutation 由上面的 LaunchedEffect 在关闭重组
-                    // 提交后执行，避免置顶导致行跨分组移动时 Popup 与列表同时销毁/重建。
-                    deferredMenuAction = action
-                    menuOpen = false
-                },
-                onTogglePinned = onTogglePinned,
-                onRename = onRename,
-                onArchive = onArchive,
-                onDelete = onDelete,
+        }
+        activityLabel?.let { label ->
+            // 时间统一贴右对齐，空间不足时由标题省略。管理操作由整行长按提供，不占用时间右侧宽度。
+            Text(
+                text = label,
+                modifier = Modifier.padding(end = 8.dp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
+                softWrap = false,
             )
         }
+        ConversationActionsMenu(
+            item = item,
+            expanded = menuOpen,
+            enabled = !item.pending,
+            onDismiss = { menuOpen = false },
+            onAction = { action ->
+                // 先关闭 Popup，再执行可能把当前行移出列表或移入置顶区的动作。
+                deferredMenuAction = action
+                menuOpen = false
+            },
+            onTogglePinned = onTogglePinned,
+            onRename = onRename,
+            onArchive = onArchive,
+            onDelete = onDelete,
+        )
     }
 }
 
@@ -643,7 +630,6 @@ private fun ConversationActionsMenu(
     item: ConversationListItem,
     expanded: Boolean,
     enabled: Boolean,
-    onExpand: () -> Unit,
     onDismiss: () -> Unit,
     onAction: (() -> Unit) -> Unit,
     onTogglePinned: () -> Unit,
@@ -652,19 +638,8 @@ private fun ConversationActionsMenu(
     onDelete: () -> Unit,
 ) {
     val isLightSurface = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+    // 零宽锚点只确定长按菜单的弹出位置，释放此前为更多按钮预留的宽度。
     Box {
-        IconButton(
-            onClick = onExpand,
-            // 使用 Material 标准 48dp 触控目标，不因图标视觉尺寸缩小可点击区。
-            enabled = enabled,
-        ) {
-            Icon(
-                painter = painterResource(R.drawable.ic_webui_more_horizontal),
-                contentDescription = stringResource(R.string.topic_actions),
-                modifier = Modifier.size(18.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
         // 弹出菜单使用接近 WebUI 的 14dp 轻圆角与洁净浮层表面色，并与内置细线动作图标统一质感。
         DropdownMenu(
             expanded = expanded,

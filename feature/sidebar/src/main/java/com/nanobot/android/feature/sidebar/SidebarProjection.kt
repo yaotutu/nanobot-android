@@ -11,6 +11,8 @@ fun sidebarItems(sessions: List<ChatSummary>, state: SidebarUiState): List<Conve
         ConversationListItem(
             key = session.key,
             title = session.displayTitle(state),
+            sidebarTitle = session.explicitTitle(state),
+            activityTimeMs = session.sidebarActivityTimeMs(),
             preview = session.preview,
             workspaceName = session.workspaceScope?.displayName(),
             pinned = session.key in state.sidebar.pinnedKeys,
@@ -50,5 +52,9 @@ fun sortSidebarSessions(
     }
 }
 
+/** 左栏只读取用户命名或服务端明确提供的标题，摘要作为兼容回退只留在其他展示场景。 */
+private fun ChatSummary.explicitTitle(state: SidebarUiState): String? =
+    state.sidebar.titleOverrides[key]?.takeIf(String::isNotBlank) ?: title?.takeIf(String::isNotBlank)
+
 fun ChatSummary.displayTitle(state: SidebarUiState): String =
-    state.sidebar.titleOverrides[key] ?: title?.takeIf(String::isNotBlank) ?: preview.takeIf(String::isNotBlank) ?: chatId
+    explicitTitle(state) ?: preview.takeIf(String::isNotBlank) ?: chatId

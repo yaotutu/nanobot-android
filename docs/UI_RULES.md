@@ -86,8 +86,9 @@ Chat Composer、User Message、Assistant Message、Agent Activity、Conversation
 ### Conversation Sheet
 
 - 搜索和标题区域保持紧凑，搜索栏使用高亮圆形胶囊悬浮在 `surfaceContainerLow` 侧栏上，列表承担主要高度。
-- 会话摘要默认一行，Workspace 标签使用轻量胶囊元数据区分；选中态使用 `20.dp` 圆角 `secondaryContainer` 胶囊，宽窗双栏通过侧栏 `surfaceContainerLow` 与聊天区圆角 `surface` 自然分界。
-- 置顶、运行、未读和更多操作使用轻量元数据，不挤压标题。
+- 会话行只显示单行名称，最小触控高度为 `48.dp`。标题优先使用手动改名或服务端标题，缺失时显示本地化的「未命名会话」。预览和工作区用于现有搜索。会话名称右侧用低强调文字显示最近活动，依次使用分钟、小时、天与周，超过四周用本地化日期。时间统一靠右对齐。
+- 选中态使用 `12.dp` 圆角的中性 `secondaryContainer`，未读使用小圆点。置顶会话排在顶部，标题之后显示中性细线图钉，顶部组下方保留细分隔线。
+- 会话行长按打开管理菜单。普通会话短按进入聊天，归档会话短按也可打开菜单，方便恢复。
 
 ### Chat
 

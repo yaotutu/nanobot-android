@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -11,13 +12,13 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -144,7 +145,11 @@ class ConversationListScreenUiTest {
             }
         }
 
-        // 对比整行的点击边界，并在未合并语义树中检查标题相对整行的位置。
+        // 摘要、工作区与空摘要不能改变行高，也不能出现在读屏语义里。
+        listOf("Recent reply", "Another reply", "Research").forEach { hidden ->
+            composeRule.onAllNodesWithText(hidden, useUnmergedTree = true).assertCountEquals(0)
+        }
+        // 对比整行触控边界，并在未合并语义树中检查标题是否居中。
         val heights = items.map { item ->
             composeRule.onNodeWithText(item.title)
                 .assertIsDisplayed()
@@ -152,7 +157,7 @@ class ConversationListScreenUiTest {
                 .fetchSemanticsNode().boundsInRoot.height
         }
         assertEquals(heights[0], heights[1], 1f)
-        assertTrue(heights[2] < heights[1])
+        assertEquals(heights[1], heights[2], 1f)
         val row = composeRule.onNodeWithText("Empty preview").fetchSemanticsNode().boundsInRoot
         val title = composeRule.onNodeWithText("Empty preview", useUnmergedTree = true)
             .fetchSemanticsNode().boundsInRoot
@@ -160,7 +165,64 @@ class ConversationListScreenUiTest {
     }
 
     @Test
-    fun listItemKeepsConversationSelectionAndTrailingMenuActionsSeparate() {
+    fun activityTimesAlignAcrossSelectedPinnedAndRegularRows() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val now = System.currentTimeMillis()
+        val item = ConversationListItem(
+            key = "timed",
+            title = "Timed topic",
+            preview = "Hidden preview",
+            pinned = true,
+            activityTimeMs = now - 10 * 60_000L - 15_000L,
+        )
+        val items = listOf(
+            item,
+            // 复制模型时明确替换左栏标题，模拟互不相同的会话。
+            item.copy(key = "pinned", sidebarTitle = "Pinned topic", activityTimeMs = now - 11 * 60_000L - 15_000L),
+            item.copy(
+                key = "regular",
+                sidebarTitle = "Regular topic",
+                pinned = false,
+                activityTimeMs = now - 12 * 60_000L - 15_000L,
+            ),
+        )
+        composeRule.setContent {
+            NanobotTheme(darkTheme = false, dynamicColor = false) {
+                ConversationListDrawerContent(
+                    items = items,
+                    selectedKey = item.key,
+                    onSelect = {},
+                    onNewTopic = {},
+                    onOpenSettings = {},
+                    onTogglePinned = {},
+                    onRename = { _, _ -> },
+                    onArchive = {},
+                    onDelete = {},
+                )
+            }
+        }
+
+        // 标题、时间和图钉同处一行，摘要与更多按钮不出现在列表中。
+        fun timeText(minutes: Int): String =
+            context.resources.getQuantityString(R.plurals.conversation_minutes_ago, minutes, minutes)
+        val titleBounds = composeRule.onNodeWithText(item.title, useUnmergedTree = true)
+            .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val timeBounds = composeRule.onNodeWithText(timeText(10), useUnmergedTree = true)
+            .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue(titleBounds.right <= timeBounds.left)
+        assertEquals(titleBounds.center.y, timeBounds.center.y, 1f)
+        // 置顶和选中状态不影响时间列的右边界。
+        listOf(11, 12).forEach { minutes ->
+            val bounds = composeRule.onNodeWithText(timeText(minutes), useUnmergedTree = true)
+                .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            assertEquals(timeBounds.right, bounds.right, 1f)
+        }
+        composeRule.onNodeWithContentDescription(context.getString(R.string.topic_actions)).assertDoesNotExist()
+        composeRule.onAllNodesWithText(item.preview, useUnmergedTree = true).assertCountEquals(0)
+    }
+
+    @Test
+    fun selectedRowKeepsTapSelectionAndLongPressActionsSeparate() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val selectedKey = AtomicReference<String?>(null)
         val pinnedKey = AtomicReference<String?>(null)
@@ -196,10 +258,9 @@ class ConversationListScreenUiTest {
             .performClick()
         composeRule.runOnIdle { assertEquals("session-1", selectedKey.get()) }
 
-        // trailing menu 必须只触发管理动作，不得再次调用整行的 onSelect。
+        // 长按当前行打开管理菜单，且不能再次触发 onSelect。
         selectedKey.set(null)
-        composeRule.onNodeWithContentDescription(context.getString(R.string.topic_actions))
-            .performClick()
+        composeRule.onNodeWithText("Material conversation").performTouchInput { longClick() }
         composeRule.onNodeWithText(context.getString(R.string.pin)).performClick()
         composeRule.runOnIdle {
             assertEquals("session-1", pinnedKey.get())
@@ -254,12 +315,21 @@ class ConversationListScreenUiTest {
             }
         }
 
-        composeRule.onAllNodesWithContentDescription(context.getString(R.string.topic_actions))[0]
-            .performClick()
+        // 普通行不渲染行尾按钮，通过长按打开同一个菜单，且长按不能切换会话。
+        composeRule.onNodeWithContentDescription(context.getString(R.string.topic_actions)).assertDoesNotExist()
+        composeRule.onNodeWithText("Move to pinned").performTouchInput { longClick() }
+        composeRule.runOnIdle { assertEquals(null, selectedKey.get()) }
         composeRule.onNodeWithText(context.getString(R.string.pin)).performClick()
         composeRule.waitForIdle()
 
         composeRule.runOnIdle { assertTrue(pinnedState.get()) }
+        // 图钉由整行播报为「已置顶」，无需独立的读屏焦点。
+        composeRule.onNodeWithText("Move to pinned").assert(
+            SemanticsMatcher.expectValue(
+                SemanticsProperties.StateDescription,
+                context.getString(R.string.conversation_pinned),
+            ),
+        )
         composeRule.onAllNodesWithText(context.getString(R.string.pin)).assertCountEquals(0)
         // Popup 已经退出后，列表中的其他行仍能正常消费点击，锁定“置顶后列表卡死”的回归边界。
         composeRule.onNodeWithText("Still clickable").performClick()
@@ -290,7 +360,7 @@ class ConversationListScreenUiTest {
         // 空的活跃列表也必须能在顶栏点击归档图标进入归档页，恢复走现有 Sidebar 回调。
         composeRule.onNodeWithContentDescription(context.getString(R.string.conversation_archived_title)).performClick()
         composeRule.onNodeWithText("Archived sample").assertIsDisplayed()
-        composeRule.onNodeWithContentDescription(context.getString(R.string.topic_actions)).performClick()
+        composeRule.onNodeWithText("Archived sample").performTouchInput { longClick() }
         composeRule.onNodeWithText(context.getString(R.string.conversation_unarchive)).performClick()
         composeRule.runOnIdle { assertEquals("archived", restored.get()) }
     }
@@ -327,9 +397,11 @@ class ConversationListScreenUiTest {
         // 点击顶栏搜索图标后展开搜索框，并实时按关键词过滤会话。
         composeRule.onNodeWithContentDescription(searchHint).performClick()
         composeRule.onNodeWithText(searchHint).assertIsDisplayed()
-        composeRule.onNodeWithText(searchHint).performTextInput("Alpha")
+        // 摘要仍能命中搜索，返回结果依旧只有名称，关键字不会作为第二行展示。
+        composeRule.onNodeWithText(searchHint).performTextInput("First")
         composeRule.onNodeWithText("Alpha topic").assertIsDisplayed()
         composeRule.onAllNodesWithText("Beta topic").assertCountEquals(0)
+        composeRule.onAllNodesWithText("First preview", useUnmergedTree = true).assertCountEquals(0)
 
         // 再次点击顶栏搜索图标收起搜索框时，必须清空筛选并恢复完整列表。
         composeRule.onNodeWithContentDescription(searchHint).performClick()
@@ -339,7 +411,6 @@ class ConversationListScreenUiTest {
 
     @Test
     fun pendingConversationDisablesMutationMenu() {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
         composeRule.setContent {
             NanobotTheme(darkTheme = false, dynamicColor = false) {
                 ConversationListScreen(
@@ -352,7 +423,7 @@ class ConversationListScreenUiTest {
                             pending = true,
                         ),
                     ),
-                    selectedKey = null,
+                    selectedKey = "session-pending",
                     onBack = {},
                     onSelect = {},
                     onNewTopic = {},
@@ -364,7 +435,9 @@ class ConversationListScreenUiTest {
             }
         }
 
-        composeRule.onNodeWithContentDescription(context.getString(R.string.topic_actions))
-            .assertIsNotEnabled()
+        // 写操作进行中仍可浏览会话，长按管理动作在语义树中不可用，避免重复提交。
+        composeRule.onNodeWithText("Pending conversation")
+            .assertHasClickAction()
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsActions.OnLongClick))
     }
 }
