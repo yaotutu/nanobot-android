@@ -17,11 +17,13 @@ import org.junit.Test
 class Material3ThemeTokensTest {
     @Test
     fun colorSchemesUseTheNanobotBrandRoles() {
-        // 方案 A：清透中性画布搭配 Nanobot 品牌暖橙主色与 WebUI 青绿/琥珀点缀，兼顾品牌温度与高对比度。
-        assertEquals(Color(0xFFD46212), NanobotLightColorScheme.primary)
-        assertEquals(Color(0xFFFFF4E8), NanobotLightColorScheme.primaryContainer)
-        assertEquals(Color(0xFFF4A949), NanobotDarkColorScheme.primary)
-        assertEquals(Color(0xFF3A3129), NanobotDarkColorScheme.primaryContainer)
+        // 普通控件默认中性，只有显式使用品牌令牌的小型图形才出现暖橙。
+        assertEquals(Color(0xFF42444B), NanobotLightColorScheme.primary)
+        assertEquals(NanobotLightColorScheme.secondaryContainer, NanobotLightColorScheme.primaryContainer)
+        assertEquals(Color(0xFFD2D4DA), NanobotDarkColorScheme.primary)
+        assertEquals(NanobotDarkColorScheme.secondaryContainer, NanobotDarkColorScheme.primaryContainer)
+        assertEquals(Color(0xFFD46212), LightBrandAccent)
+        assertEquals(Color(0xFFF4A949), DarkBrandAccent)
         assertEquals(Color(0xFFFFFFFF), NanobotLightColorScheme.background)
         assertEquals(Color(0xFFF6F6F8), NanobotLightColorScheme.surfaceContainerLow)
         assertEquals(Color(0xFFF0F1F4), NanobotLightColorScheme.surfaceContainer)
@@ -30,9 +32,9 @@ class Material3ThemeTokensTest {
         assertEquals(Color(0xFF2C2E33), NanobotDarkColorScheme.surfaceContainer)
         assertEquals(Color(0xFF32343A), NanobotDarkColorScheme.surfaceContainerHigh)
 
-        // 青绿次强调、内容链接、行内引用及五色语法高亮保持 WebUI 语义色，绝不退回模板紫或旧冷钴蓝。
-        assertEquals(Color(0xFF1E757F), NanobotLightColorScheme.tertiary)
-        assertEquals(Color(0xFF91D6DE), NanobotDarkColorScheme.tertiary)
+        // 次级控件继续使用中性色，青绿与其余内容色只通过对应内容令牌显式取用。
+        assertEquals(NanobotLightColorScheme.secondary, NanobotLightColorScheme.tertiary)
+        assertEquals(NanobotDarkColorScheme.secondary, NanobotDarkColorScheme.tertiary)
         assertEquals(Color(0xFF207781), LightContentColors.link)
         assertEquals(Color(0xFFAD450B), LightContentColors.inlineHighlight)
         assertEquals(Color(0xFFAD450B), LightContentColors.codeKeyword)

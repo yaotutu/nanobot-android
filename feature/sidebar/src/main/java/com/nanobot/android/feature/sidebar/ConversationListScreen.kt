@@ -70,6 +70,7 @@ import com.nanobot.android.core.designsystem.dismissImeAfterTouch
 import com.nanobot.android.core.designsystem.NanobotMotion
 import com.nanobot.android.core.designsystem.NanobotRowDivider
 import com.nanobot.android.core.designsystem.NanobotSearchBar
+import com.nanobot.android.core.designsystem.NanobotThemeDefaults
 
 /**
  * 会话列表只依赖这个轻量 UI 模型，避免聊天 feature 反向依赖 app 的 Root 状态或 Sidebar UI。
@@ -543,7 +544,7 @@ private fun ConversationRow(
             ) {
                 // 参照 WebUI h-1.5 w-1.5 暖橙小圆点：仅作轻量未读焦点提示，不与运行态或尾部菜单冲突。
                 if (item.unread) {
-                    Box(Modifier.size(6.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
+                    Box(Modifier.size(6.dp).background(NanobotThemeDefaults.brandAccent, CircleShape))
                 }
                 Text(
                     text = item.title,
@@ -612,7 +613,8 @@ private fun ConversationRow(
                 item.pending || item.running -> CircularProgressIndicator(
                     modifier = Modifier.size(16.dp),
                     strokeWidth = 1.75.dp,
-                    color = MaterialTheme.colorScheme.primary,
+                    // 运行状态使用统一的琥珀色，与未读品牌点在语义和形状上区分。
+                    color = NanobotThemeDefaults.statusColors.warning,
                 )
             }
             ConversationActionsMenu(

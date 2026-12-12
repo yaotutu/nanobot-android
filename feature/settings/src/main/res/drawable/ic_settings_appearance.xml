@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 取自 Nanobot WebUI 的 appearance.svg。保留 16×16 线形用于外观，颜色由 Compose 按当前主题设置。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="20dp"
+    android:height="20dp"
+    android:viewportWidth="16"
+    android:viewportHeight="16">
+    <path
+        android:pathData="M8 2.35A5.65 5.65 0 0 0 8 13.65H8.65C9.6 13.65 10.1 12.6 9.5 11.85C9.1 11.35 9.4 10.55 10.05 10.55H11.65C12.8 10.55 13.65 9.65 13.65 8.5A5.65 5.65 0 0 0 8 2.35Z"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.25"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M4.6,7 a0.75,0.75 0,1 1 1.5,0 a0.75,0.75 0,1 1 -1.5,0"
+        android:fillColor="#FFFFFFFF" />
+    <path
+        android:pathData="M6.75,4.9 a0.75,0.75 0,1 1 1.5,0 a0.75,0.75 0,1 1 -1.5,0"
+        android:fillColor="#FFFFFFFF" />
+    <path
+        android:pathData="M9.75,5.6 a0.75,0.75 0,1 1 1.5,0 a0.75,0.75 0,1 1 -1.5,0"
+        android:fillColor="#FFFFFFFF" />
+</vector>

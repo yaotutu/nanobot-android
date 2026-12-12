@@ -20,28 +20,23 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * Nanobot Android 的默认浅色角色（方案 A：清透雪白中性底 + Nanobot 品牌暖橙主色 + WebUI 青绿点缀）。
- *
- * - 主画布保持纯净雪白（`#FFFFFF`），侧栏与次级容器使用干净微冷中性雪灰（`#F6F6F8` / `#F0F1F4`），
- *   彻底去除上一版偏黄褐导致的陈旧发灰感。
- * - 主操作色采用 Nanobot 品牌活力暖橙（`#D46212`，白字对比度 > 4.5:1），用于发送按钮、开关、未读提醒；
- *   用户气泡采用柔和暖米浅底（`#FFF4E8`，呼应启动底板）与主体白底清晰区分而不发灰；
- *   `tertiary` 保留 WebUI 青绿（`#1E757F`）用于链接之外的次强调与状态层次。
+ * 浅色界面的 Material 控件采用中性前景与底色。品牌暖橙单独提供给明确需要点缀的图形，
+ * 避免 Button、Switch、焦点描边等默认控件因为读取 primary 而出现大块颜色。
  */
 val NanobotLightColorScheme: ColorScheme = lightColorScheme(
-    primary = Color(0xFFD46212),
+    primary = Color(0xFF42444B),
     onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFFFF4E8),
-    onPrimaryContainer = Color(0xFF2B1C10),
-    inversePrimary = Color(0xFFF4A949),
+    primaryContainer = Color(0xFFEBECEF),
+    onPrimaryContainer = Color(0xFF18191C),
+    inversePrimary = Color(0xFFD2D4DA),
     secondary = Color(0xFF595A62),
     onSecondary = Color(0xFFFFFFFF),
     secondaryContainer = Color(0xFFEBECEF),
     onSecondaryContainer = Color(0xFF18191C),
-    tertiary = Color(0xFF1E757F),
+    tertiary = Color(0xFF595A62),
     onTertiary = Color(0xFFFFFFFF),
-    tertiaryContainer = Color(0xFFDDF3F5),
-    onTertiaryContainer = Color(0xFF0A3A40),
+    tertiaryContainer = Color(0xFFEBECEF),
+    onTertiaryContainer = Color(0xFF18191C),
     background = Color(0xFFFFFFFF),
     onBackground = Color(0xFF18191C),
     surface = Color(0xFFFFFFFF),
@@ -69,26 +64,22 @@ val NanobotLightColorScheme: ColorScheme = lightColorScheme(
 )
 
 /**
- * Nanobot Android 的默认深色角色（通透中性炭灰底 + 明亮 Nanobot 琥珀橙 `#F4A949` + 亮青绿 `#91D6DE`）。
- *
- * - 选用更深且通透的中性炭灰画布（`#1E1F22`）和侧栏（`#25262B`），拉开层次而不发蓝；
- * - 主操作色采用明亮高辨识琥珀橙（`#F4A949`），用户气泡使用带微暖烟熏感的 `#3A3129`，
- *   与灰白画布自然形成视觉呼吸。
+ * 深色界面沿用与浅色相同的中性色阶和控件层次，按钮前景与容器保持明暗对比。
  */
 val NanobotDarkColorScheme: ColorScheme = darkColorScheme(
-    primary = Color(0xFFF4A949),
-    onPrimary = Color(0xFF2B1700),
-    primaryContainer = Color(0xFF3A3129),
-    onPrimaryContainer = Color(0xFFF7F2EC),
-    inversePrimary = Color(0xFFD46212),
+    primary = Color(0xFFD2D4DA),
+    onPrimary = Color(0xFF25262B),
+    primaryContainer = Color(0xFF3A3C42),
+    onPrimaryContainer = Color(0xFFF2F3F5),
+    inversePrimary = Color(0xFF42444B),
     secondary = Color(0xFFB4B6BE),
     onSecondary = Color(0xFF222327),
     secondaryContainer = Color(0xFF3A3C42),
     onSecondaryContainer = Color(0xFFF3F4F6),
-    tertiary = Color(0xFF91D6DE),
-    onTertiary = Color(0xFF043036),
-    tertiaryContainer = Color(0xFF173D42),
-    onTertiaryContainer = Color(0xFFCFF3F7),
+    tertiary = Color(0xFFB4B6BE),
+    onTertiary = Color(0xFF222327),
+    tertiaryContainer = Color(0xFF3A3C42),
+    onTertiaryContainer = Color(0xFFF3F4F6),
     background = Color(0xFF1E1F22),
     onBackground = Color(0xFFF2F3F5),
     surface = Color(0xFF1E1F22),
@@ -115,9 +106,14 @@ val NanobotDarkColorScheme: ColorScheme = darkColorScheme(
     scrim = Color(0xFF000000),
 )
 
+// 暖橙只提供给少量产品图形。Material 默认控件和文本不读取这个令牌。
+internal val LightBrandAccent = Color(0xFFD46212)
+internal val DarkBrandAccent = Color(0xFFF4A949)
+private val LocalNanobotBrandAccent = staticCompositionLocalOf { LightBrandAccent }
+
 /**
  * Material 3 没有 Success 与 Warning 角色，因此只在这里补充 Nanobot 业务所需的语义颜色。
- * Active 继续使用 Material `primary`，Error 继续使用 Material `error`，避免复制 MD3 已有定义。
+ * Active 使用 Warning 色系，Error 使用 Material `error`，避免复制已有状态定义。
  */
 @Immutable
 data class NanobotStatusColors(
@@ -241,6 +237,10 @@ val LocalNanobotStatusColors = staticCompositionLocalOf { LightStatusColors }
 val LocalNanobotContentColors = staticCompositionLocalOf { LightContentColors }
 
 object NanobotThemeDefaults {
+    /** 发送图标和未读点使用同一个品牌色。普通控件继续从 Material 主题取色。 */
+    val brandAccent: Color
+        @Composable get() = LocalNanobotBrandAccent.current
+
     /** 当前 CompositionLocal 中的全局间距令牌。 */
     val spacing: NanobotSpacing
         @Composable get() = LocalNanobotSpacing.current
@@ -295,6 +295,7 @@ fun NanobotTheme(
 
     CompositionLocalProvider(
         LocalNanobotSpacing provides spacing,
+        LocalNanobotBrandAccent provides if (darkTheme) DarkBrandAccent else LightBrandAccent,
         LocalNanobotStatusColors provides statusColors,
         LocalNanobotContentColors provides contentColors,
     ) {

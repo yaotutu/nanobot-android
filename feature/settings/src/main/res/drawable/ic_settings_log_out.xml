@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 取自 Nanobot WebUI 的 log-out.svg。保留 16×16 线形用于退出账户，颜色由 Compose 按当前主题设置。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="20dp"
+    android:height="20dp"
+    android:viewportWidth="16"
+    android:viewportHeight="16"
+    android:autoMirrored="true">
+    <path
+        android:pathData="M6.5 2.5H4.75C3.45 2.5 2.75 3.2 2.75 4.5V11.5C2.75 12.8 3.45 13.5 4.75 13.5H6.5"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.25"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M7 8H13.5M10.75 5.25L13.5 8L10.75 10.75"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.25"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

@@ -76,12 +76,10 @@ internal fun SettingsGroup(
     grouped: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    // 常规设置与详情页使用 Android 16 Expressive 分组容器（surfaceContainerLowest + 24dp 圆角），
-    // 在 surfaceContainerLow 页面底色上形成清晰的分组区块；宽屏左栏导航传 grouped = false，
-    // 直接落在导航底板上配合药丸选中态使用。
+    // 页面主画布和分组只使用两级表面色。宽屏导航直接落在画布上，选中行复用分组的底色。
     NanobotSectionHeader(text = title)
     if (grouped) {
-        NanobotGroupedSurface(content = content)
+        NanobotGroupedSurface(color = MaterialTheme.colorScheme.surfaceContainerLow, content = content)
     } else {
         Column(modifier = Modifier.fillMaxWidth(), content = content)
     }
@@ -102,19 +100,23 @@ internal fun SettingsRow(
     /** 可选的尾部操作，避免为了增加编辑/排序按钮而改变整行点击语义。 */
     trailingContent: (@Composable () -> Unit)? = null,
     supportingStatus: Pair<String, NanobotStatusTone>? = null,
+    // 首页可传入同一套 WebUI 导向图标，既有详情行沿用原默认图标。
+    chevronIcon: ImageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
 ) {
     NanobotNavigationRow(
         headline = title,
         headlineMaxLines = 2,
-        // 选中导航项使用 M3 Expressive 28dp 圆角药丸形状，并向读屏暴露 selected 语义。
+        // 选中导航项与会话侧栏统一为 12dp 中性圆角，仍向读屏暴露 selected 语义。
         modifier = if (selected) {
-            Modifier.clip(RoundedCornerShape(28.dp)).semantics { this.selected = true }
+            Modifier.clip(RoundedCornerShape(12.dp)).semantics { this.selected = true }
         } else Modifier,
         supportingText = subtitle,
         supportingContent = supportingStatus?.let { (label, tone) ->
-            { NanobotStatusLabel(label = label, tone = tone) }
+            // 状态作为 Gateway 地址或分类的附属信息，避免健康状态的色块抢占选中态。
+            { NanobotStatusLabel(label = label, tone = tone, showContainer = false) }
         },
         selected = selected,
+        selectedSurfaceColor = MaterialTheme.colorScheme.surfaceContainerLow,
         onClick = onClick,
         leadingContent = {
             if (!leadingProvider.isNullOrBlank()) {
@@ -131,7 +133,7 @@ internal fun SettingsRow(
                     contentDescription = null,
                     modifier = Modifier.size(24.dp),
                     tint = if (selected) {
-                        MaterialTheme.colorScheme.onSecondaryContainer
+                        MaterialTheme.colorScheme.onSurface
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant
                     },
@@ -170,7 +172,7 @@ internal fun SettingsRow(
                 if (showChevron) {
                     Spacer(Modifier.width(4.dp))
                     Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        imageVector = chevronIcon,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

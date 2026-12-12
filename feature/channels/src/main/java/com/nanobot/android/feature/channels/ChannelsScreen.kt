@@ -318,12 +318,14 @@ private fun ChannelDialog(
                     ?.takeIf { validatedValues == submittedValues() }
                     ?.let { result ->
                     item {
+                        // 服务端允许启用只说明配置可用；确认连接才用成功色，待配置或部分检查未完成用警告色。
                         Text(
                             result.message ?: result.status,
-                            color = if (result.canEnable && result.status != "invalid") {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.error
+                            color = when (result.status) {
+                                "connected" -> NanobotThemeDefaults.statusColors.success
+                                "configured", "needs_setup" -> NanobotThemeDefaults.statusColors.warning
+                                "invalid" -> MaterialTheme.colorScheme.error
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
                             },
                         )
                     }
@@ -400,7 +402,8 @@ private fun ValidationCheck(check: com.nanobot.android.core.model.ChannelValidat
             "${check.label}: ${check.status}${check.message?.let { " — $it" }.orEmpty()}",
             color = when (check.status) {
                 "fail" -> MaterialTheme.colorScheme.error
-                "pass" -> MaterialTheme.colorScheme.primary
+                "pass" -> NanobotThemeDefaults.statusColors.success
+                "warn" -> NanobotThemeDefaults.statusColors.warning
                 else -> MaterialTheme.colorScheme.onSurface
             },
         )

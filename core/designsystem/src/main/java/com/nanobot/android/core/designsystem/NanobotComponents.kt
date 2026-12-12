@@ -97,12 +97,14 @@ fun nanobotElevatedGroupColor(): Color =
 @Composable
 fun NanobotGroupedSurface(
     modifier: Modifier = Modifier,
+    // 设置页使用同一中性底色承载分组和导航选中态；其他页面可沿用原有抬升表面。
+    color: Color = nanobotElevatedGroupColor(),
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(24.dp),
-        color = nanobotElevatedGroupColor(),
+        color = color,
         contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
         Column(
@@ -191,6 +193,8 @@ fun NanobotNavigationRow(
     headlineMaxLines: Int = 1,
     // 允许状态明确使用语义颜色，普通导航仍用默认支持文字排版。
     supportingContent: (@Composable () -> Unit)? = null,
+    // 默认继续使用次要容器。Settings 与分组共用表面色时，也使用对应的表面前景色。
+    selectedSurfaceColor: Color? = null,
 ) {
     val interactiveModifier = modifier
         .fillMaxWidth()
@@ -203,14 +207,19 @@ fun NanobotNavigationRow(
             },
         )
 
+    val selectedForeground = if (selectedSurfaceColor == null) {
+        MaterialTheme.colorScheme.onSecondaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
     val resolvedHeadlineColor = when {
         !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-        selected -> MaterialTheme.colorScheme.onSecondaryContainer
+        selected -> selectedForeground
         else -> MaterialTheme.colorScheme.onSurface
     }
     val resolvedSupportingColor = when {
         !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
-        selected -> MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.78f)
+        selected -> selectedForeground.copy(alpha = 0.78f)
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 
@@ -218,14 +227,14 @@ fun NanobotNavigationRow(
         modifier = interactiveModifier,
         colors = ListItemDefaults.colors(
             containerColor = if (selected) {
-                MaterialTheme.colorScheme.secondaryContainer
+                selectedSurfaceColor ?: MaterialTheme.colorScheme.secondaryContainer
             } else {
                 Color.Transparent
             },
             headlineColor = resolvedHeadlineColor,
             supportingColor = resolvedSupportingColor,
             leadingIconColor = if (selected) {
-                MaterialTheme.colorScheme.onSecondaryContainer
+                selectedForeground
             } else {
                 MaterialTheme.colorScheme.onSurfaceVariant
             },
@@ -263,8 +272,23 @@ fun NanobotStatusLabel(
     label: String,
     tone: NanobotStatusTone,
     modifier: Modifier = Modifier,
+    showContainer: Boolean = true,
 ) {
-    val colors = resolveStatusColors(tone)
+    // 紧凑连接摘要直接落在页面表面上，因此无底色模式使用面向普通表面的语义色。
+    // 保留圆点和状态文字，让主题切换或色觉差异都不会影响状态判读。
+    val colors = if (showContainer) resolveStatusColors(tone) else {
+        val scheme = MaterialTheme.colorScheme
+        val status = NanobotThemeDefaults.statusColors
+        ResolvedStatusColors(
+            foreground = when (tone) {
+                NanobotStatusTone.Neutral -> scheme.onSurfaceVariant
+                NanobotStatusTone.Active, NanobotStatusTone.Warning -> status.warning
+                NanobotStatusTone.Success -> status.success
+                NanobotStatusTone.Error -> scheme.error
+            },
+            container = Color.Transparent,
+        )
+    }
     Surface(
         modifier = modifier,
         shape = CircleShape,
@@ -272,7 +296,7 @@ fun NanobotStatusLabel(
         contentColor = colors.foreground,
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            modifier = if (showContainer) Modifier.padding(horizontal = 10.dp, vertical = 5.dp) else Modifier,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -286,6 +310,12 @@ fun NanobotStatusLabel(
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelMedium,
+                // 健康连接只用绿色圆点提示；文字沿用普通说明色，异常状态仍有着色文字。
+                color = if (!showContainer && tone == NanobotStatusTone.Success) {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                } else {
+                    colors.foreground
+                },
                 fontWeight = FontWeight.SemiBold,
             )
         }

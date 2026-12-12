@@ -170,11 +170,10 @@ fun SettingsScreen(
         )
     }
 
-    // Settings 采用 Android 16 Expressive 分组底板（surfaceContainerLow）+ 亮白分组容器，
-    // 让不同区块的表单条目形成自然的层次，不再依赖平铺分割线与大块垂直线。
+    // 设置只使用主画布与分组两级中性表面，宽屏分类选中态复用分组底色。
     Scaffold(
         modifier = Modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        containerColor = MaterialTheme.colorScheme.surface,
         topBar = {
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
                 SettingsHeader(
@@ -200,7 +199,7 @@ fun SettingsScreen(
                 horizontalArrangement = if (twoPane) Arrangement.spacedBy(16.dp) else Arrangement.Start,
             ) {
                 if (twoPane) {
-                    // 左栏直接落在 surfaceContainerLow 上，通过 28dp 选中态药丸表达导航层级；
+                    // 左栏直接落在主画布上，以和会话侧栏一致的 12dp 圆角高亮当前页面；
                     // 右侧详情以大圆角分组卡片组织表单，移除生硬的垂直分隔线。
                     LazyColumn(
                         state = navigationState,
@@ -215,6 +214,12 @@ fun SettingsScreen(
                     }
                 }
                 Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.TopCenter) {
+                    // 模型页拥有可无限增长的 Provider 目录，复用当前详情列表的视口和滚动状态。
+                    val modelItems = if (detailSection == SETTINGS_SECTION_MODELS) {
+                        modelSettingsContent(state, viewModel, appearance.showBrandLogos)
+                    } else {
+                        null
+                    }
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.widthIn(max = SETTINGS_COLUMN_MAX_WIDTH).fillMaxSize(),
@@ -234,11 +239,12 @@ fun SettingsScreen(
                                 )
                             }
                         }
-                        item(key = detailSection) {
+                        if (modelItems != null) {
+                            modelItems()
+                        } else item(key = detailSection) {
                             when (detailSection) {
                                 SETTINGS_SECTION_OVERVIEW -> home()
                                 SETTINGS_SECTION_APPEARANCE -> AppearancePage(appearance, viewModel)
-                                SETTINGS_SECTION_MODELS -> ModelsPage(state, viewModel, appearance.showBrandLogos)
                                 SETTINGS_SECTION_IMAGE ->
                                     ImageGenerationPage(
                                         state = state,
@@ -310,10 +316,10 @@ internal fun SettingsHeader(title: String, onBack: () -> Unit, modifier: Modifie
     TopAppBar(
         modifier = modifier,
         title = { Text(text = title) },
-        // 与 Settings 页面统一使用 surfaceContainerLow 底色，滚动时微调至 surfaceContainer。
+        // 标题栏与设置主画布共用底色，滚动时只切换到分组使用的中性色。
         colors = TopAppBarDefaults.topAppBarColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+            containerColor = MaterialTheme.colorScheme.surface,
+            scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         ),
         navigationIcon = {
             IconButton(onClick = onBack) {

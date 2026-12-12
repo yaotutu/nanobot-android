@@ -12,7 +12,7 @@ NanobotKT 是 Nanobot 官方体验的 Android 原生客户端。**官方 Nanobot
 
 NanobotKT 对齐官方 WebUI 的 **清透中性基底 + Nanobot 暖橙品牌活力** 视觉方向：
 
-- **整体气质**：参考 `webui/src/styles/tokens.css`，坚持**大面积中性克制、小面积品牌点睛**——浅色下采用纯净白主画布与清爽微冷中性雪灰辅助面，深色下采用干净通透的中性炭灰；仅将 **Nanobot 品牌暖橙**（`#D46212` / `#F4A949`）用于发送按钮、开关、未读提示及全彩猫脸等小面积聚焦元素，搭配 WebUI 翠绿状态色与青绿链接点缀。
+- **整体气质**：参考 `webui/src/styles/tokens.css`，坚持**大面积中性克制、小面积品牌点睛**——浅色下采用纯净白主画布与清爽微冷中性雪灰辅助面，深色下采用干净通透的中性炭灰；仅将 **Nanobot 品牌暖橙**（`#D46212` / `#F4A949`）用于发送箭头、未读点等小面积聚焦元素，搭配 WebUI 翠绿状态色与青绿链接点缀。
 - Chat 以内容阅读为中心，系统活动不得压过正式回答；用户消息气泡与侧栏常用按钮保持清透中性灰阶（`surfaceContainer` / `secondaryContainer`）配合细描边，绝不大面积染黄或染棕。
 - Settings 是清晰的系统面板，正常状态保持低强调，异常状态才提升视觉权重。
 - 会话列表是高效切换器，优先保证扫描速度和首屏信息量。
@@ -31,7 +31,7 @@ NanobotKT 对齐官方 WebUI 的 **清透中性基底 + Nanobot 暖橙品牌活�
 
 - 默认使用对齐官方 Nanobot WebUI（`tokens.css`）的固定中性色方案，保证跨设备视觉还原度与验证稳定性；彻底弃用旧版自造的冷钴蓝主题。
 - Dynamic Color 保留为显式可选能力，不作为默认值。
-- **主色与强调**：放弃旧版自造冷钴蓝和单调纯黑方案，使用 Nanobot 品牌暖橙作为小面积交互点睛主色（Light `#D46212` / Dark `#F4A949`），用户气泡、侧栏选中与新建按钮均保持清透中性表面（`surfaceContainer` / `secondaryContainer`）；`tertiary` 承载 WebUI 青绿点缀（Light `#1E757F` / Dark `#91D6DE`）；内容链接与行内引用统一由 `NanobotThemeDefaults.contentColors` 提供（青绿链接 Light `#207781` / Dark `#91D6DE`、行内高亮 Light `#AD450B` / Dark `#EF8E30`）。
+- **主色与强调**。Material 3 的主色、次色、第三色均使用中性角色。普通按钮、开关、单选和输入焦点共用这些默认值，依靠填充、描边和前景对比区分优先级。发送箭头和未读点显式使用 `NanobotThemeDefaults.brandAccent`（浅色 `#D46212`，深色 `#F4A949`）；连接、警告和失败使用各自的语义状态色，链接、行内引用和语法使用 `contentColors`。
 - **中性表面阶梯**：放弃冷蓝灰与偏黄米灰，浅色使用纯白主画布 + 清透雪灰侧栏/容器（`#F6F6F8`、`#F0F1F4`、`#EBECEF`、`#E3E4E8`），深色使用通透中性炭灰阶梯（`#1E1F22`、`#25262B`、`#2C2E33`、`#32343A`、`#3D4047`）。
 - Shape 使用 Material 3 Expressive 形状角色（含 `28.dp` `extraLarge`、分组面板 `24.dp`、普通卡片 `12.dp–16.dp`），结合组件分组与状态建立对比。
 - 正文使用系统无衬线字体；中文正文降低不必要的字距，长回答通过行高和段落间距组织。
@@ -76,9 +76,10 @@ Chat Composer、User Message、Assistant Message、Agent Activity、Conversation
 
 ### Settings
 
-- 宽窗使用设置分类与详情双栏，分别滚动，返回时退出设置；左栏导航直接落在 `surfaceContainerLow` 上并用圆角胶囊选中态区分，右栏内容使用 `NanobotGroupedSurface`（`surfaceContainerLowest`、`24.dp` 圆角）形成 Android 16 Expressive 分组层次，移除生硬的垂直分割线。
-- 窄窗保留首页进入详情的单栏路径，同样使用 `surfaceContainerLow` 画布 + `NanobotGroupedSurface` 分组容器。用浅色、深色和窄窗大字体的整页截图验收。
-- Gateway 使用紧凑状态摘要容器（`24.dp` 圆角、`surfaceContainerLowest`），不作为 Hero Banner。
+- Settings 主画布与标题栏使用 `surface`，分组统一使用 `surfaceContainerLow` 和 `24.dp` 圆角。宽窗分类与详情独立滚动，左栏选中项与分组共用底色，使用 `12.dp` 圆角和半粗标题区分；返回时退出设置。
+- 窄窗保留首页进入详情的单栏路径，沿用这两级中性表面。用浅色、深色和窄窗大字体的整页截图验收。
+- Gateway 摘要沿用同一分组底色。正常连接只用绿色圆点作强调，状态文字用中性说明色；管理与版本检查使用中性描边按钮。
+- 外观页的开关和单选使用中性表面与前景色。开关以滑块位置和轨道填充区分状态，单选以圆心和选中语义区分当前值。
 - 普通入口使用平面 Navigation Row；不嵌套多层带色卡片，也不为每行普通图标添加彩色方形底框。
 - “管理”是主要入口；“重新连接”是低频恢复操作，正常连接时保持较低强调。
 

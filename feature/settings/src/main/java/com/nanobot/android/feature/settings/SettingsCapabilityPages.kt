@@ -10,12 +10,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -32,7 +30,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -113,10 +113,12 @@ internal fun SystemPage(
     }
 
     val (connectionLabel, connectionTone) = gatewayConnectionPresentation(connectionStatus)
+    // 连接分组沿用首页的细线图标和中性分组底色。切换编辑态时，连接状态仍来自同一状态映射。
+    val gatewayIcon = ImageVector.vectorResource(R.drawable.ic_settings_system)
     SettingsGroup(stringResource(R.string.settings_gateway_connection)) {
         if (editingGateway || reconfigurationInProgress) {
             SettingsRow(
-                icon = Icons.Outlined.Dns,
+                icon = gatewayIcon,
                 title = gatewayEndpointLabel(
                     gatewayEndpoint = gatewayEndpoint,
                     emptyLabel = stringResource(R.string.settings_gateway_endpoint_unavailable),
@@ -223,7 +225,7 @@ internal fun SystemPage(
         } else {
             // 非编辑态将地址/状态（左）与操作按钮（右）放在同一行，充分利用右侧空间。
             SettingsActionRow(
-                leadingIcon = Icons.Outlined.Dns,
+                leadingIcon = gatewayIcon,
                 minHorizontalWidth = 360.dp,
                 infoContent = {
                     Text(
@@ -235,7 +237,8 @@ internal fun SystemPage(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    NanobotStatusLabel(label = connectionLabel, tone = connectionTone)
+                    // 与首页及宽窗导航一致，连接状态紧贴地址下方，用圆点和文字呈现。
+                    NanobotStatusLabel(label = connectionLabel, tone = connectionTone, showContainer = false)
                     if (reconfigurationSuccessGeneration > 0L) {
                         Text(
                             text = stringResource(R.string.settings_gateway_reconfigured),
@@ -253,11 +256,13 @@ internal fun SystemPage(
                             connectionTone == NanobotStatusTone.Neutral
                         ) {
                             TextButton(onClick = onReconnect) {
-                                Text(stringResource(R.string.settings_reconnect))
+                                Text(stringResource(R.string.settings_reconnect), color = MaterialTheme.colorScheme.onSurface)
                             }
                         }
-                        FilledTonalButton(
+                        // 用描边区分管理动作和旁边的重连文字，避免在分组上再叠一层填色底。
+                        OutlinedButton(
                             onClick = { editingGateway = true },
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
                             shape = CircleShape,
                         ) {
                             Text(stringResource(R.string.settings_gateway_replace))

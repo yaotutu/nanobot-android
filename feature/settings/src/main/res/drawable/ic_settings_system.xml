@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 取自 Nanobot WebUI 的 system.svg。保留 16×16 线形用于Gateway 连接，颜色由 Compose 按当前主题设置。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="20dp"
+    android:height="20dp"
+    android:viewportWidth="16"
+    android:viewportHeight="16">
+    <path
+        android:pathData="M11.5 2.75c0.7 0 1.05 0 1.32 0.14a1.25 1.25 0 0 1 0.54 0.54c0.14 0.27 0.14 0.62 0.14 1.32L13.5 4.75c0 0.7 0 1.05-0.14 1.32a1.25 1.25 0 0 1-0.54 0.54c-0.27 0.14-0.62 0.14-1.32 0.14L4.5 6.75c-0.7 0-1.05 0-1.32-0.14a1.25 1.25 0 0 1-0.54-0.54c-0.14-0.27-0.14-0.62-0.14-1.32L2.5 4.75c0-0.7 0-1.05 0.14-1.32a1.25 1.25 0 0 1 0.54-0.54c0.27-0.14 0.62-0.14 1.32-0.14Z"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.25"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M11.5 9.25c0.7 0 1.05 0 1.32 0.14a1.25 1.25 0 0 1 0.54 0.54c0.14 0.27 0.14 0.62 0.14 1.32L13.5 11.25c0 0.7 0 1.05-0.14 1.32a1.25 1.25 0 0 1-0.54 0.54c-0.27 0.14-0.62 0.14-1.32 0.14L4.5 13.25c-0.7 0-1.05 0-1.32-0.14a1.25 1.25 0 0 1-0.54-0.54c-0.14-0.27-0.14-0.62-0.14-1.32L2.5 11.25c0-0.7 0-1.05 0.14-1.32a1.25 1.25 0 0 1 0.54-0.54c0.27-0.14 0.62-0.14 1.32-0.14Z"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.25"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M4.25,4.75 a0.75,0.75 0,1 1 1.5,0 a0.75,0.75 0,1 1 -1.5,0"
+        android:fillColor="#FFFFFFFF" />
+    <path
+        android:pathData="M4.25,11.25 a0.75,0.75 0,1 1 1.5,0 a0.75,0.75 0,1 1 -1.5,0"
+        android:fillColor="#FFFFFFFF" />
+    <path
+        android:pathData="M8.5 4.75H11M8.5 11.25H11"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.25"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

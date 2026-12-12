@@ -181,6 +181,7 @@ private fun AppearanceChoice(
                         val selected = index == selectedIndex
                         ListItem(
                             headlineContent = { Text(choice) },
+                            // 单选沿用全局控件色，整行 selectable 负责向读屏表达选中状态。
                             leadingContent = { RadioButton(selected = selected, onClick = null) },
                             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                             modifier = Modifier
@@ -211,7 +212,7 @@ private fun AppearanceToggle(
     checked: Boolean,
     onChange: (Boolean) -> Unit,
 ) {
-    // 透明容器色继承外层 NanobotGroupedSurface 的纯白/深阶分组底色，避免绘制出突兀矩形块。
+    // 原生开关读取全局中性色，行级 toggleable 负责点击与状态语义。
     ListItem(
         headlineContent = { Text(title) },
         supportingContent = { Text(description) },

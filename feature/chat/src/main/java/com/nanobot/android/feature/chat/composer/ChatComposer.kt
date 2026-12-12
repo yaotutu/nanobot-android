@@ -68,6 +68,7 @@ import com.nanobot.android.core.model.WorkspaceScope
 import com.nanobot.android.core.model.WorkspacesPayload
 import com.nanobot.android.core.model.WorkspaceDirectories
 import com.nanobot.android.core.model.WorkspaceDirectory
+import com.nanobot.android.core.designsystem.NanobotThemeDefaults
 
 /** Composer 只编排输入、附件、引用和发送状态；网络、文件与会话副作用仍由 ViewModel/Repository 承担。 */
 @Composable
@@ -250,18 +251,15 @@ internal fun ComposerLayout(
         MaterialTheme.colorScheme.surfaceContainerHigh
     }
     val actionActive = !stopButton && sendEnabled && hasDraft
-    // 方案 A 主操作配色：
-    // - 发送就绪：品牌暖橙圆形实底 + 纯白/深褐图标，承担整页交互焦点；
-    // - 停止运行：柔和品牌暖橙浅底 + 暖橙方块，让用户一眼识别当前回合处于运行中；
-    // - 禁用/空草稿：克制中性浅底，不喧宾夺主。
-    val actionColor = when {
-        stopButton -> MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-        actionActive -> MaterialTheme.colorScheme.primary
-        else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
+    // 保持输入区的大面为中性底。发送就绪仅给箭头上品牌色，运行中的停止图形使用统一状态色。
+    val actionColor = if (stopButton || actionActive) {
+        MaterialTheme.colorScheme.surfaceContainerHigh
+    } else {
+        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
     }
     val actionContentColor = when {
-        stopButton -> MaterialTheme.colorScheme.primary
-        actionActive -> MaterialTheme.colorScheme.onPrimary
+        stopButton -> NanobotThemeDefaults.statusColors.warning
+        actionActive -> NanobotThemeDefaults.brandAccent
         else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
     }
 

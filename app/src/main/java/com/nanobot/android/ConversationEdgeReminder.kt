@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.nanobot.android.feature.sidebar.ConversationListItem
 import kotlinx.coroutines.delay
+import com.nanobot.android.core.designsystem.NanobotThemeDefaults
 
 /** Material 3 Emphasized 减速曲线：滑出到位干脆顺滑且零过冲，防止右侧平直边从屏幕边缘弹出缝隙。 */
 private val EdgeEmphasizedDecelerate = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1.0f)
@@ -256,7 +257,7 @@ internal fun ConversationEdgeReminder(
                                 Box(
                                     modifier = Modifier
                                         .size(7.dp)
-                                        .background(MaterialTheme.colorScheme.primary, CircleShape),
+                                        .background(NanobotThemeDefaults.brandAccent, CircleShape),
                                 )
                                 Text(
                                     text = unread.size.toString(),
@@ -274,7 +275,8 @@ internal fun ConversationEdgeReminder(
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(14.dp),
                                     strokeWidth = 1.75.dp,
-                                    color = MaterialTheme.colorScheme.primary,
+                                    // 进度环用活动状态色，未读点独立保留品牌提示。
+                                    color = NanobotThemeDefaults.statusColors.warning,
                                 )
                                 Text(
                                     text = running.size.toString(),
@@ -428,7 +430,7 @@ private fun EdgeReminderCard(
                     Box(
                         modifier = Modifier
                             .size(6.dp)
-                            .background(MaterialTheme.colorScheme.primary, CircleShape),
+                            .background(NanobotThemeDefaults.brandAccent, CircleShape),
                     )
                     Text(
                         text = item.title,
@@ -438,12 +440,12 @@ private fun EdgeReminderCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    // 若未读会话同时还有新一轮回复正在运行，在标题右侧补充轻量暖橙细转圈提示。
+                    // 若未读会话同时还有新一轮回复正在运行，在标题右侧补充轻量状态进度环。
                     if (item.running) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(11.dp),
                             strokeWidth = 1.5.dp,
-                            color = MaterialTheme.colorScheme.primary,
+                            color = NanobotThemeDefaults.statusColors.warning,
                         )
                     }
                 }
@@ -469,13 +471,14 @@ private fun EdgeReminderCard(
                     Box(
                         modifier = Modifier
                             .size(7.dp)
-                            .background(MaterialTheme.colorScheme.primary, CircleShape),
+                            .background(NanobotThemeDefaults.brandAccent, CircleShape),
                     )
                 } else {
                     CircularProgressIndicator(
                         modifier = Modifier.size(14.dp),
                         strokeWidth = 1.75.dp,
-                        color = MaterialTheme.colorScheme.primary,
+                        // 没有未读时，单独用状态进度环表示仍在运行。
+                        color = NanobotThemeDefaults.statusColors.warning,
                     )
                 }
                 Text(
