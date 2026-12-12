@@ -4,7 +4,7 @@
 
 **在 Android 手机和平板上使用 Nanobot。**
 
-由社区维护、使用 Kotlin 与 Jetpack Compose 构建的 [Nanobot](https://github.com/nanobot-ai/nanobot) 非官方 Android 客户端，连接已有 Gateway，继续对话、查看 Agent 活动、管理会话。
+由社区维护、使用 Kotlin 与 Jetpack Compose 构建的 [Nanobot](https://github.com/nanobot-ai/nanobot) 非官方 Android 客户端，连接已有 Gateway，收发实时消息、查看带动画的执行记录，并在手机和平板上管理会话。
 
 [![Android 7.0+](https://img.shields.io/badge/Android-7.0%2B-3DDC84?logo=android&logoColor=white)](#运行要求)
 [![Android Build](https://github.com/yaotutu/nanobot-android/actions/workflows/android-publish.yml/badge.svg?branch=main)](https://github.com/yaotutu/nanobot-android/actions/workflows/android-publish.yml?query=branch%3Amain)
@@ -16,40 +16,43 @@
 > [!NOTE]
 > **社区非官方客户端声明**：本项目是由社区独立开发与维护的第三方 Android 客户端，**并非 Nanobot 官方项目**，与 Nanobot 官方团队无隶属关系。客户端相关问题请在本仓库 [Issues](https://github.com/yaotutu/nanobot-android/issues) 反馈，请勿向上游官方仓库提交本客户端问题。
 
+## Agent 执行记录
+
+回复生成时，聊天内会显示当前步骤、正在调用的工具和已用时间。点按活动摘要即可打开**执行记录**，顺着动态轨迹查看工具调用、并行子任务和文件变更。分支随事件逐步展开，回到历史对话也可以打开这一轮的记录。
+
+| 执行记录 | 分支展开 |
+| --- | --- |
+| <img src="docs/images/readme/execution-record.png" width="440" alt="Android 执行记录弹窗，彩色轨迹展示并行子任务的分流与汇合" /> | <img src="docs/images/readme/execution-trajectory.gif" height="340" alt="执行轨迹动画，多条并行分支从主线逐步展开" /> |
+
+截图和动图均取自 TB300FU 平板。截图保留完整的执行记录弹窗，任务内容已遮盖；动图聚焦分支展开。
+
 ## 界面预览
 
-### 平板宽屏
+平板宽屏可以并排浏览会话与聊天，设置也支持分类和详情双栏。窄窗使用单栏聊天与按需打开的会话抽屉。
 
-在同一屏里浏览会话和阅读消息。设置页同样把分类与详情并排显示，两个区域可以独立滚动。
-
-| 会话列表与聊天 | 设置分类与外观详情 |
+| 会话列表 | 设置与外观 |
 | --- | --- |
-| ![平板宽屏左侧是可搜索的会话列表，右侧是聊天和输入框](docs/images/readme/tablet-chat.png) | ![平板宽屏左侧是设置分类，右侧是外观设置](docs/images/readme/tablet-settings.png) |
+| <img src="docs/images/readme/conversation-list.png" width="225" alt="会话列表显示单行名称与右对齐的相对时间，置顶图钉紧跟名称" /> | <img src="docs/images/readme/tablet-settings.png" width="560" alt="平板设置双栏，左栏显示 Gateway 和设置分类，右栏显示采用中性色的外观控件" /> |
 
 <details>
-<summary>查看平板会话详情</summary>
+<summary>查看手机宽度下的聊天与附件</summary>
 
-![平板宽屏的会话详情并排显示工作区、模型与自动任务](docs/images/readme/tablet-session.png)
+| 聊天 | 附件菜单 |
+| --- | --- |
+| <img src="docs/images/readme/phone-chat.png" width="200" alt="手机宽度下的聊天页面" /> | <img src="docs/images/readme/phone-attachments.png" width="200" alt="从输入框打开图片和文件附件菜单" /> |
 
 </details>
 
-### 手机宽度
-
-聊天占满当前窗口，会话列表按需打开。附件菜单贴近输入区，设置按页面逐级进入。
-
-| 聊天 | 会话抽屉 | 附件菜单 | 外观设置 |
-| --- | --- | --- | --- |
-| <img src="docs/images/readme/phone-chat.png" width="200" alt="手机宽度下的聊天页面" /> | <img src="docs/images/readme/phone-conversations.png" width="200" alt="手机宽度下的可搜索会话抽屉" /> | <img src="docs/images/readme/phone-attachments.png" width="200" alt="手机宽度下从输入框打开的图片和文件附件菜单" /> | <img src="docs/images/readme/phone-settings.png" width="200" alt="手机宽度下的主题、语言和显示设置" /> |
-
-截图来自 TB300FU 实机。窄窗使用同一台平板验证手机宽度布局，聊天截图使用测试会话。
+截图来自 TB300FU 实机，窄窗使用同一台平板验证。会话列表已遮盖真实名称。
 
 ## 主要功能
 
-- **实时对话**。接收流式回复，查看 Agent Activity、工具调用和文件变更。消息支持排队与停止，回复支持 Markdown、代码块、附件和媒体预览。
-- **会话管理**。搜索、切换、置顶、归档和恢复会话。支持新建会话时选择工作区，Gateway 提供浏览能力时可按目录选择。
-- **自适应布局**。窄窗使用单栏聊天和会话抽屉，空间足够时使用会话与聊天双栏。设置、会话详情和目录选择也会根据可用窗口调整。
-- **连接与偏好**。管理 Gateway 连接、查看运行状态，调整主题、语言和显示密度。高级 Gateway 配置可通过官方 WebUI 完成。
-- **应用内更新**。从 GitHub Release 检查并下载新版，最后由 Android 系统安装器确认。
+- **实时聊天**。支持流式回复、消息排队与停止。Markdown 代码块支持语法高亮，复制代码或整条回复时会显示确认反馈。图片、文件及媒体可在会话内预览。
+- **会话管理**。左侧列表显示单行名称和最近活动时间，置顶图钉跟在名称后面。短按切换会话，长按可置顶、重命名、归档或删除。搜索仍可匹配消息摘要和工作区。
+- **未读提醒**。聊天右缘汇总其他会话的未读和运行状态。点开后可以扫一眼最新回复，再跳转到对应会话。
+- **工作区**。新建会话可选择工作区。会话详情展示当前工作区访问范围，以及 Gateway 报告的限制执行方式。
+- **连接与外观**。管理 Gateway 连接和查看版本，调整主题、语言和显示密度。浅色与深色共用中性控件配色，暖橙用于发送箭头和未读点等小面积提示。高级 Gateway 配置可通过官方 WebUI 完成。
+- **应用内更新**。从 GitHub Release 检查和下载新版，再由 Android 系统安装器确认。
 
 ## 下载与安装
 
