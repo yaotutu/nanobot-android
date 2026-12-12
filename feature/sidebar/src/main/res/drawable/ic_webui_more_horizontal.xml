@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 来源：nanobot WebUI icons/index.tsx MoreHorizontal（16x16 三圆点更多操作图标，实心填充供 Compose tint 着色）。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="18dp"
+    android:height="18dp"
+    android:viewportWidth="16"
+    android:viewportHeight="16">
+    <!-- 将 3 个 SVG circle(r=1.05) 转为实心填充圆弧路径 -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M2.45,8 A1.05,1.05 0 1,0 4.55,8 A1.05,1.05 0 1,0 2.45,8 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M6.95,8 A1.05,1.05 0 1,0 9.05,8 A1.05,1.05 0 1,0 6.95,8 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M11.45,8 A1.05,1.05 0 1,0 13.55,8 A1.05,1.05 0 1,0 11.45,8 Z" />
+</vector>

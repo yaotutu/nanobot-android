@@ -4,6 +4,7 @@ import com.nanobot.android.core.network.GatewayException
 import com.nanobot.android.core.network.GatewayRead
 import kotlinx.coroutines.CancellationException
 import com.nanobot.android.core.model.ChatSummary
+import com.nanobot.android.core.model.extractLatestReplyPreview
 import com.nanobot.android.core.model.GatewayProfileProvider
 import com.nanobot.android.core.model.InboundEvent
 import com.nanobot.android.core.model.SessionRow
@@ -17,6 +18,7 @@ import com.nanobot.android.core.transport.NanobotTransport
 import com.nanobot.android.core.transport.TransportStatus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
@@ -69,6 +71,8 @@ data class SidebarUiState(
     val runningChatIds: Set<String> = emptySet(),
     /** 非当前会话在 turn 结束后留下的活动标记；进入该会话后立即清除。 */
     val unreadChatIds: Set<String> = emptySet(),
+    /** 各未读会话按需拉取的最新一条可读消息摘要（key 为 sessionKey），用于右侧边缘卡片预览。 */
+    val latestMessagePreviews: Map<String, String> = emptyMap(),
     val error: String? = null,
     /** 标记当前可见内容来自本地还是远端，和 loading/refreshing 正交，避免一个 phase 枚举混合两类状态。 */
     val source: SidebarSnapshotSource = SidebarSnapshotSource.NONE,
@@ -143,6 +147,11 @@ class DefaultSidebarRepository private constructor(
     private var visibleSnapshot: SidebarStartupSnapshot? = null
     private var activeProfileId: String? = null
     private var visibleSnapshotGeneration = 0L
+    /** 仅在 stateLock 内读写：每次非当前会话完成新回复时递增，确保连续未读会重新拉取最新一条消息。 */
+    private val unreadActivityVersions = mutableMapOf<String, Long>()
+    /** 记录已发起或已完成的末条消息拉取版本戳，避免同版本会话重复请求。 */
+    private val fetchedPreviewStamps = mutableMapOf<String, String>()
+    private val previewJobs = mutableMapOf<String, Job>()
 
     init {
         scope.launch { activityEvents.collect(::handleActivityEvent) }
@@ -303,6 +312,9 @@ class DefaultSidebarRepository private constructor(
                     persistVisibleSnapshot(expectedSessionGeneration, profileId, snapshot, requestGeneration)
                 }
             }
+            if (committed) {
+                syncUnreadLatestPreviews(expectedSessionGeneration)
+            }
         } catch (error: CancellationException) {
             updateStateIfCurrent(
                 expectedSessionGeneration,
@@ -389,7 +401,12 @@ class DefaultSidebarRepository private constructor(
                 refreshGeneration.incrementAndGet()
                 // 已登记、还在等待写入锁的旧缓存也随删除失效。
                 visibleSnapshotGeneration += 1L
-                if (chatId != null) pendingActivityOverrides.remove(chatId)
+                if (chatId != null) {
+                    pendingActivityOverrides.remove(chatId)
+                    unreadActivityVersions.remove(chatId)
+                }
+                previewJobs.remove(key)?.cancel()
+                fetchedPreviewStamps.remove(key)
                 val sessions = current.sessions.filterNot { it.key == key }
                 val sidebar = current.sidebar.withoutSession(key)
                 cleaned = sidebar to normalizeSidebarSnapshot(sessions, sidebar)
@@ -400,6 +417,7 @@ class DefaultSidebarRepository private constructor(
                     refreshing = false,
                     runningChatIds = if (chatId == null) current.runningChatIds else current.runningChatIds - chatId,
                     unreadChatIds = if (chatId == null) current.unreadChatIds else current.unreadChatIds - chatId,
+                    latestMessagePreviews = current.latestMessagePreviews - key,
                 )
             }
             val (metadata, snapshot) = cleaned ?: return@withLock true
@@ -454,6 +472,10 @@ class DefaultSidebarRepository private constructor(
             visibleChatId = null
             recoveryActivityBaseline.clear()
             pendingActivityOverrides.clear()
+            unreadActivityVersions.clear()
+            fetchedPreviewStamps.clear()
+            previewJobs.values.forEach(Job::cancel)
+            previewJobs.clear()
             activeProfileId = null
             visibleSnapshot = null
             visibleSnapshotGeneration += 1L
@@ -601,8 +623,18 @@ class DefaultSidebarRepository private constructor(
             if (chatId != null) {
                 // 用户已进入会话，即使对账尚未完成，也不能在离开后把这批历史再点亮。
                 recoveryActivityBaseline.remove(chatId)
-                mutableState.value = mutableState.value.copy(
-                    unreadChatIds = mutableState.value.unreadChatIds - chatId,
+                unreadActivityVersions.remove(chatId)
+                val current = mutableState.value
+                val keysToClear = current.sessions
+                    .filter { it.chatId == chatId }
+                    .mapTo(mutableSetOf(), ChatSummary::key)
+                keysToClear.forEach { key ->
+                    previewJobs.remove(key)?.cancel()
+                    fetchedPreviewStamps.remove(key)
+                }
+                mutableState.value = current.copy(
+                    unreadChatIds = current.unreadChatIds - chatId,
+                    latestMessagePreviews = current.latestMessagePreviews - keysToClear,
                 )
             }
         }
@@ -648,7 +680,10 @@ class DefaultSidebarRepository private constructor(
             val current = mutableState.value
             val runningIds = if (running) current.runningChatIds + chatId else current.runningChatIds - chatId
             val unreadIds = when {
-                completed && visibleChatId != chatId -> current.unreadChatIds + chatId
+                completed && visibleChatId != chatId -> {
+                    unreadActivityVersions[chatId] = (unreadActivityVersions[chatId] ?: 0L) + 1L
+                    current.unreadChatIds + chatId
+                }
                 // 新一轮开始时保留之前未读的结果，只有真正打开会话才消除提示。
                 else -> current.unreadChatIds
             }
@@ -656,6 +691,91 @@ class DefaultSidebarRepository private constructor(
                 runningChatIds = runningIds,
                 unreadChatIds = unreadIds,
             )
+            syncUnreadLatestPreviewsLocked(sessionGeneration.get())
+        }
+    }
+
+    private fun syncUnreadLatestPreviews(expectedSessionGeneration: Long) {
+        synchronized(stateLock) {
+            syncUnreadLatestPreviewsLocked(expectedSessionGeneration)
+        }
+    }
+
+    /**
+     * 按当前未读集合增量同步每个未读会话的末条消息预览（必须在 [stateLock] 内调用）。
+     *
+     * 已读或已移除的会话会立即取消在途请求并清理缓存；正在执行的会话与无未读会话零网络开销。
+     */
+    private fun syncUnreadLatestPreviewsLocked(expectedSessionGeneration: Long) {
+        if (sessionGeneration.get() != expectedSessionGeneration) return
+        val current = mutableState.value
+        val unreadChatIds = current.unreadChatIds
+        val unreadSessions = current.sessions.filter { it.chatId in unreadChatIds }
+        val unreadKeys = unreadSessions.mapTo(mutableSetOf(), ChatSummary::key)
+
+        unreadActivityVersions.keys.retainAll(unreadChatIds)
+        val staleKeys = previewJobs.keys.filter { it !in unreadKeys } +
+            fetchedPreviewStamps.keys.filter { it !in unreadKeys }
+        staleKeys.forEach { staleKey ->
+            previewJobs.remove(staleKey)?.cancel()
+            fetchedPreviewStamps.remove(staleKey)
+        }
+        if (current.latestMessagePreviews.keys.any { it !in unreadKeys }) {
+            mutableState.value = current.copy(
+                latestMessagePreviews = current.latestMessagePreviews.filterKeys { it in unreadKeys },
+            )
+        }
+
+        unreadSessions.forEach { session ->
+            val stamp = "${session.conversationActivityMs ?: 0L}:${session.updatedAt.orEmpty()}:${unreadActivityVersions[session.chatId] ?: 0L}"
+            if (fetchedPreviewStamps[session.key] == stamp) return@forEach
+            previewJobs.remove(session.key)?.cancel()
+            fetchedPreviewStamps[session.key] = stamp
+            lateinit var job: Job
+            job = scope.launch {
+                try {
+                    val payload = api.readThreadTail(session.key, limit = 24)
+                    val preview = extractLatestReplyPreview(payload)
+                    synchronized(stateLock) {
+                        if (sessionGeneration.get() == expectedSessionGeneration &&
+                            fetchedPreviewStamps[session.key] == stamp
+                        ) {
+                            val latestState = mutableState.value
+                            val stillUnread = latestState.sessions.any {
+                                it.key == session.key && it.chatId in latestState.unreadChatIds
+                            }
+                            if (stillUnread) {
+                                val nextPreviews = if (preview != null) {
+                                    latestState.latestMessagePreviews + (session.key to preview)
+                                } else {
+                                    latestState.latestMessagePreviews - session.key
+                                }
+                                if (nextPreviews != latestState.latestMessagePreviews) {
+                                    mutableState.value = latestState.copy(latestMessagePreviews = nextPreviews)
+                                }
+                            }
+                        }
+                    }
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    // 预览拉取失败仅回退显示单行标题并释放 stamp 以便后续重试，绝不向界面抛出错误。
+                    synchronized(stateLock) {
+                        if (sessionGeneration.get() == expectedSessionGeneration &&
+                            fetchedPreviewStamps[session.key] == stamp
+                        ) {
+                            fetchedPreviewStamps.remove(session.key)
+                        }
+                    }
+                } finally {
+                    synchronized(stateLock) {
+                        if (previewJobs[session.key] === job) {
+                            previewJobs.remove(session.key)
+                        }
+                    }
+                }
+            }
+            previewJobs[session.key] = job
         }
     }
 

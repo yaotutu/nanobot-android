@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 来源：nanobot WebUI icons/index.tsx ComposeIcon（16x16 细线新建会话图标，供 Compose tint 着色）。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="18dp"
+    android:height="18dp"
+    android:viewportWidth="16"
+    android:viewportHeight="16">
+    <path
+        android:pathData="M8.5 2.5H4.7C3.2 2.5 2.5 3.2 2.5 4.7V11.3C2.5 12.8 3.2 13.5 4.7 13.5H11.3C12.8 13.5 13.5 12.8 13.5 11.3V7.5"
+        android:strokeWidth="1.35"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M11.6 2.55C12.05 2.1 12.8 2.1 13.25 2.55C13.7 3 13.7 3.75 13.25 4.2L8.8 8.65L6.55 9.3L7.2 7.05L11.6 2.55Z"
+        android:strokeWidth="1.35"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

@@ -36,5 +36,7 @@ dependencies {
     testImplementation(libs.kotlinx.serialization.json)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
+    // Compose UI 仪器测试需要独立的 debug 宿主 ComponentActivity，仅进入 debug 变体且不会带入正式包。
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
 }
 

@@ -1,6 +1,7 @@
 package com.nanobot.android.feature.sidebar
 
 import com.nanobot.android.core.model.ChatSummary
+import com.nanobot.android.core.model.extractLatestReplyPreview
 import com.nanobot.android.core.model.GatewayProfileProvider
 import com.nanobot.android.core.model.InboundEvent
 import com.nanobot.android.core.model.WebUiThreadPayload
@@ -629,6 +630,83 @@ class SidebarRepositoryTest {
         response.set(reconnected.replace(""","run_started_at":0.2""", ""))
         repository.refresh()
         assertEquals(setOf("running"), repository.state.value.unreadChatIds)
+    }
+
+    @Test
+    fun extractLatestReplyPreviewSkipsReasoningAndToolsAndCleansCodeFence() {
+        val eventsPayload = json.decodeFromString<WebUiThreadPayload>(
+            """
+            {
+              "schemaVersion": 2,
+              "projection": "events",
+              "events": [
+                {"event":"user_message","text":"Opening question"},
+                {"event":"message","kind":"reasoning","text":"Internal thinking should not appear"},
+                {"event":"message","kind":"tool_hint","text":"read_file /tmp/a"},
+                {"event":"delta","turn_id":"t1","stream_id":"s1","text":"First chunk\n```kotlin\n"},
+                {"event":"stream_end","turn_id":"t1","stream_id":"s1","text":"Final answer:\n```kotlin\nfun ok() = 1\n```"}
+              ]
+            }
+            """.trimIndent(),
+        )
+        assertEquals("Final answer: fun ok() = 1", extractLatestReplyPreview(eventsPayload))
+
+        val legacyPayload = json.decodeFromString<WebUiThreadPayload>(
+            """
+            {
+              "schemaVersion": 1,
+              "messages": [
+                {"id":"1","role":"user","content":"Question","createdAt":100},
+                {"id":"2","role":"assistant","content":"Legacy latest reply","createdAt":200},
+                {"id":"3","role":"assistant","kind":"trace","content":"trace activity","createdAt":300}
+              ]
+            }
+            """.trimIndent(),
+        )
+        assertEquals("Legacy latest reply", extractLatestReplyPreview(legacyPayload))
+    }
+
+    @Test
+    fun unreadCompletionFetchesLatestReplyTailAndClearsOnMarkReadAndReset() = runBlocking {
+        val activityEvents = MutableSharedFlow<InboundEvent>(extraBufferCapacity = 8)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                "/api/sessions" -> jsonResponse(
+                    """{"sessions":[{"key":"webui:other","chat_id":"other","title":"QA Session","preview":"Old opening preview"}]}""",
+                )
+                "/api/webui/sidebar-state" -> jsonResponse("""{"schema_version":1}""")
+                "/api/sessions/webui%3Aother/webui-thread?limit=24&direction=latest" -> jsonResponse(
+                    """
+                    {
+                      "schemaVersion": 2,
+                      "projection": "events",
+                      "events": [
+                        {"event":"user_message","text":"Old opening preview"},
+                        {"event":"stream_end","turn_id":"t1","stream_id":"s1","text":"Actual latest answer"}
+                      ]
+                    }
+                    """.trimIndent(),
+                )
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        val repository = newRepository(activityEvents = activityEvents)
+        repository.refresh()
+        assertEquals(emptyMap<String, String>(), repository.state.value.latestMessagePreviews)
+
+        activityEvents.emit(InboundEvent.TurnEnd(chatId = "other"))
+        val withPreview = awaitSidebarState(repository) {
+            it.latestMessagePreviews["webui:other"] == "Actual latest answer"
+        }
+        assertEquals(setOf("other"), withPreview.unreadChatIds)
+
+        // 打开会话标记已读时立即清理对应末条消息缓存。
+        repository.markRead("other")
+        assertEquals(emptyMap<String, String>(), repository.state.value.latestMessagePreviews)
+
+        // reset 后再次触发预览状态应保持清空。
+        repository.reset()
+        assertEquals(emptyMap<String, String>(), repository.state.value.latestMessagePreviews)
     }
 
     private suspend fun awaitSidebarState(

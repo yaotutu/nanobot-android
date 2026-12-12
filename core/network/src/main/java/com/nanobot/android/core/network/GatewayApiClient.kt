@@ -139,6 +139,13 @@ class GatewayApiClient @Inject constructor(
         return getConditional(sessionPath(sessionKey, "webui-thread"), com.nanobot.android.core.model.WebUiThreadPayload.serializer(), query, previous)
     }
 
+    /** 仅拉取会话末尾少量历史帧，用于右侧未读卡片展示最新一条回复，避免下载完整长历史。 */
+    suspend fun readThreadTail(
+        sessionKey: String,
+        limit: Int = 24,
+    ): com.nanobot.android.core.model.WebUiThreadPayload =
+        get(sessionPath(sessionKey, "webui-thread"), mapOf("limit" to limit, "direction" to "latest"))
+
     /** 大活动摘要只提供详情引用；使用相同会话鉴权读取原始事件。 */
     suspend fun readThreadTraceDetail(sessionKey: String, ref: String): JsonObject =
         get(sessionPath(sessionKey, "webui-thread/trace-detail"), mapOf("ref" to ref))

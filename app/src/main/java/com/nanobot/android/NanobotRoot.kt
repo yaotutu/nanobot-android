@@ -599,8 +599,8 @@ private fun ReadyRoot(
                 )
             }
             if (destination == AppDestination.CHAT && drawerState.isClosed) {
-                // 右侧提醒与消息列表独立布局。筛出当前可打开的其他会话，点击沿用侧栏导航，
-                // 由聊天加载流程定位到最新记录并在真正可见后更新已读。
+                // 右侧贴边提醒自带右边缘避让边距与展开态全屏点空白收起遮罩；
+                // 收起与自动预览时不会拦截底层的聊天区点击。点击卡片沿用侧栏导航并定位到最新记录。
                 ConversationEdgeReminder(
                     conversations = conversationItems.filter {
                         (it.unread || it.running) && it.key != selectedKey
@@ -610,9 +610,7 @@ private fun ReadyRoot(
                         revealLatestSessionKey = key
                         appViewModel.selectSession(key)
                     },
-                    modifier = Modifier.align(Alignment.CenterEnd)
-                        .imePadding()
-                        .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.End)),
+                    modifier = Modifier.fillMaxSize(),
                 )
             }
             // 顶部和底部 Snackbar 需分别避开状态栏与导航栏/软键盘区域，避免边缘提示被遮挡。

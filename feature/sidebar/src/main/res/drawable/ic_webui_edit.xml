@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 来源：nanobot WebUI icons/index.tsx EditIcon（16x16 细线重命名铅笔图标，供 Compose tint 着色）。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="18dp"
+    android:height="18dp"
+    android:viewportWidth="16"
+    android:viewportHeight="16">
+    <path
+        android:pathData="M10.25 2.85C10.85 2.25 11.8 2.25 12.4 2.85L13.05 3.5C13.65 4.1 13.65 5.05 13.05 5.65L5.9 12.8L2.5 13.65L3.35 10.25L10.25 2.85Z"
+        android:strokeWidth="1.35"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M8.75 4.4L11.5 7.15"
+        android:strokeWidth="1.35"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

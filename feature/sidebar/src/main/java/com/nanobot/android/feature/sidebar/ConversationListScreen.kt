@@ -25,15 +25,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.rounded.Archive
-import androidx.compose.material.icons.rounded.ChatBubbleOutline
-import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.MoreHoriz
-import androidx.compose.material.icons.rounded.PushPin
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.selection.selectable
@@ -68,6 +59,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -98,6 +90,8 @@ data class ConversationListItem(
     val unread: Boolean = false,
     /** 只传入工作区短名称，不把服务端绝对路径泄漏到列表布局中。 */
     val workspaceName: String? = null,
+    /** 真正最后一条可读消息摘要（按需从会话尾部拉取），专供右侧未读卡片展示，区别于开场 `preview`。 */
+    val latestReply: String? = null,
 )
 
 /**
@@ -176,12 +170,15 @@ fun ConversationListDrawerContent(
     Column(modifier = Modifier.fillMaxSize()) {
         // Drawer 不是 BottomSheet，不能依赖聊天页底部已经移除的会话入口。
         // 会话抽屉和宽屏会话栏共用标题栏，将低频的搜索、归档与设置以及高优先级新建收敛到同一行。
+        // 会话抽屉和宽屏会话栏共用标题栏，统一采用 WebUI 细线矢量图标并将搜索、归档、设置与新建收敛到同一行。
         TopAppBar(
             title = {
                 Text(
                     text = stringResource(
                         if (archivedMode) R.string.conversation_archived_title else R.string.conversation_list_title,
                     ),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -202,8 +199,9 @@ fun ConversationListDrawerContent(
                     },
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Search,
+                        painter = painterResource(R.drawable.ic_webui_search),
                         contentDescription = stringResource(R.string.conversation_search_hint),
+                        modifier = Modifier.size(19.dp),
                         tint = if (searchVisible) {
                             MaterialTheme.colorScheme.primary
                         } else {
@@ -220,19 +218,21 @@ fun ConversationListDrawerContent(
                     },
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Archive,
+                        painter = painterResource(R.drawable.ic_webui_archive),
                         contentDescription = stringResource(R.string.conversation_archived_title),
+                        modifier = Modifier.size(19.dp),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 IconButton(onClick = onOpenSettings) {
                     Icon(
-                        imageVector = Icons.Outlined.Settings,
+                        painter = painterResource(R.drawable.ic_webui_settings),
                         contentDescription = stringResource(R.string.system_settings),
+                        modifier = Modifier.size(19.dp),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                // 新建会话采用清透中性容器底的加号按钮并置于最右锚点，遵循“大面积中性、小面积点睛”，避免顶部出现孤立暖色圆块。
+                // 新建会话采用清透中性容器底的 WebUI Compose 细线图标并置于最右锚点，保持“大面积中性、小面积点睛”。
                 FilledTonalIconButton(
                     onClick = onNewTopic,
                     colors = IconButtonDefaults.filledTonalIconButtonColors(
@@ -241,8 +241,9 @@ fun ConversationListDrawerContent(
                     ),
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Add,
+                        painter = painterResource(R.drawable.ic_webui_compose),
                         contentDescription = stringResource(R.string.conversation_new_topic),
+                        modifier = Modifier.size(19.dp),
                     )
                 }
             },
@@ -346,8 +347,9 @@ private fun ConversationListContent(
                         },
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Search,
+                            painter = painterResource(R.drawable.ic_webui_search),
                             contentDescription = stringResource(R.string.conversation_search_hint),
+                            modifier = Modifier.size(19.dp),
                             tint = if (effectiveSearchVisible) {
                                 MaterialTheme.colorScheme.primary
                             } else {
@@ -357,8 +359,9 @@ private fun ConversationListContent(
                     }
                     IconButton(onClick = onNewTopic) {
                         Icon(
-                            Icons.Rounded.Add,
+                            painter = painterResource(R.drawable.ic_webui_compose),
                             contentDescription = stringResource(R.string.conversation_new_topic),
+                            modifier = Modifier.size(19.dp),
                         )
                     }
                 },
@@ -422,10 +425,10 @@ private fun ConversationListContent(
                     }
                 }
                 if (recent.isNotEmpty()) {
-                    // 顶栏已展示“会话”标题，不再重复渲染“最近会话”分组头；仅在存在置顶分组时插入分隔线区分层级。
+                    // 顶栏已展示“会话”标题，不再重复渲染“最近会话”分组头；分隔线水平边距对齐 12dp 圆角列表行。
                     if (!archivedMode && pinned.isNotEmpty()) {
                         item(key = "pinned-recent-divider") {
-                            NanobotRowDivider(modifier = Modifier.padding(vertical = 8.dp))
+                            NanobotRowDivider(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
                         }
                     }
                     items(recent, key = ConversationListItem::key) { item ->
@@ -511,36 +514,41 @@ private fun ConversationRow(
     val unreadLabel = stringResource(R.string.conversation_unread)
     val workspaceName = item.workspaceName.orEmpty()
     val metadata = item.preview.ifBlank { workspaceName }
-    // 单标题行至少 54dp，双行靠文字列的对称留白拉开密度，字体放大时允许自然增高。
-    // 整组文字与尾部操作垂直居中，只有标题时也不会为摘要预留空位。
+    // 参照 WebUI Sidebar 紧凑列表密度：12dp 圆角高亮框、48dp 单标题最小高度与紧凑行间距；
+    // 双行内容在保留垂直留白的同时保持整行语义居中，字体放大时允许自然增高。
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 10.dp, vertical = 3.dp)
-            .clip(RoundedCornerShape(20.dp))
+            .padding(horizontal = 8.dp, vertical = 2.dp)
+            .clip(RoundedCornerShape(12.dp))
             .background(containerColor)
             // 同一个列表项播报未读，装饰圆点不单独占用读屏焦点。
             .then(if (item.unread) Modifier.semantics { stateDescription = unreadLabel } else Modifier)
             // 已归档会话需要先明确恢复再打开，避免点击后被 Root 的选择校验切回其他会话。
             .then(if (onClick == null) Modifier else Modifier.selectable(selected = selected, onClick = onClick))
-            .heightIn(min = 54.dp)
-            .padding(start = 16.dp, end = 4.dp),
+            .heightIn(min = 48.dp)
+            .padding(start = 12.dp, end = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Column(Modifier.weight(1f).padding(vertical = 11.dp)) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
             ) {
-                // 放在标题旁，状态随标题一起扫到，且运行提示和尾部菜单不会遮掉未读。
+                // 参照 WebUI h-1.5 w-1.5 暖橙小圆点：仅作轻量未读焦点提示，不与运行态或尾部菜单冲突。
                 if (item.unread) {
-                    Box(Modifier.size(8.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
+                    Box(Modifier.size(6.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
                 }
                 Text(
                     text = item.title,
                     color = headlineColor,
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = MaterialTheme.typography.bodyMedium,
                     fontWeight = if (selected || item.unread) FontWeight.SemiBold else FontWeight.Normal,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -563,10 +571,11 @@ private fun ConversationRow(
                         overflow = TextOverflow.Ellipsis,
                     )
                     if (showWorkspaceBesidePreview) {
+                        // 参照 WebUI 工作区圆角小标签：保持 6dp 小圆角与 0dp 纵向内边距，避免撑高摘要行影响居中与高度一致断言。
                         Surface(
-                            shape = CircleShape,
+                            shape = RoundedCornerShape(6.dp),
                             color = if (selected) {
-                                MaterialTheme.colorScheme.surface.copy(alpha = 0.65f)
+                                MaterialTheme.colorScheme.surface.copy(alpha = 0.72f)
                             } else {
                                 MaterialTheme.colorScheme.surfaceContainerHigh
                             },
@@ -575,7 +584,7 @@ private fun ConversationRow(
                                 text = workspaceName,
                                 modifier = Modifier
                                     .widthIn(max = 96.dp)
-                                    .padding(horizontal = 7.dp, vertical = 0.dp),
+                                    .padding(horizontal = 6.dp, vertical = 0.dp),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = secondaryTextColor,
                                 maxLines = 1,
@@ -588,21 +597,22 @@ private fun ConversationRow(
         }
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            // 仅显示有信息量的置顶标记；普通会话不重复占用左侧标题空间。
+            // 仅显示有信息量的 WebUI 细线置顶图钉；普通会话不重复占用左侧标题空间。
             if (item.pinned) {
                 Icon(
-                    Icons.Rounded.PushPin,
+                    painter = painterResource(R.drawable.ic_webui_pin),
                     contentDescription = null,
-                    modifier = Modifier.size(16.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(14.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
                 )
             }
             when {
                 item.pending || item.running -> CircularProgressIndicator(
-                    modifier = Modifier.size(18.dp),
-                    strokeWidth = 2.dp,
+                    modifier = Modifier.size(16.dp),
+                    strokeWidth = 1.75.dp,
+                    color = MaterialTheme.colorScheme.primary,
                 )
             }
             ConversationActionsMenu(
@@ -639,22 +649,30 @@ private fun ConversationActionsMenu(
     onArchive: () -> Unit,
     onDelete: () -> Unit,
 ) {
+    val isLightSurface = MaterialTheme.colorScheme.surface.luminance() > 0.5f
     Box {
         IconButton(
             onClick = onExpand,
-            // 使用 Material 标准触控目标，不按图标视觉大小限制更多操作。
+            // 使用 Material 标准 48dp 触控目标，不因图标视觉尺寸缩小可点击区。
             enabled = enabled,
         ) {
             Icon(
-                Icons.Rounded.MoreHoriz,
+                painter = painterResource(R.drawable.ic_webui_more_horizontal),
                 contentDescription = stringResource(R.string.topic_actions),
+                modifier = Modifier.size(18.dp),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        // 菜单使用 Material 3 默认形状、容器色与 elevation，和应用主题保持同步。
+        // 弹出菜单使用接近 WebUI 的 14dp 轻圆角与洁净浮层表面色，并与内置细线动作图标统一质感。
         DropdownMenu(
             expanded = expanded,
             onDismissRequest = onDismiss,
+            shape = RoundedCornerShape(14.dp),
+            containerColor = if (isLightSurface) {
+                MaterialTheme.colorScheme.surfaceContainerLowest
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerHigh
+            },
         ) {
             DropdownMenuItem(
                 text = {
@@ -664,13 +682,27 @@ private fun ConversationActionsMenu(
                         ),
                     )
                 },
-                leadingIcon = { Icon(Icons.Rounded.PushPin, contentDescription = null) },
+                leadingIcon = {
+                    Icon(
+                        painter = painterResource(
+                            if (item.pinned) R.drawable.ic_webui_pin_off else R.drawable.ic_webui_pin,
+                        ),
+                        contentDescription = null,
+                        modifier = Modifier.size(17.dp),
+                    )
+                },
                 enabled = enabled,
                 onClick = { onAction(onTogglePinned) },
             )
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.rename)) },
-                leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
+                leadingIcon = {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_webui_edit),
+                        contentDescription = null,
+                        modifier = Modifier.size(17.dp),
+                    )
+                },
                 enabled = enabled,
                 onClick = { onAction(onRename) },
             )
@@ -682,7 +714,15 @@ private fun ConversationActionsMenu(
                         ),
                     )
                 },
-                leadingIcon = { Icon(Icons.Rounded.Archive, contentDescription = null) },
+                leadingIcon = {
+                    Icon(
+                        painter = painterResource(
+                            if (item.archived) R.drawable.ic_webui_archive_restore else R.drawable.ic_webui_archive,
+                        ),
+                        contentDescription = null,
+                        modifier = Modifier.size(17.dp),
+                    )
+                },
                 enabled = enabled,
                 onClick = { onAction(onArchive) },
             )
@@ -695,8 +735,9 @@ private fun ConversationActionsMenu(
                 },
                 leadingIcon = {
                     Icon(
-                        Icons.Rounded.Delete,
+                        painter = painterResource(R.drawable.ic_webui_trash),
                         contentDescription = null,
+                        modifier = Modifier.size(17.dp),
                         tint = MaterialTheme.colorScheme.error,
                     )
                 },
@@ -780,10 +821,10 @@ private fun EmptyConversationResult(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Icon(
-            Icons.Rounded.ChatBubbleOutline,
+            painter = painterResource(R.drawable.ic_webui_conversation),
             contentDescription = null,
-            modifier = Modifier.size(32.dp),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(28.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
         )
         Text(
             text = stringResource(

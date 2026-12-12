@@ -18,6 +18,7 @@ fun sidebarItems(sessions: List<ChatSummary>, state: SidebarUiState): List<Conve
             pending = session.key in state.pendingKeys,
             running = session.chatId in state.runningChatIds,
             unread = session.chatId in state.unreadChatIds,
+            latestReply = state.latestMessagePreviews[session.key],
         )
     }
 

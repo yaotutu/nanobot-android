@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 来源：nanobot WebUI icons/index.tsx SearchIcon（16x16 细线放大镜图标，供 Compose tint 着色）。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="18dp"
+    android:height="18dp"
+    android:viewportWidth="16"
+    android:viewportHeight="16">
+    <!-- 将 SVG circle(cx=7.2, cy=7.2, r=4.8) 拆为两段圆弧路径以兼容 Android VectorDrawable -->
+    <path
+        android:pathData="M2.4,7.2 A4.8,4.8 0 1,0 12.0,7.2 A4.8,4.8 0 1,0 2.4,7.2 Z"
+        android:strokeWidth="1.35"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M10.75 10.75L13.65 13.65"
+        android:strokeWidth="1.35"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>
