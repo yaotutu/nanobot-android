@@ -7,6 +7,7 @@ case "${1-}" in
     *) echo "用法: sh scripts/check-release.sh Dev|Release" >&2; exit 2 ;;
 esac
 
-# 与 CI 一致，串行运行 JVM 测试，避免 MockWebServer 在高负载下调度超时。
-sh gradlew test --no-parallel --console=plain
+# 串行执行可降低 MockWebServer 的宿主机调度压力。显式重跑整个测试任务图，
+# 防止推送检查仅凭 UP-TO-DATE 或构建缓存放行、漏掉本轮实际执行才会暴露的超时。
+sh gradlew test --rerun-tasks --no-parallel --console=plain
 sh gradlew ":app:lint$variant" --console=plain
