@@ -1,58 +1,8 @@
-<div align="center">
-
 # Nanobot Android
 
-**在 Android 手机和平板上使用 Nanobot。**
+Nanobot Android 是社区维护的 [Nanobot](https://github.com/nanobot-ai/nanobot) 客户端，使用 Kotlin 和 Jetpack Compose 构建。连接已有 Gateway 后，可以在 Android 手机和平板上收发消息、管理会话和浏览附件。
 
-由社区维护、使用 Kotlin 与 Jetpack Compose 构建的 [Nanobot](https://github.com/nanobot-ai/nanobot) 非官方 Android 客户端，连接已有 Gateway，收发实时消息、查看带动画的执行记录，并在手机和平板上管理会话。
-
-[![Android 7.0+](https://img.shields.io/badge/Android-7.0%2B-3DDC84?logo=android&logoColor=white)](#运行要求)
-[![Android Build](https://github.com/yaotutu/nanobot-android/actions/workflows/android-publish.yml/badge.svg?branch=main)](https://github.com/yaotutu/nanobot-android/actions/workflows/android-publish.yml?query=branch%3Amain)
-
-[下载正式版](https://github.com/yaotutu/nanobot-android/releases/latest) · [下载测试版](https://github.com/yaotutu/nanobot-android/releases) · [反馈问题](https://github.com/yaotutu/nanobot-android/issues)
-
-</div>
-
-> [!NOTE]
-> **社区非官方客户端声明**：本项目是由社区独立开发与维护的第三方 Android 客户端，**并非 Nanobot 官方项目**，与 Nanobot 官方团队无隶属关系。客户端相关问题请在本仓库 [Issues](https://github.com/yaotutu/nanobot-android/issues) 反馈，请勿向上游官方仓库提交本客户端问题。
-
-## Agent 执行记录
-
-回复生成时，聊天内会显示当前步骤、正在调用的工具和已用时间。点按活动摘要即可打开**执行记录**，顺着动态轨迹查看工具调用、并行子任务和文件变更。分支随事件逐步展开，回到历史对话也可以打开这一轮的记录。
-
-| 执行记录 | 分支展开 |
-| --- | --- |
-| <img src="docs/images/readme/execution-record.png" width="440" alt="Android 执行记录弹窗，彩色轨迹展示并行子任务的分流与汇合" /> | <img src="docs/images/readme/execution-trajectory.gif" height="340" alt="执行轨迹动画，多条并行分支从主线逐步展开" /> |
-
-截图和动图均取自 TB300FU 平板。截图保留完整的执行记录弹窗，任务内容已遮盖；动图聚焦分支展开。
-
-## 界面预览
-
-平板宽屏可以并排浏览会话与聊天，设置也支持分类和详情双栏。窄窗使用单栏聊天与按需打开的会话抽屉。
-
-| 会话列表 | 设置与外观 |
-| --- | --- |
-| <img src="docs/images/readme/conversation-list.png" width="225" alt="会话列表显示单行名称与右对齐的相对时间，置顶图钉紧跟名称" /> | <img src="docs/images/readme/tablet-settings.png" width="560" alt="平板设置双栏，左栏显示 Gateway 和设置分类，右栏显示采用中性色的外观控件" /> |
-
-<details>
-<summary>查看手机宽度下的聊天与附件</summary>
-
-| 聊天 | 附件菜单 |
-| --- | --- |
-| <img src="docs/images/readme/phone-chat.png" width="200" alt="手机宽度下的聊天页面" /> | <img src="docs/images/readme/phone-attachments.png" width="200" alt="从输入框打开图片和文件附件菜单" /> |
-
-</details>
-
-截图来自 TB300FU 实机，窄窗使用同一台平板验证。会话列表已遮盖真实名称。
-
-## 主要功能
-
-- **实时聊天**。支持流式回复、消息排队与停止。Markdown 代码块支持语法高亮，复制代码或整条回复时会显示确认反馈。图片、文件及媒体可在会话内预览。
-- **会话管理**。左侧列表显示单行名称和最近活动时间，置顶图钉跟在名称后面。短按切换会话，长按可置顶、重命名、归档或删除。搜索仍可匹配消息摘要和工作区。
-- **未读提醒**。聊天右缘汇总其他会话的未读和运行状态。点开后可以扫一眼最新回复，再跳转到对应会话。
-- **工作区**。新建会话可选择工作区。会话详情展示当前工作区访问范围，以及 Gateway 报告的限制执行方式。
-- **连接与外观**。管理 Gateway 连接和查看版本，调整主题、语言和显示密度。浅色与深色共用中性控件配色，暖橙用于发送箭头和未读点等小面积提示。高级 Gateway 配置可通过官方 WebUI 完成。
-- **应用内更新**。从 GitHub Release 检查和下载新版，再由 Android 系统安装器确认。
+[下载正式版](https://github.com/yaotutu/nanobot-android/releases/latest) · [下载测试版](https://github.com/yaotutu/nanobot-android/releases) · [反馈客户端问题](https://github.com/yaotutu/nanobot-android/issues)
 
 ## 下载与安装
 
@@ -61,7 +11,7 @@
 
 ### 连接自己的 Nanobot
 
-**服务端版本要求**。本项目的 Android 测试版要求 Nanobot Gateway 更新到 **v0.5.0**。已有部署请先升级服务端并重启 Gateway，再连接 Android 客户端。可在服务端运行 `nanobot --version` 确认安装的版本。会话归档、取消归档及管理操作使用该版本的 WebUI 协议。 [Nanobot v0.5.0 发布页](https://github.com/HKUDS/nanobot/releases/tag/v0.5.0)
+客户端使用 Nanobot Gateway v0.5.0 的 WebUI 协议。可在服务端运行 `nanobot --version` 确认版本。已有旧版部署请先升级并重启 Gateway。 [Nanobot v0.5.0 发布页](https://github.com/HKUDS/nanobot/releases/tag/v0.5.0)
 
 在运行 Nanobot 的电脑或服务器上启动 `nanobot webui`。如果使用已有部署，向管理员索取下表中的两项。首次部署时，在 WebUI 的 **Settings → Models** 配置模型，以便连接后发送消息。
 
@@ -76,7 +26,25 @@
 
 如果连接超时，先检查手机能否访问 WebUI 地址。若 Gateway 拒绝认证，核对引导密钥与该地址对应的 Nanobot 实例是否一致。登录链接中含有密钥，请勿将完整链接或密钥发到截图、日志或 Issue 中。
 
-### 选择更新渠道
+## 主要功能
+
+- **聊天**支持流式回复、消息排队和停止，也支持 Markdown、代码高亮、复制与附件预览。
+- **会话列表**显示单行名称和相对时间，支持搜索和切换，长按可置顶或归档。
+- **未读提醒**显示其他会话的未读和运行状态，点开可以预览最新回复并跳转。
+- **工作区**可在新建会话时选择，访问范围和限制方式可在会话详情查看。
+- **自适应布局**在手机上使用单栏和会话抽屉，平板宽屏并排显示会话与聊天。外观设置支持浅色、深色、语言和显示密度调整。
+
+<details>
+<summary>界面截图</summary>
+
+![平板上的设置双栏](docs/images/readme/tablet-settings.png)
+
+<img src="docs/images/readme/phone-chat.png" width="240" alt="手机宽度下的聊天页" />
+<img src="docs/images/readme/phone-attachments.png" width="240" alt="聊天附件菜单" />
+
+</details>
+
+## 更新渠道
 
 | 渠道 | 来源 | 默认更新范围 |
 | --- | --- | --- |
