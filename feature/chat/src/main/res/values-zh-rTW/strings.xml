@@ -117,6 +117,7 @@
     <!-- 补齐聊天导航、附件预览和语音输入文案，避免回退到默认英文。 -->
     <string name="toggle_theme">切換主題</string>
     <string name="more_actions">更多操作</string>
+    <string name="view_full_code">查看完整程式碼</string>
     <string name="jump_to_latest_messages">新訊息</string>
     <string name="attachments">附件</string>
     <plurals name="composer_attachment_count">

@@ -2,39 +2,56 @@ package com.nanobot.android.feature.chat
 
 import com.nanobot.android.feature.chat.media.TimelinePlaybackCoordinator
 import com.nanobot.android.feature.chat.ui.AgentActivityCluster
+import com.nanobot.android.feature.chat.ui.AssistantTimelineMessage
 import com.nanobot.android.feature.chat.ui.MarkdownDocument
 import com.nanobot.android.feature.chat.ui.UserTimelineMessage
 import com.nanobot.android.feature.chat.timeline.ChatTimelineItem
 import com.nanobot.android.feature.chat.timeline.UserMessageDeliveryState
+import android.content.ClipboardManager
 import android.graphics.Bitmap
+import android.os.Build
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.contextmenu.data.TextContextMenuItem
+import androidx.compose.foundation.text.contextmenu.data.TextContextMenuSession
+import androidx.compose.foundation.text.contextmenu.provider.LocalTextContextMenuToolbarProvider
+import androidx.compose.foundation.text.contextmenu.provider.TextContextMenuDataProvider
+import androidx.compose.foundation.text.contextmenu.provider.TextContextMenuProvider
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
+import androidx.test.espresso.Espresso.pressBack
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.nanobot.android.core.designsystem.NanobotTheme
 import com.nanobot.android.core.model.ToolProgressEvent
 import com.nanobot.android.core.model.UiMessage
 import java.io.File
+import kotlinx.coroutines.CompletableDeferred
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -46,6 +63,7 @@ import org.junit.runner.RunWith
  * 长 Prompt 气泡宽度、Markdown 标题层级和已完成 Activity 的视觉权重，不承担像素级快照断言。
  */
 @RunWith(AndroidJUnit4::class)
+@OptIn(ExperimentalFoundationApi::class)
 class ChatTimelineVisualUiTest {
     @get:Rule val composeRule = createComposeRule()
 
@@ -83,7 +101,6 @@ class ChatTimelineVisualUiTest {
                         onQuote = {},
                         onFork = null,
                         onRetry = null,
-                        menuDismissSignal = 0,
                         highlighted = false,
                     )
                     MarkdownDocument(
@@ -159,6 +176,127 @@ class ChatTimelineVisualUiTest {
         composeRule.onNodeWithText(context.getString(R.string.expand)).performScrollTo().performClick()
         composeRule.onNodeWithText(context.getString(R.string.collapse)).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("value_20 = 20", substring = true).assertExists()
+    }
+
+    @Test
+    fun longPressShowsSelectionAndMessageActionsInTheSameMenu() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val clipboard = requireNotNull(context.getSystemService(ClipboardManager::class.java))
+        val userText = (1..16).joinToString("\n") { "User sample line $it" }
+        val assistantText = "## Sample reply\n\nCopy **this Markdown** exactly.\n\n```\nsnackbox\n```"
+        val quoteClicked = mutableStateOf(false)
+        val toolbar = RecordingSelectionToolbar()
+        composeRule.setContent {
+            NanobotTheme {
+                val playback = remember { TimelinePlaybackCoordinator() }
+                CompositionLocalProvider(LocalTextContextMenuToolbarProvider provides toolbar) {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        UserTimelineMessage(
+                            message = UiMessage("copy-user", "user", userText, createdAt = 1L),
+                            deliveryState = UserMessageDeliveryState.SENT,
+                            resolveUrl = { it },
+                            playbackCoordinator = playback,
+                            onQuote = { quoteClicked.value = true },
+                            onFork = null,
+                            onRetry = null,
+                            highlighted = false,
+                        )
+                        AssistantTimelineMessage(
+                            message = UiMessage("copy-assistant", "assistant", assistantText, createdAt = 2L),
+                            forkIndex = null,
+                            resolveUrl = { it },
+                            playbackCoordinator = playback,
+                            onQuote = {},
+                            onFork = {},
+                        )
+                    }
+                }
+            }
+        }
+
+        val previousClip = composeRule.runOnIdle { clipboard.primaryClip }
+        try {
+            val copyLabel = context.getString(R.string.copy_entire_message)
+            val quoteLabel = context.getString(R.string.quote_action)
+            val fullMessageLabel = context.getString(R.string.view_full_message)
+            val selectionCopyLabel = context.getString(android.R.string.copy)
+            val popups = composeRule.onAllNodes(isPopup())
+            val userBody = composeRule.onNodeWithText("User sample line 1", substring = true)
+            val assistantBody = composeRule.onNodeWithText("Copy this Markdown exactly.")
+            composeRule.onNodeWithContentDescription(copyLabel).assertDoesNotExist()
+            composeRule.onNodeWithContentDescription(context.getString(R.string.more_actions)).assertDoesNotExist()
+
+            // 长按产生选区和同一份菜单数据。折叠气泡的整条复制必须包含预览之外的末行。
+            composeRule.onNodeWithText(context.getString(R.string.expand)).performScrollTo().assertIsDisplayed()
+            userBody.performTouchInput { longClick() }
+            popups.assertCountEquals(2)
+            composeRule.runOnIdle {
+                assertTrue(toolbar.labels().containsAll(listOf(selectionCopyLabel, copyLabel, quoteLabel, fullMessageLabel)))
+                toolbar.click(copyLabel)
+                assertTrue(clipboard.primaryClip?.getItemAt(0)?.text == userText)
+            }
+            popups.assertCountEquals(0)
+
+            assistantBody.performScrollTo().performTouchInput { longClick() }
+            composeRule.runOnIdle {
+                toolbar.click(copyLabel)
+                assertTrue(clipboard.primaryClip?.getItemAt(0)?.text == assistantText)
+            }
+            popups.assertCountEquals(0)
+
+            // 代码单独选字，但代码独有的全文操作与当前消息操作仍都在同一份菜单里。
+            composeRule.onNodeWithText("snackbox").performScrollTo().performTouchInput { longClick() }
+            popups.assertCountEquals(2)
+            composeRule.runOnIdle {
+                assertTrue(toolbar.labels().containsAll(listOf(copyLabel, fullMessageLabel, context.getString(R.string.view_full_code))))
+            }
+            // 系统返回优先释放当前选区，不触发承载聊天的 Activity 返回。
+            pressBack()
+            popups.assertCountEquals(0)
+            userBody.performScrollTo().performTouchInput { longClick() }
+            composeRule.runOnIdle {
+                toolbar.click(quoteLabel)
+                assertTrue(quoteClicked.value)
+            }
+            popups.assertCountEquals(0)
+        } finally {
+            // 剪贴板属于整台设备，回归用例只留下进入测试前的内容。
+            composeRule.runOnIdle {
+                if (previousClip != null) clipboard.setPrimaryClip(previousClip)
+                else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) clipboard.clearPrimaryClip()
+            }
+        }
+    }
+
+    /** 保留真实长按和选区，只记录传给 Android 浮动工具栏的数据，避免测试依赖厂商菜单布局。 */
+    private class RecordingSelectionToolbar : TextContextMenuProvider {
+        private var activeMenu: TextContextMenuDataProvider? = null
+        private var closed: CompletableDeferred<Unit>? = null
+
+        override suspend fun showTextContextMenu(dataProvider: TextContextMenuDataProvider) {
+            val dismissed = CompletableDeferred<Unit>()
+            activeMenu = dataProvider
+            closed = dismissed
+            try {
+                dismissed.await()
+            } finally {
+                activeMenu = null
+                closed = null
+            }
+        }
+
+        fun labels() = items().map(TextContextMenuItem::label)
+
+        fun click(label: String) {
+            val dismissed = checkNotNull(closed)
+            items().single { it.label == label }.onClick(object : TextContextMenuSession {
+                override fun close() {
+                    dismissed.complete(Unit)
+                }
+            })
+        }
+
+        private fun items() = checkNotNull(activeMenu).data().components.filterIsInstance<TextContextMenuItem>()
     }
 
     /** 输出到测试应用私有目录，避免截图进入仓库或携带真实用户数据。 */

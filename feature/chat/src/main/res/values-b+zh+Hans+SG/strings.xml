@@ -235,6 +235,7 @@
     <string name="workspace_no_matching_directories">没有匹配的目录</string>
     <string name="copy_entire_message">复制整条</string>
     <string name="view_full_message">查看全文</string>
+    <string name="view_full_code">查看完整代码</string>
     <string name="message_reader_selection_hint">长按正文可选择并复制。</string>
     <string name="chat_queue_manual">等待手动发送</string>
     <string name="workspace_restriction_off">工作区限制已关闭。</string>

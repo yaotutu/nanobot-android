@@ -4,7 +4,6 @@ import com.nanobot.android.core.designsystem.NanobotMotion
 import com.nanobot.android.core.designsystem.NanobotThemeDefaults
 import com.nanobot.android.feature.chat.R
 import com.nanobot.android.feature.chat.media.MessageReader
-import com.nanobot.android.feature.chat.timeline.MessageAction
 import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.compose.animation.AnimatedContent
@@ -14,9 +13,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,6 +31,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckBox
@@ -253,7 +251,8 @@ internal fun MarkdownDocument(
                 is MarkdownBlock.Paragraph -> MarkdownText(block.text)
                 is MarkdownBlock.Quote -> MarkdownQuote(block.text)
                 is MarkdownBlock.ListItem -> MarkdownListItem(block)
-                is MarkdownBlock.Code -> MarkdownCodeBlock(block)
+                // 代码独立选字，正文拖选不会意外包进整块代码。系统菜单仍继承当前消息的操作。
+                is MarkdownBlock.Code -> DisableSelection { MarkdownCodeBlock(block) }
                 is MarkdownBlock.Table -> MarkdownTable(block)
                 is MarkdownBlock.Image -> MarkdownImage(block, resolveUrl(block.url))
                 MarkdownBlock.Divider ->
@@ -420,22 +419,19 @@ internal fun CopyFeedbackIconButton(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MarkdownCodeBlock(block: MarkdownBlock.Code) {
     val context = LocalContext.current
     val clipboard = remember(context) { context.getSystemService(ClipboardManager::class.java) }
     val copyCode = {
         clipboard?.let { manager ->
-            // 即使当前只展示了预览，复制入口和长按菜单也始终使用完整原文。
+            // 即使当前只展示了预览，代码块标题行的复制按钮也始终使用完整代码。
             runCatching { manager.setPrimaryClip(ClipData.newPlainText("code", block.content)) }.isSuccess
         } ?: false
     }
     val contentColors = NanobotThemeDefaults.contentColors
     val lines = remember(block.content) { block.content.lines() }
     var expanded by rememberSaveable(block.content) { mutableStateOf(lines.size <= 18) }
-    var menuOpen by remember(block.content) { mutableStateOf(false) }
-    val menuAnchor = remember(block.content) { MessageMenuAnchor() }
     var detailOpen by rememberSaveable(block.content) { mutableStateOf(false) }
     val visibleLines = if (expanded) lines else lines.take(18)
     val visibleContent = visibleLines.joinToString("\n")
@@ -452,60 +448,58 @@ private fun MarkdownCodeBlock(block: MarkdownBlock.Code) {
             letterSpacing = 0.sp,
         )
 
-    Box {
-        Surface(
-            modifier =
-                Modifier.fillMaxWidth().let(menuAnchor::track).combinedClickable(
-                    onClick = {},
-                    onLongClick = {
-                        menuAnchor.capture()
-                        menuOpen = true
-                    },
-                ),
-            // 代码底面比用户气泡轻一阶，长文中仍能辨认边界；保留横向滚动以维持代码缩进。
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            shape = RoundedCornerShape(16.dp),
-            border = BorderStroke(
-                1.dp,
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
-            ),
-        ) {
-            Column {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = languageLabel,
-                        // 长语言标签先省略，避免把流式状态与复制按钮挤出窄屏。
-                        modifier = Modifier.weight(1f).padding(end = 8.dp),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.labelMedium,
-                    )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (!block.closed) {
-                            Text(
-                                text = stringResource(R.string.markdown_streaming_code),
-                                color = MaterialTheme.colorScheme.primary,
-                                style = MaterialTheme.typography.labelSmall,
-                            )
-                        }
-                        // 复制后切为翠绿 ✓ 反馈，与 WebUI CodeBlock MorphCopyIcon 体验保持一致。
-                        CopyFeedbackIconButton(
-                            onCopy = copyCode,
-                            modifier = Modifier.size(NanobotThemeDefaults.spacing.touchTarget),
-                            iconSize = 17.dp,
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        // 代码底面比用户气泡轻一阶，长文中仍能辨认边界；保留横向滚动以维持代码缩进。
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(
+            1.dp,
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+        ),
+    ) {
+        Column {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = languageLabel,
+                    // 长语言标签先省略，避免把流式状态与复制按钮挤出窄屏。
+                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelMedium,
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (!block.closed) {
+                        Text(
+                            text = stringResource(R.string.markdown_streaming_code),
+                            color = MaterialTheme.colorScheme.primary,
+                            style = MaterialTheme.typography.labelSmall,
                         )
                     }
+                    // 复制后切为翠绿 ✓ 反馈，与 WebUI CodeBlock MorphCopyIcon 体验保持一致。
+                    CopyFeedbackIconButton(
+                        onCopy = copyCode,
+                        modifier = Modifier.size(NanobotThemeDefaults.spacing.touchTarget),
+                        iconSize = 17.dp,
+                    )
                 }
-                Box(
-                    modifier =
-                        Modifier.fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
-                            .padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 14.dp),
+            }
+            Box(
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 14.dp),
+            ) {
+                // 只有代码文本可选，标题和按钮位于选区之外。完整代码从同一选字菜单进入阅读器。
+                MessageSelectionContainer(
+                    modifier = Modifier.selectionActions(
+                        listOf(TextSelectionAction(R.string.view_full_code) { detailOpen = true }),
+                    ),
                 ) {
                     Text(
                         text = highlightedCode,
@@ -514,33 +508,19 @@ private fun MarkdownCodeBlock(block: MarkdownBlock.Code) {
                         softWrap = false,
                     )
                 }
-                if (lines.size > 18) {
-                    TextButton(
-                        onClick = { expanded = !expanded },
-                        modifier = Modifier.padding(start = 8.dp, bottom = 4.dp),
-                    ) {
-                        Text(
-                            if (expanded) stringResource(R.string.collapse)
-                            else stringResource(R.string.expand)
-                        )
-                    }
+            }
+            if (lines.size > 18) {
+                TextButton(
+                    onClick = { expanded = !expanded },
+                    modifier = Modifier.padding(start = 8.dp, bottom = 4.dp),
+                ) {
+                    Text(
+                        if (expanded) stringResource(R.string.collapse)
+                        else stringResource(R.string.expand)
+                    )
                 }
             }
         }
-        MessageActionsMenu(
-            expanded = menuOpen,
-            anchor = menuAnchor,
-            actions = listOf(MessageAction.COPY, MessageAction.VIEW),
-            onDismiss = { menuOpen = false },
-            onAction = { action ->
-                menuOpen = false
-                when (action) {
-                    MessageAction.COPY -> copyCode()
-                    MessageAction.VIEW -> detailOpen = true
-                    else -> Unit
-                }
-            },
-        )
     }
 
     if (detailOpen) {

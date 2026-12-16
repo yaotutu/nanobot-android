@@ -279,6 +279,7 @@
     <string name="workspace_no_matching_directories">No matching directories</string>
     <string name="copy_entire_message">Copy full message</string>
     <string name="view_full_message">Read full message</string>
+    <string name="view_full_code">Read full code</string>
     <string name="message_reader_selection_hint">Touch and hold text to select and copy.</string>
     <string name="activity_preview_exec">Running command</string>
     <string name="activity_preview_exec_session">Wait for terminal</string>

@@ -56,7 +56,6 @@ internal fun MessageList(
     onRetry: (String) -> Unit,
     resolveMediaUrl: (String) -> String,
     highlightedMessageId: String?,
-    menuDismissSignal: Int,
     modifier: Modifier = Modifier,
     autoFollow: Boolean = true,
     onLoadSubagentActivity: suspend (String) -> Unit = {},
@@ -178,7 +177,6 @@ internal fun MessageList(
                                 } else {
                                     null
                                 },
-                            menuDismissSignal = menuDismissSignal,
                             highlighted = highlightedMessageId == item.message.id,
                         )
 
@@ -193,7 +191,6 @@ internal fun MessageList(
                             onFork = {
                                 forkIndex?.let { onFork(item.message.id, it) }
                             },
-                            menuDismissSignal = menuDismissSignal,
                         )
                     }
 
