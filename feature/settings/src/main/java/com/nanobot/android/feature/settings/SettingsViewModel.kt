@@ -184,6 +184,8 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun setTheme(value: ThemePreference) = viewModelScope.launch { preferences.setTheme(value) }
+    // 和主题明暗共享 DataStore 的状态流，使页面开关与应用根主题一起收到已保存的值。
+    fun setDynamicColor(enabled: Boolean) = viewModelScope.launch { preferences.setUseDynamicColor(enabled) }
     fun setDensity(value: DensityPreference) = viewModelScope.launch { preferences.setDensity(value) }
     fun setLanguage(value: String?) = viewModelScope.launch { preferences.setLanguage(value) }
     fun activity(value: Boolean) = viewModelScope.launch { preferences.setShowActivityDetails(value) }

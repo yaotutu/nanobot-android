@@ -220,7 +220,8 @@
     <string name="workspace_use_default">使用默认工作区</string>
     <string name="workspace_server_path_hint">填写 Gateway 主机上的目录路径。</string>
     <string name="workspace_browse">浏览服务器目录</string>
-    <string name="workspace_browse_failed">无法读取此目录，请尝试其他服务器路径。</string>
+    <string name="workspace_directory_unavailable">无法读取目录</string>
+    <string name="workspace_browse_failed">请重试，或输入其他服务器目录。</string>
     <string name="workspace_resolve_failed">服务端未能确认此目录，请检查路径后重试。</string>
     <string name="workspace_parent_directory">上一级目录</string>
     <string name="workspace_no_directories">没有子目录</string>
@@ -230,6 +231,8 @@
     <string name="workspace_open_directory">打开路径</string>
     <string name="workspace_locations">快捷位置</string>
     <string name="workspace_filter_directories">筛选目录</string>
+    <string name="workspace_clear_directory_filter">清除筛选</string>
+    <string name="workspace_no_matching_directories">没有匹配的目录</string>
     <string name="copy_entire_message">复制整条</string>
     <string name="view_full_message">查看全文</string>
     <string name="message_reader_selection_hint">长按正文可选择并复制。</string>

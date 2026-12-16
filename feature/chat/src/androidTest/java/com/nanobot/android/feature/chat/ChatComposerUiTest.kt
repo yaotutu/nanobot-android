@@ -111,6 +111,9 @@ class ChatComposerUiTest {
         // 防止同一功能出现两个互相竞争的触控位置。
         composeRule.onAllNodesWithContentDescription(conversationDescription).assertCountEquals(0)
         composeRule.onNode(hasTestTag(CHAT_INPUT_CONTAINER_TEST_TAG)).assertIsDisplayed()
+        // 可见占位由输入框统一标记；无障碍树只能从可编辑节点获得提示，不能再读一个同名文本。
+        composeRule.onNodeWithContentDescription(placeholder).assertIsDisplayed()
+        composeRule.onNodeWithText(placeholder).assertDoesNotExist()
         // 空草稿时发送动作保持可见但不可用；输入文字后应立即变为可发送状态。
         composeRule.onNodeWithContentDescription(sendDescription).assertIsNotEnabled()
         saveRootScreenshot(SCREENSHOT_LIGHT_EMPTY)

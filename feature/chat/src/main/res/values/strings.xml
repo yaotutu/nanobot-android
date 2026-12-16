@@ -264,7 +264,8 @@
     <string name="workspace_use_default">Use default workspace</string>
     <string name="workspace_server_path_hint">Enter a directory on the Gateway host.</string>
     <string name="workspace_browse">Browse server directories</string>
-    <string name="workspace_browse_failed">Could not list this directory. Try a different server path.</string>
+    <string name="workspace_directory_unavailable">Directory unavailable</string>
+    <string name="workspace_browse_failed">Try again or enter a different server path.</string>
     <string name="workspace_resolve_failed">The server could not confirm this directory. Check the path and try again.</string>
     <string name="workspace_parent_directory">Parent directory</string>
     <string name="workspace_no_directories">No subdirectories</string>
@@ -274,6 +275,8 @@
     <string name="workspace_open_directory">Open path</string>
     <string name="workspace_locations">Locations</string>
     <string name="workspace_filter_directories">Filter directories</string>
+    <string name="workspace_clear_directory_filter">Clear directory filter</string>
+    <string name="workspace_no_matching_directories">No matching directories</string>
     <string name="copy_entire_message">Copy full message</string>
     <string name="view_full_message">Read full message</string>
     <string name="message_reader_selection_hint">Touch and hold text to select and copy.</string>

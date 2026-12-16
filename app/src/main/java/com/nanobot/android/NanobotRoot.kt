@@ -2,6 +2,7 @@ package com.nanobot.android
 
 import com.nanobot.android.core.designsystem.supportsNanobotPanes
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -129,6 +130,8 @@ fun NanobotRoot(appViewModel: AppViewModel) {
     }
     NanobotTheme(
         darkTheme = darkTheme,
+        // 明暗由独立主题偏好决定；在支持的系统上才把 Material 色板切换到系统动态色。
+        dynamicColor = preferences.useDynamicColor,
         compact = preferences.density == DensityPreference.COMPACT,
     ) {
         Surface(Modifier.fillMaxSize()) {
@@ -341,6 +344,7 @@ private fun ReadyRoot(
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val drawerView = LocalView.current
+    val activity = LocalActivity.current
     val dismissIme: () -> Unit = {
         // Drawer 与聊天共用同一个窗口。打开面板本身不会让 Compose 结束输入连接，
         // 显式释放原焦点并请求收起键盘，之后侧栏搜索仍可通过自己的输入框重新打开 IME。
@@ -370,9 +374,12 @@ private fun ReadyRoot(
     }
     BackHandler(enabled = canUseDrawer && drawerState.isOpen, onBack = closeDrawer)
 
-    DisposableEffect(authState.sessionEpoch, chatViewModel) {
-        // ChatViewModel 由 Activity 持有；离开当前认证范围时清除队列快照和在途操作。
-        onDispose { chatViewModel.clearChatScope() }
+    DisposableEffect(activity, authState.sessionEpoch, chatViewModel) {
+        onDispose {
+            // 折叠、展开或旋转会重建 Activity，但会复用 ChatViewModel。保留同一身份的草稿和
+            // 队列绑定，避免新界面拿到已清空的会话；真正离开已认证界面时仍按原流程清理。
+            if (activity?.isChangingConfigurations != true) chatViewModel.clearChatScope()
+        }
     }
 
     DisposableEffect(lifecycleOwner, chatViewModel, destination) {

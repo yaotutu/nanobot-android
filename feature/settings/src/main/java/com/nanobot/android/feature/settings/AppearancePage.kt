@@ -1,5 +1,6 @@
 package com.nanobot.android.feature.settings
 
+import android.os.Build
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -16,6 +17,7 @@ import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.ViewAgenda
+import androidx.compose.material.icons.outlined.Wallpaper
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
@@ -60,6 +62,17 @@ internal fun AppearancePage(preferences: UserPreferences, viewModel: SettingsVie
             selectedIndex = themeChoices.indexOf(preferences.theme),
             onSelect = { viewModel.setTheme(themeChoices[it]) },
         )
+        // 旧系统无法生成动态色板，不提供无效开关。支持时可独立于浅色、深色切换。
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            CardDivider()
+            AppearanceToggle(
+                icon = Icons.Outlined.Wallpaper,
+                title = stringResource(R.string.settings_dynamic_color),
+                description = stringResource(R.string.settings_dynamic_color_summary),
+                checked = preferences.useDynamicColor,
+                onChange = viewModel::setDynamicColor,
+            )
+        }
         CardDivider()
         LanguagePreference(preferences.languageTag, viewModel::setLanguage)
         CardDivider()
@@ -212,7 +225,7 @@ private fun AppearanceToggle(
     checked: Boolean,
     onChange: (Boolean) -> Unit,
 ) {
-    // 原生开关读取全局中性色，行级 toggleable 负责点击与状态语义。
+    // 原生开关跟随当前 Material 色板，行级 toggleable 统一处理点击和读屏状态。
     ListItem(
         headlineContent = { Text(title) },
         supportingContent = { Text(description) },

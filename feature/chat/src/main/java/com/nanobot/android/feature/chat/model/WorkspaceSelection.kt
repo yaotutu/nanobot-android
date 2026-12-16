@@ -15,11 +15,13 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -29,6 +31,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.Surface
@@ -49,6 +52,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.ImeAction
@@ -64,6 +70,8 @@ import com.nanobot.android.core.model.isAbsoluteWorkspacePath
 import com.nanobot.android.core.model.projectNameFromPath
 import com.nanobot.android.core.model.sameWorkspacePath
 import com.nanobot.android.core.model.withAccessMode
+import com.nanobot.android.core.designsystem.NanobotEmptyState
+import com.nanobot.android.core.designsystem.NanobotErrorState
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -259,7 +267,11 @@ private fun NewTopicWorkspaceDialog(
     }
 
     val directoryPane: @Composable (Modifier) -> Unit = { modifier ->
-        LazyColumn(modifier.heightIn(max = 440.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // 界面回归测试按目录面板滚动，避免在双栏布局里误滚快捷位置列表。
+        LazyColumn(
+            modifier.heightIn(max = 440.dp).testTag(WORKSPACE_DIRECTORY_PANE_TEST_TAG),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             item {
                 OutlinedTextField(
                     value = path,
@@ -317,6 +329,8 @@ private fun NewTopicWorkspaceDialog(
 
             if (canBrowse && (expanded || !showLocations)) {
                 item {
+                    // 搜索无结果紧挨筛选框，停靠键盘压缩列表时也能与清除操作一起看到。
+                    val noMatches = query.isNotBlank() && page?.entries?.isEmpty() == true
                     OutlinedTextField(
                         value = query,
                         onValueChange = { query = it },
@@ -324,18 +338,44 @@ private fun NewTopicWorkspaceDialog(
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
                         label = { Text(stringResource(R.string.workspace_filter_directories)) },
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        supportingText = if (noMatches) {
+                            {
+                                Text(
+                                    stringResource(R.string.workspace_no_matching_directories),
+                                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                                )
+                            }
+                        } else null,
+                        trailingIcon = if (query.isNotEmpty()) {
+                            {
+                                // 清除只重置筛选词，保留当前目录和待确认的路径。
+                                IconButton(enabled = available, onClick = { query = "" }) {
+                                    Icon(
+                                        Icons.Rounded.Close,
+                                        contentDescription = stringResource(R.string.workspace_clear_directory_filter),
+                                    )
+                                }
+                            }
+                        } else null,
                     )
                 }
                 when {
                     browseFailed -> item {
-                        Text(stringResource(R.string.workspace_browse_failed))
-                        TextButton(enabled = available, onClick = { reload += 1 }) {
-                            Text(stringResource(R.string.workspace_open_directory))
-                        }
+                        // 重试复用当前浏览路径和筛选条件，避免把尚未确认的手输路径当成已打开目录。
+                        NanobotErrorState(
+                            title = stringResource(R.string.workspace_directory_unavailable),
+                            message = stringResource(R.string.workspace_browse_failed),
+                            retryLabel = stringResource(R.string.retry_message),
+                            onRetry = if (available) ({ reload += 1 }) else null,
+                        )
                     }
                     page == null -> item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
                     else -> {
-                        if (page.entries.isEmpty()) item { Text(stringResource(R.string.workspace_no_directories)) }
+                        if (page.entries.isEmpty() && query.isBlank()) item {
+                            // 未使用筛选的空结果描述目录本身；筛选状态已经在输入框下方说明。
+                            NanobotEmptyState(title = stringResource(R.string.workspace_no_directories))
+                        }
                         items(page.entries, key = WorkspaceDirectory::path) { directory ->
                             WorkspaceDirectoryRow(directory, available) { navigate(directory.path) }
                         }
@@ -350,9 +390,16 @@ private fun NewTopicWorkspaceDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        modifier = if (expanded) Modifier.padding(horizontal = 24.dp).widthIn(max = 840.dp).fillMaxWidth()
+        // 弹窗拥有独立窗口。由 Compose 消费系统栏和停靠键盘的边距，使目录列表缩短并可滚动，
+        // 同时把取消和确认留在键盘上方，避免仅靠系统平移遮住底部操作。
+        modifier = Modifier.safeDrawingPadding().then(
+            if (expanded) Modifier.padding(horizontal = 24.dp).widthIn(max = 840.dp).fillMaxWidth()
             else Modifier,
-        properties = DialogProperties(usePlatformDefaultWidth = !expanded),
+        ),
+        properties = DialogProperties(
+            usePlatformDefaultWidth = !expanded,
+            decorFitsSystemWindows = false,
+        ),
         title = { Text(stringResource(R.string.change_workspace)) },
         text = {
             if (expanded) {
@@ -417,4 +464,5 @@ internal fun usesExpandedWorkspacePicker(widthDp: Int, heightDp: Int): Boolean =
     supportsNanobotPanes(widthDp.toFloat(), heightDp.toFloat(), minimumWidthDp = 600f)
 
 internal const val WORKSPACE_LOCATIONS_PANE_TEST_TAG = "workspace_locations_pane"
+internal const val WORKSPACE_DIRECTORY_PANE_TEST_TAG = "workspace_directory_pane"
 internal const val NEW_TOPIC_WORKSPACE_SELECTOR_TEST_TAG = "new_topic_workspace_selector"

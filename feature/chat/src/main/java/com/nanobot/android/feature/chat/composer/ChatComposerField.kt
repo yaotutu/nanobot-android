@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
@@ -142,6 +143,9 @@ internal fun ComposerTextField(
                 if (state.text.isEmpty()) {
                     Text(
                         text = placeholder,
+                        // 输入框本身已经用同一文案提供无障碍标签。占位文字只负责绘制，
+                        // 避免 TalkBack 在空输入框上把标签和提示文字各读一遍。
+                        modifier = Modifier.clearAndSetSemantics {},
                         color = mutedColor,
                         style = MaterialTheme.typography.bodyLarge,
                     )

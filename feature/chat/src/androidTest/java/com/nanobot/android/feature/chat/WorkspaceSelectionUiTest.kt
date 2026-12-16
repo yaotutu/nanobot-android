@@ -2,15 +2,19 @@ package com.nanobot.android.feature.chat
 
 import com.nanobot.android.feature.chat.model.NEW_TOPIC_WORKSPACE_SELECTOR_TEST_TAG
 import com.nanobot.android.feature.chat.model.NewTopicWorkspaceSelector
+import com.nanobot.android.feature.chat.model.WORKSPACE_DIRECTORY_PANE_TEST_TAG
 import com.nanobot.android.feature.chat.model.WORKSPACE_LOCATIONS_PANE_TEST_TAG
 import com.nanobot.android.feature.chat.model.usesExpandedWorkspacePicker
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -91,6 +95,56 @@ class WorkspaceSelectionUiTest {
         composeRule.runOnIdle { assertEquals(null, selected) }
         composeRule.onNodeWithText(context.getString(R.string.workspace_use_path)).performClick()
         composeRule.runOnIdle { assertEquals(child.path, selected?.projectPath) }
+    }
+
+    @Test
+    fun directoryFilterDistinguishesFailureFromNoMatchesAndCanBeCleared() {
+        val child = WorkspaceDirectory("/srv/default/child", "Child directory")
+        val browsingCatalog = catalog.copy(controls = WorkspaceControls(true, false, canBrowseDirectories = true))
+        val filteredRequests = mutableListOf<Pair<String, String>>()
+        composeRule.setContent {
+            NanobotTheme {
+                NewTopicWorkspaceSelector(
+                    defaultScope,
+                    browsingCatalog,
+                    enabled = true,
+                    onSelect = { error("Browsing must not confirm a workspace") },
+                    browseWorkspace = { path, filter ->
+                        if (filter.isNotEmpty()) {
+                            // 同一筛选先失败、重试后返回空结果，覆盖两种原本容易混淆的状态。
+                            filteredRequests += path to filter
+                            check(filteredRequests.size > 1)
+                        }
+                        WorkspaceDirectories(path, "/srv", if (filter.isEmpty()) listOf(child) else emptyList())
+                    },
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag(NEW_TOPIC_WORKSPACE_SELECTOR_TEST_TAG).performClick()
+        val filter = context.getString(R.string.workspace_filter_directories)
+        val unavailable = context.getString(R.string.workspace_directory_unavailable)
+        val empty = context.getString(R.string.workspace_no_matching_directories)
+        val retry = context.getString(R.string.retry_message)
+        val pane = composeRule.onNodeWithTag(WORKSPACE_DIRECTORY_PANE_TEST_TAG)
+        composeRule.onNodeWithText(filter).performTextReplacement("missing")
+        // 等待真实防抖结束后再滚动，错误或空态可能处于停靠键盘下方的可滚动区域。
+        composeRule.waitUntil(5_000) { composeRule.runOnIdle { filteredRequests.size == 1 } }
+        pane.performScrollToNode(hasText(unavailable))
+        composeRule.onNodeWithText(unavailable).assertIsDisplayed()
+        pane.performScrollToNode(hasText(retry))
+        composeRule.onNodeWithText(retry).performClick()
+        composeRule.waitUntil(5_000) { composeRule.runOnIdle { filteredRequests.size == 2 } }
+        pane.performScrollToNode(hasText(empty))
+        composeRule.onNodeWithText(empty).assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.workspace_no_directories)).assertDoesNotExist()
+        composeRule.onNodeWithContentDescription(context.getString(R.string.workspace_clear_directory_filter))
+            .performClick()
+        pane.performScrollToNode(hasText(child.name))
+        composeRule.onNodeWithText(child.name).assertIsDisplayed()
+        composeRule.runOnIdle {
+            assertEquals(List(2) { defaultScope.projectPath to "missing" }, filteredRequests)
+        }
     }
 
     @Test

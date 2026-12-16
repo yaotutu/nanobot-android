@@ -28,6 +28,8 @@ data class UserPreferences(
     val wrapCode: Boolean = false,
     val showBrandLogos: Boolean = true,
     val fileEditDisplay: FileEditDisplay = FileEditDisplay.SUMMARY,
+    // 系统配色与浅色、深色选择分别保存；升级后的旧数据默认沿用固定配色。
+    val useDynamicColor: Boolean = false,
 )
 
 /** DataStore 内的一次性 Gateway 配置记录；地址和加密 Secret 只能成对出现。 */
@@ -42,6 +44,7 @@ class UserPreferencesRepository @Inject constructor(@param:ApplicationContext pr
     val preferences: Flow<UserPreferences> = context.nanobotDataStore.data.map(::decode)
 
     suspend fun setTheme(value: ThemePreference) = update(Keys.theme, value.name)
+    suspend fun setUseDynamicColor(value: Boolean) = update(Keys.dynamicColor, value)
     suspend fun setLanguage(value: String?) { context.nanobotDataStore.edit { if (value == null) it.remove(Keys.language) else it[Keys.language] = value } }
     suspend fun setDensity(value: DensityPreference) = update(Keys.density, value.name)
     suspend fun setShowActivityDetails(value: Boolean) = update(Keys.activityDetails, value)
@@ -144,11 +147,13 @@ class UserPreferencesRepository @Inject constructor(@param:ApplicationContext pr
         wrapCode = values[Keys.wrapCode] ?: false,
         showBrandLogos = values[Keys.brandLogos] ?: true,
         fileEditDisplay = values[Keys.fileEditDisplay]?.let { runCatching { FileEditDisplay.valueOf(it) }.getOrNull() } ?: FileEditDisplay.SUMMARY,
+        useDynamicColor = values[Keys.dynamicColor] ?: false,
     )
 
     private object Keys {
         val updateCredential = stringPreferencesKey("app_update_credential_ciphertext")
         val theme = stringPreferencesKey("theme")
+        val dynamicColor = booleanPreferencesKey("use_dynamic_color")
         val language = stringPreferencesKey("language")
         val density = stringPreferencesKey("density")
         val activityDetails = booleanPreferencesKey("activity_details")
