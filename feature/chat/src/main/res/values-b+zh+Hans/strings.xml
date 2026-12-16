@@ -10,8 +10,8 @@
     <string name="save">保存</string>
     <string name="conversation_back">返回聊天</string>
     <string name="refresh">刷新</string>
-    <string name="empty_title">开始一个新对话</string>
-    <string name="empty_body">开始新的话题，与你的 nanobot 工作区聊天。</string>
+    <string name="empty_title">今天想做些什么？</string>
+    <string name="empty_body">提个问题，或附上文件。</string>
     <string name="new_topic">新建话题</string>
     <string name="load_older">加载较早的消息</string>
     <string name="thinking">思考中…</string>
@@ -128,6 +128,9 @@
     <string name="more_actions">更多操作</string>
     <string name="jump_to_latest_messages">新消息</string>
     <string name="attachments">附件</string>
+    <plurals name="composer_attachment_count">
+        <item quantity="other">%1$d 个附件</item>
+    </plurals>
     <string name="file_preview">预览</string>
     <string name="file_preview_title">文件预览</string>
     <string name="file_preview_language">语言：%1$s</string>
@@ -236,4 +239,6 @@
     <string name="workspace_restriction_application">Nanobot 在应用层执行工作区限制。</string>
     <string name="workspace_restriction_unknown">Gateway 尚未报告限制的执行方式。</string>
     <string name="workspace_access_default_scope_description">此会话使用 Gateway 的工作区限制。</string>
+    <string name="connection_status_offline">设备离线</string>
+    <string name="connection_open_settings">打开 Gateway 设置</string>
 </resources>

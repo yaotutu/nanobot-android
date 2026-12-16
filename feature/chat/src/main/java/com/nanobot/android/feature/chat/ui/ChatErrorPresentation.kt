@@ -34,6 +34,8 @@ internal data class ChatErrorSignal(
 internal data class ChatErrorPresentation(
     @param:StringRes val titleRes: Int,
     @param:StringRes val bodyRes: Int,
+    // 输入仍可修正或送达尚未确认时，用提醒级别，避免把结果尚不确定的请求播报成发送失败。
+    val isWarning: Boolean = false,
 )
 
 /**
@@ -48,12 +50,18 @@ internal fun selectChatInlineError(
     modelError: String?,
     timelineError: String?,
     fullLoadFailed: Boolean,
+    connectionIssueShown: Boolean = false,
 ): ChatErrorSignal? =
     composerError.toErrorSignal(ChatErrorSource.COMPOSER)
         ?: modelError.toErrorSignal(ChatErrorSource.MODEL)
         ?: timelineError
             .takeUnless { fullLoadFailed }
             .toErrorSignal(ChatErrorSource.TIMELINE)
+            // 顶栏已解释断网或重连时，只折叠重复的时间轴连接错误；用户刚操作的输入错误仍需就地反馈。
+            ?.takeUnless { signal ->
+                connectionIssueShown &&
+                    resolveChatErrorPresentation(signal).titleRes == R.string.chat_error_connection_title
+            }
 
 /**
  * 把内部错误码、异常 message 或“code: reason”组合映射为稳定的产品文案。
@@ -75,30 +83,35 @@ internal fun resolveChatErrorPresentation(error: ChatErrorSignal): ChatErrorPres
             presentation(
                 R.string.chat_error_message_too_big_title,
                 R.string.chat_error_message_too_big_body,
+                isWarning = true,
             )
 
         normalized.contains("too_many_attachments") ->
             presentation(
                 R.string.chat_error_attachment_count_title,
                 R.string.chat_error_attachment_count_body,
+                isWarning = true,
             )
 
         normalized.containsAny("total_too_large", "transport_too_large", "too_large") ->
             presentation(
                 R.string.chat_error_attachment_size_title,
                 R.string.chat_error_attachment_size_body,
+                isWarning = true,
             )
 
         normalized.contains("unsupported_type") ->
             presentation(
                 R.string.chat_error_attachment_type_title,
                 R.string.chat_error_attachment_type_body,
+                isWarning = true,
             )
 
         normalized.contains("empty_file") ->
             presentation(
                 R.string.chat_error_attachment_empty_title,
                 R.string.chat_error_attachment_empty_body,
+                isWarning = true,
             )
 
         error.source == ChatErrorSource.MODEL || normalized.contains("model_preset_change_failed") ->
@@ -111,6 +124,7 @@ internal fun resolveChatErrorPresentation(error: ChatErrorSignal): ChatErrorPres
             presentation(
                 R.string.chat_error_delivery_unknown_title,
                 R.string.chat_error_delivery_unknown_body,
+                isWarning = true,
             )
 
         normalized.containsAny(
@@ -174,4 +188,5 @@ private fun String.containsAny(vararg candidates: String): Boolean =
 private fun presentation(
     @StringRes titleRes: Int,
     @StringRes bodyRes: Int,
-): ChatErrorPresentation = ChatErrorPresentation(titleRes = titleRes, bodyRes = bodyRes)
+    isWarning: Boolean = false,
+): ChatErrorPresentation = ChatErrorPresentation(titleRes = titleRes, bodyRes = bodyRes, isWarning = isWarning)

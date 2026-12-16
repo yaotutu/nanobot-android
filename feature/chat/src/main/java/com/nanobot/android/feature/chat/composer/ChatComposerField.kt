@@ -8,6 +8,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -41,6 +42,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -64,6 +66,7 @@ import com.nanobot.android.core.designsystem.NanobotMotion
 internal fun ComposerTextField(
     state: ComposerUiState,
     modifier: Modifier,
+    interactionSource: MutableInteractionSource,
     placeholder: String,
     textColor: Color,
     mutedColor: Color,
@@ -119,6 +122,9 @@ internal fun ComposerTextField(
             },
         enabled = !state.sending,
         textStyle = MaterialTheme.typography.bodyLarge.copy(color = textColor),
+        // 光标和当前主题正文使用同一前景色；焦点与外层描边共享交互源，不干预输入法的组合文本。
+        cursorBrush = SolidColor(textColor),
+        interactionSource = interactionSource,
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
         keyboardActions =
             KeyboardActions(

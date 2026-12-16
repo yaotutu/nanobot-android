@@ -11,6 +11,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -212,9 +216,11 @@ internal fun AgentActivityCluster(
             statusText
         }
     val openLabel = stringResource(R.string.activity_open_record)
+    val completed = status == ActivityStatus.Completed
     Row(
         modifier = modifier
-            .fillMaxWidth()
+            // 正常完成的摘要贴合自身内容，正文保持主导；运行、停止或异常仍有完整行宽展示状态。
+            .then(if (completed) Modifier else Modifier.fillMaxWidth())
             .heightIn(min = 48.dp)
             .clickable(enabled = !presentation.isEmpty, role = Role.Button, onClickLabel = openLabel, onClick = onOpenRecord)
             .semantics { if (latestTool != null) stateDescription = summaryText }
@@ -245,15 +251,25 @@ internal fun AgentActivityCluster(
         } else {
             Text(
                 text = summaryText,
+                modifier = Modifier.weight(1f, fill = false),
                 color = when (status) {
                     ActivityStatus.Failed -> MaterialTheme.colorScheme.error
                     ActivityStatus.Waiting, ActivityStatus.Stopped -> NanobotThemeDefaults.statusColors.warning
                     else -> MaterialTheme.colorScheme.onSurfaceVariant
                 },
-                style = MaterialTheme.typography.labelLarge,
-                maxLines = 1,
+                style = if (completed) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
+                maxLines = if (completed) 2 else 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            if (completed) {
+                // 轻量箭头提示这行可以打开记录，整行仍是同一个触控目标和读屏节点。
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }

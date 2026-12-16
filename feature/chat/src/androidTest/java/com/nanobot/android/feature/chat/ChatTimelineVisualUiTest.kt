@@ -23,8 +23,11 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -136,6 +139,26 @@ class ChatTimelineVisualUiTest {
         // 因固定浅色值失去对比度。测试仍不读取任何真实会话或外部状态。
         composeRule.runOnIdle { darkTheme.value = true }
         saveRootScreenshot(TIMELINE_VISUAL_DARK_SCREENSHOT)
+    }
+
+    @Test
+    fun longCodePreviewExpandsAndKeepsCopyReachable() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val code = (1..20).joinToString("\n") { line -> "value_$line = $line" }
+        composeRule.setContent {
+            NanobotTheme {
+                Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
+                    MarkdownDocument(markdown = "```python\n$code\n```", resolveUrl = { it })
+                }
+            }
+        }
+
+        // 折叠代码只占预览空间，复制仍可用；展开后可以滚到末行，收起可恢复阅读位置附近的布局。
+        composeRule.onNodeWithContentDescription(context.getString(R.string.copy)).assertIsDisplayed()
+        composeRule.onNodeWithText("value_20 = 20", substring = true).assertDoesNotExist()
+        composeRule.onNodeWithText(context.getString(R.string.expand)).performScrollTo().performClick()
+        composeRule.onNodeWithText(context.getString(R.string.collapse)).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("value_20 = 20", substring = true).assertExists()
     }
 
     /** 输出到测试应用私有目录，避免截图进入仓库或携带真实用户数据。 */

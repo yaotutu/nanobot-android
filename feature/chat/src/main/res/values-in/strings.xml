@@ -2,8 +2,8 @@
 <resources>
     <string name="open_navigation">Buka navigasi</string>
     <string name="refresh">Muat ulang</string>
-    <string name="empty_title">No topics yet</string>
-    <string name="empty_body">Mulai topik baru untuk mengobrol dengan ruang kerja nanobot Anda.</string>
+    <string name="empty_title">Apa yang ingin Anda kerjakan?</string>
+    <string name="empty_body">Ajukan pertanyaan atau lampirkan file untuk memulai.</string>
     <string name="new_topic">Topik baru</string>
     <string name="load_older">Muat pesan lama</string>
     <string name="thinking">Sedang berpikir…</string>

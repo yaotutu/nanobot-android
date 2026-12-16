@@ -20,7 +20,10 @@ class MainActivity : AppCompatActivity() {
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) = appViewModel.setNetworkAvailable(true)
         override fun onLost(network: Network) {
-            appViewModel.setNetworkAvailable(connectivityManager.activeNetwork != null)
+            // 默认网络丢失回调可能先于 activeNetwork 快照更新。刚丢失的网络不算当前可用，
+            // 只有已经切换到另一条默认网络时才保留在线；后续 onAvailable 负责恢复连接。
+            val activeNetwork = connectivityManager.activeNetwork
+            appViewModel.setNetworkAvailable(activeNetwork != null && activeNetwork != network)
         }
     }
 

@@ -78,6 +78,7 @@ internal fun SystemPage(
     state: SettingsUiState,
     viewModel: SettingsViewModel,
     connectionStatus: String,
+    networkAvailable: Boolean,
     gatewayEndpoint: String,
     onReconnect: () -> Unit,
     onReconfigureGateway: (serverUrl: String, bootstrapSecret: String) -> Unit,
@@ -112,7 +113,7 @@ internal fun SystemPage(
         }
     }
 
-    val (connectionLabel, connectionTone) = gatewayConnectionPresentation(connectionStatus)
+    val (connectionLabel, connectionTone) = gatewayConnectionPresentation(connectionStatus, networkAvailable)
     // 连接分组沿用首页的细线图标和中性分组底色。切换编辑态时，连接状态仍来自同一状态映射。
     val gatewayIcon = ImageVector.vectorResource(R.drawable.ic_settings_system)
     SettingsGroup(stringResource(R.string.settings_gateway_connection)) {
@@ -239,6 +240,14 @@ internal fun SystemPage(
                     )
                     // 与首页及宽窗导航一致，连接状态紧贴地址下方，用圆点和文字呈现。
                     NanobotStatusLabel(label = connectionLabel, tone = connectionTone, showContainer = false)
+                    // 原因与处理方式放在连接信息旁，设备重新联网时 Transport 会按现有流程恢复连接。
+                    if (!networkAvailable) {
+                        Text(
+                            text = stringResource(R.string.settings_connection_offline_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     if (reconfigurationSuccessGeneration > 0L) {
                         Text(
                             text = stringResource(R.string.settings_gateway_reconfigured),
@@ -252,8 +261,9 @@ internal fun SystemPage(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        if (connectionTone == NanobotStatusTone.Error ||
-                            connectionTone == NanobotStatusTone.Neutral
+                        if (networkAvailable && (
+                                connectionTone == NanobotStatusTone.Error || connectionTone == NanobotStatusTone.Neutral
+                            )
                         ) {
                             TextButton(onClick = onReconnect) {
                                 Text(stringResource(R.string.settings_reconnect), color = MaterialTheme.colorScheme.onSurface)

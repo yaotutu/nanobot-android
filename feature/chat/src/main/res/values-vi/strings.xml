@@ -2,8 +2,8 @@
 <resources>
     <string name="open_navigation">Mở điều hướng</string>
     <string name="refresh">Làm mới</string>
-    <string name="empty_title">No topics yet</string>
-    <string name="empty_body">Bắt đầu một chủ đề mới để trò chuyện với không gian làm việc nanobot của bạn.</string>
+    <string name="empty_title">Bạn muốn làm gì hôm nay?</string>
+    <string name="empty_body">Hãy đặt câu hỏi hoặc đính kèm tệp để bắt đầu.</string>
     <string name="new_topic">Chủ đề mới</string>
     <string name="load_older">Tải các tin nhắn cũ hơn</string>
     <string name="thinking">Đang suy nghĩ…</string>

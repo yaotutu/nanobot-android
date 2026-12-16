@@ -6,12 +6,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -94,6 +96,7 @@ import com.nanobot.android.feature.sidebar.sidebarItems
 import com.nanobot.android.feature.sidebar.sortSidebarSessions
 import com.nanobot.android.feature.sidebar.displayTitle
 import com.nanobot.android.feature.settings.SETTINGS_SECTION_MODELS
+import com.nanobot.android.feature.settings.SETTINGS_SECTION_SYSTEM
 import com.nanobot.android.feature.settings.AppUpdateStatus
 import com.nanobot.android.feature.settings.SettingsScreen
 import com.nanobot.android.feature.settings.SettingsViewModel
@@ -267,6 +270,7 @@ internal fun UnreachableScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ReadyRoot(
     authState: AuthState.Ready,
@@ -276,7 +280,7 @@ private fun ReadyRoot(
     settingsViewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val sidebar by sidebarViewModel.state.collectAsStateWithLifecycle()
-    val transportStatus by appViewModel.transportStatus.collectAsStateWithLifecycle()
+    val gatewayConnection by appViewModel.gatewayConnection.collectAsStateWithLifecycle()
     val rootUiState by appViewModel.rootUiState.collectAsStateWithLifecycle()
     val gatewayReconfiguration by appViewModel.gatewayReconfiguration.collectAsStateWithLifecycle()
     val selectedKey = rootUiState.selectedKey
@@ -576,7 +580,13 @@ private fun ReadyRoot(
                         },
                         // Chat feature 只接收 TransportStatus 这一最小只读边界，用于顶部状态展示；
                         // WebSocket 重连与生命周期仍由 AppViewModel/Transport 管理，避免 UI 产生第二状态源。
-                        transportStatus = transportStatus,
+                        transportStatus = gatewayConnection.status,
+                        networkAvailable = gatewayConnection.networkAvailable,
+                        onOpenConnectionSettings = {
+                            // 沿用从聊天直达设置详情的返回来源，排障返回后仍保留当前会话和草稿。
+                            dismissIme()
+                            appViewModel.openSettings(SETTINGS_SECTION_SYSTEM)
+                        },
                     )
                 }
                 AppDestination.SETTINGS -> SettingsScreen(
@@ -589,7 +599,8 @@ private fun ReadyRoot(
                         gatewayConfigurationErrorMessage(error)
                     },
                     gatewayReconfigurationSuccessGeneration = gatewayReconfiguration.successGeneration,
-                    connectionStatus = transportStatus.displayName(),
+                    connectionStatus = gatewayConnection.status.displayName(),
+                    networkAvailable = gatewayConnection.networkAvailable,
                     // 展示认证与网络层实际使用的客户端入口，禁止误用服务端内部监听地址。
                     gatewayEndpoint = appViewModel.gatewayServerUrl,
                     initialSection = rootUiState.settingsSection,
@@ -598,13 +609,20 @@ private fun ReadyRoot(
                     viewModel = settingsViewModel,
                 )
             }
-            if (destination == AppDestination.CHAT && drawerState.isClosed) {
-                // 右侧贴边提醒自带右边缘避让边距与展开态全屏点空白收起遮罩；
-                // 收起与自动预览时不会拦截底层的聊天区点击。点击卡片沿用侧栏导航并定位到最新记录。
+            if (sidebar.loaded) {
+                // 从首份会话快照建立未读基线。切页、开抽屉或弹键盘时保留此观察点，只隐藏浮层；
+                // 回来后仍可查看累积的未读，但旧消息不会被当成刚抵达的预览重复弹出。
                 ConversationEdgeReminder(
                     conversations = conversationItems.filter {
                         (it.unread || it.running) && it.key != selectedKey
                     },
+                    visible = showsConversationReminder(
+                        destination = destination,
+                        drawerAvailable = canUseDrawer,
+                        drawerCurrent = drawerState.currentValue,
+                        drawerTarget = drawerState.targetValue,
+                        imeVisible = WindowInsets.isImeVisible,
+                    ),
                     onOpen = { key ->
                         dismissIme()
                         revealLatestSessionKey = key
@@ -632,6 +650,20 @@ private fun ReadyRoot(
 
 /** 宽窗可容纳 320dp 会话栏与独立阅读区；低矮窗口留下输入与键盘空间。 */
 internal fun showsConversationPane(width: Dp, height: Dp): Boolean = supportsNanobotPanes(width.value, height.value, minimumWidthDp = 840f)
+
+/**
+ * 只有窄窗中实际存在的抽屉才参与提醒避让。宽窗仍共用外层布局，但没有抽屉内容，
+ * 空锚点可报告 Open 目标值；将它计入会永久隐藏提醒。窄窗同时检查起点与目标，
+ * 防止打开和收起的动画尚未结束就让提醒抢占前景。
+ */
+internal fun showsConversationReminder(
+    destination: AppDestination,
+    drawerAvailable: Boolean,
+    drawerCurrent: DrawerValue,
+    drawerTarget: DrawerValue,
+    imeVisible: Boolean,
+): Boolean = destination == AppDestination.CHAT && !imeVisible &&
+    (!drawerAvailable || (drawerCurrent == DrawerValue.Closed && drawerTarget == DrawerValue.Closed))
 
 private fun TransportStatus.displayName(): String = when (this) {
     TransportStatus.OPEN -> "Connected"

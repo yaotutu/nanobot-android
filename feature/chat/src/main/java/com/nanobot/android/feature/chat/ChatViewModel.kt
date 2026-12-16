@@ -315,12 +315,16 @@ constructor(
 
     fun removeAttachment(index: Int) {
         if (!canEditDraft()) return
+        val current = composerCoordinator.value
+        if (index !in current.attachments.indices) return
+        val remaining = current.attachments.filterIndexed { itemIndex, _ -> itemIndex != index }
+        // 只有确实腾出了名额才消除数量提示。编码中的附件仍占名额，发送或其他错误不受影响。
+        val countWarningResolved = current.error == "too_many_attachments" &&
+            remaining.size + current.encodingCount < ingressLimits(state.value.limits).maxCount
         composerCoordinator.value =
-            composerCoordinator.value.copy(
-                attachments =
-                    composerCoordinator.value.attachments.filterIndexed { itemIndex, _ ->
-                        itemIndex != index
-                    }
+            current.copy(
+                attachments = remaining,
+                error = if (countWarningResolved) null else current.error,
             )
     }
 

@@ -271,4 +271,7 @@
     <string name="settings_gateway_connection">服务器连接</string>
     <string name="settings_receive_dev_updates">接收测试版</string>
     <string name="settings_receive_dev_updates_summary">同时检查正式版和测试版，并选择版本最高的安装包。</string>
+    <string name="settings_connection_offline">设备离线</string>
+    <string name="settings_connection_offline_hint">恢复设备网络后，会自动尝试连接 Gateway。</string>
+    <string name="settings_update_continues_after_close">关闭后任务会继续，可在设置中查看进度。</string>
 </resources>

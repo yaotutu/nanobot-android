@@ -1,5 +1,6 @@
 package com.nanobot.android
 
+import androidx.compose.material3.DrawerValue
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.SavedStateHandle
 import com.nanobot.android.feature.settings.SETTINGS_SECTION_MODELS
@@ -16,6 +17,36 @@ class RootUiStateTest {
         assertEquals(false, showsConversationPane(960.dp, 479.dp))
         assertEquals(true, showsConversationPane(840.dp, 480.dp))
         assertEquals(true, showsConversationPane(960.dp, 600.dp))
+    }
+
+    @Test
+    fun conversationReminderIgnoresUnanchoredDrawerOnlyInWideChat() {
+        // 双栏没有抽屉锚点，Material 仍可能返回 Open 作为移动目标。
+        assertEquals(
+            true,
+            showsConversationReminder(AppDestination.CHAT, false, DrawerValue.Closed, DrawerValue.Open, false),
+        )
+        // 窄窗从抽屉开始展开就让出界面，也要等关闭动作真正结束才恢复。
+        assertEquals(
+            false,
+            showsConversationReminder(AppDestination.CHAT, true, DrawerValue.Closed, DrawerValue.Open, false),
+        )
+        assertEquals(
+            false,
+            showsConversationReminder(AppDestination.CHAT, true, DrawerValue.Open, DrawerValue.Closed, false),
+        )
+        assertEquals(
+            true,
+            showsConversationReminder(AppDestination.CHAT, true, DrawerValue.Closed, DrawerValue.Closed, false),
+        )
+        assertEquals(
+            false,
+            showsConversationReminder(AppDestination.CHAT, false, DrawerValue.Closed, DrawerValue.Open, true),
+        )
+        assertEquals(
+            false,
+            showsConversationReminder(AppDestination.SETTINGS, false, DrawerValue.Closed, DrawerValue.Closed, false),
+        )
     }
 
     @Test

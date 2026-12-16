@@ -22,8 +22,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -57,6 +61,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -66,6 +72,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -227,15 +234,22 @@ internal fun MarkdownDocument(
     modifier: Modifier = Modifier,
 ) {
     val blocks = remember(markdown) { parseMarkdownBlocks(markdown) }
-    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    val spacing = NanobotThemeDefaults.spacing
+    Column(modifier = modifier.fillMaxWidth()) {
         blocks.forEachIndexed { index, block ->
+            if (index > 0) {
+                // 连续条目在视觉上属于同一组，章节的留白主要放在标题上方，标题紧跟所属正文。
+                // 只改变块之间的距离，流式解析和块顺序仍遵循原有规则。
+                val previous = blocks[index - 1]
+                Spacer(Modifier.height(when {
+                    block is MarkdownBlock.Heading -> spacing.lg
+                    previous is MarkdownBlock.Heading -> spacing.xs
+                    block is MarkdownBlock.ListItem && previous is MarkdownBlock.ListItem -> spacing.xxs
+                    else -> spacing.sm
+                }))
+            }
             when (block) {
-                is MarkdownBlock.Heading ->
-                    MarkdownHeading(
-                        block = block,
-                        // 标题与上一段之间需要额外留白；首块标题不增加无意义的顶部空白。
-                        modifier = Modifier.padding(top = if (index == 0) 0.dp else 8.dp),
-                    )
+                is MarkdownBlock.Heading -> MarkdownHeading(block)
                 is MarkdownBlock.Paragraph -> MarkdownText(block.text)
                 is MarkdownBlock.Quote -> MarkdownQuote(block.text)
                 is MarkdownBlock.ListItem -> MarkdownListItem(block)
@@ -266,7 +280,8 @@ private fun MarkdownHeading(block: MarkdownBlock.Heading, modifier: Modifier = M
         }.copy(letterSpacing = 0.sp)
     Text(
         text = inlineMarkdown(block.text),
-        modifier = modifier,
+        // 读屏可沿真实 Markdown 标题导航长回答，标题文本仍可以包含行内链接和强调。
+        modifier = modifier.semantics { heading() },
         color = MaterialTheme.colorScheme.onSurface,
         style = style,
         fontWeight = FontWeight.SemiBold,
@@ -293,11 +308,12 @@ private fun MarkdownText(text: String) {
 
 @Composable
 private fun MarkdownQuote(text: String) {
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    // 以换行后的正文高度测量引线，窄窗和大字体下也能标出完整引用范围。
+    Row(modifier = Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Box(
             modifier =
                 Modifier.width(3.dp)
-                    .heightIn(min = 28.dp)
+                    .fillMaxHeight()
                     // 引用块竖线沿用 WebUI 中性边框色，避免随炭黑/近白主色显得生硬或反黑/反白。
                     .background(MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(2.dp))
         )
@@ -361,7 +377,7 @@ private fun MarkdownListItem(block: MarkdownBlock.ListItem) {
  */
 @Composable
 internal fun CopyFeedbackIconButton(
-    onCopy: () -> Unit,
+    onCopy: () -> Boolean,
     modifier: Modifier = Modifier,
     iconSize: Dp = 17.dp,
     tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -375,8 +391,8 @@ internal fun CopyFeedbackIconButton(
     }
     IconButton(
         onClick = {
-            onCopy()
-            copied = true
+            // 仅在系统接受写入时显示成功，剪贴板不可用时保留原操作状态。
+            if (onCopy()) copied = true
         },
         modifier = modifier,
     ) {
@@ -409,6 +425,12 @@ internal fun CopyFeedbackIconButton(
 private fun MarkdownCodeBlock(block: MarkdownBlock.Code) {
     val context = LocalContext.current
     val clipboard = remember(context) { context.getSystemService(ClipboardManager::class.java) }
+    val copyCode = {
+        clipboard?.let { manager ->
+            // 即使当前只展示了预览，复制入口和长按菜单也始终使用完整原文。
+            runCatching { manager.setPrimaryClip(ClipData.newPlainText("code", block.content)) }.isSuccess
+        } ?: false
+    }
     val contentColors = NanobotThemeDefaults.contentColors
     val lines = remember(block.content) { block.content.lines() }
     var expanded by rememberSaveable(block.content) { mutableStateOf(lines.size <= 18) }
@@ -421,6 +443,7 @@ private fun MarkdownCodeBlock(block: MarkdownBlock.Code) {
         highlightCodeSyntax(visibleContent, block.language, contentColors)
     }
     val languageLabel = block.language?.trim()?.lowercase()?.takeIf(String::isNotBlank)
+        ?: stringResource(R.string.markdown_code)
     val codeTextStyle =
         MaterialTheme.typography.bodyMedium.copy(
             fontFamily = FontFamily.Monospace,
@@ -439,9 +462,9 @@ private fun MarkdownCodeBlock(block: MarkdownBlock.Code) {
                         menuOpen = true
                     },
                 ),
-            // 对齐 WebUI CodeBlock：18dp 柔和圆角与清透中性容器底，默认不显示行号以留足窄屏阅读宽度。
-            color = MaterialTheme.colorScheme.surfaceContainer,
-            shape = RoundedCornerShape(18.dp),
+            // 代码底面比用户气泡轻一阶，长文中仍能辨认边界；保留横向滚动以维持代码缩进。
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            shape = RoundedCornerShape(16.dp),
             border = BorderStroke(
                 1.dp,
                 MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
@@ -449,13 +472,17 @@ private fun MarkdownCodeBlock(block: MarkdownBlock.Code) {
         ) {
             Column {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(start = 16.dp, top = 4.dp, end = 4.dp),
+                    modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = languageLabel.orEmpty(),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                        text = languageLabel,
+                        // 长语言标签先省略，避免把流式状态与复制按钮挤出窄屏。
+                        modifier = Modifier.weight(1f).padding(end = 8.dp),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.labelMedium,
                     )
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -468,14 +495,8 @@ private fun MarkdownCodeBlock(block: MarkdownBlock.Code) {
                         }
                         // 复制后切为翠绿 ✓ 反馈，与 WebUI CodeBlock MorphCopyIcon 体验保持一致。
                         CopyFeedbackIconButton(
-                            onCopy = {
-                                runCatching {
-                                    clipboard?.setPrimaryClip(
-                                        ClipData.newPlainText("code", block.content)
-                                    )
-                                }
-                            },
-                            modifier = Modifier.size(40.dp),
+                            onCopy = copyCode,
+                            modifier = Modifier.size(NanobotThemeDefaults.spacing.touchTarget),
                             iconSize = 17.dp,
                         )
                     }
@@ -514,10 +535,7 @@ private fun MarkdownCodeBlock(block: MarkdownBlock.Code) {
             onAction = { action ->
                 menuOpen = false
                 when (action) {
-                    MessageAction.COPY ->
-                        runCatching {
-                            clipboard?.setPrimaryClip(ClipData.newPlainText("code", block.content))
-                        }
+                    MessageAction.COPY -> copyCode()
                     MessageAction.VIEW -> detailOpen = true
                     else -> Unit
                 }
@@ -528,7 +546,7 @@ private fun MarkdownCodeBlock(block: MarkdownBlock.Code) {
     if (detailOpen) {
         // 代码全文与消息全文共用原生选区，使用原始代码内容，复制时不会带上行号。
         MessageReader(
-            title = block.language ?: stringResource(R.string.markdown_code),
+            title = languageLabel,
             content = block.content,
             onDismiss = { detailOpen = false },
             isCode = true,

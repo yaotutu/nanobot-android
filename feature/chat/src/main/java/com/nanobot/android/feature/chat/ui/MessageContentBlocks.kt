@@ -1,5 +1,6 @@
 package com.nanobot.android.feature.chat.ui
 
+import com.nanobot.android.core.designsystem.NanobotThemeDefaults
 import com.nanobot.android.feature.chat.R
 import com.nanobot.android.feature.chat.composer.parseQuotedUserMessage
 import com.nanobot.android.feature.chat.media.MessageMediaBlock
@@ -416,7 +417,10 @@ internal fun AssistantTimelineMessage(
                 ) {
                     CopyFeedbackIconButton(
                         onCopy = { copyText(message.content) },
-                        modifier = Modifier.offset(x = (-10).dp).size(40.dp),
+                        // 图标贴近正文，但偏移不能超过页面边距，避免紧凑模式裁掉复制按钮的触控范围。
+                        modifier = Modifier
+                            .offset(x = -minOf(14.dp, NanobotThemeDefaults.spacing.md))
+                            .size(NanobotThemeDefaults.spacing.touchTarget),
                         iconSize = 16.dp,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
                     )

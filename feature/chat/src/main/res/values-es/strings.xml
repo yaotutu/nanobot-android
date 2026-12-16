@@ -2,8 +2,8 @@
 <resources>
     <string name="open_navigation">Abrir navegación</string>
     <string name="refresh">Actualizar</string>
-    <string name="empty_title">No topics yet</string>
-    <string name="empty_body">Inicia un tema nuevo para chatear con tu espacio de trabajo de nanobot.</string>
+    <string name="empty_title">¿En qué te gustaría trabajar?</string>
+    <string name="empty_body">Haz una pregunta o adjunta un archivo para empezar.</string>
     <string name="new_topic">Nuevo tema</string>
     <string name="load_older">Cargar mensajes anteriores</string>
     <string name="thinking">Pensando…</string>

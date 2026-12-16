@@ -26,6 +26,7 @@ import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.nanobot.android.core.designsystem.NanobotTheme
+import com.nanobot.android.core.network.GitHubReleaseAsset
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -47,12 +48,14 @@ class SettingsMaterialComponentsTest {
         val resources = InstrumentationRegistry.getInstrumentation().targetContext.resources
         val actions = mutableListOf<String>()
         var connectionStatus by mutableStateOf("Connected")
+        var networkAvailable by mutableStateOf(true)
         // 首页测试只记录回调，不触发重连、更新下载或退出等真实操作。
         composeRule.setMaterialContent {
             // 模拟正式页面列表的竖向排布，防止测试宿主将多个分组叠在同一点击区域。
             Column {
                 SettingsHomePage(
                     connectionStatus = connectionStatus,
+                    networkAvailable = networkAvailable,
                     gatewayEndpoint = "",
                     onReconnect = { actions.add("reconnect") },
                     onManageGateway = { actions.add("gateway") },
@@ -87,6 +90,60 @@ class SettingsMaterialComponentsTest {
         composeRule.runOnIdle { connectionStatus = "Connection error" }
         reconnect.assertIsDisplayed().performClick()
         composeRule.runOnIdle { assertEquals("reconnect", actions.last()) }
+        // 同一 WebSocket 错误在设备离线时不能给出无效的重连动作。
+        composeRule.runOnIdle { networkAvailable = false }
+        composeRule.onNodeWithText(resources.getString(R.string.settings_connection_offline)).assertIsDisplayed()
+        reconnect.assertDoesNotExist()
+    }
+
+    @Test
+    fun updateDialogKeepsProgressAndRecoveryVisible() {
+        val resources = InstrumentationRegistry.getInstrumentation().targetContext.resources
+        val closeCount = AtomicInteger(0)
+        val retryCount = AtomicInteger(0)
+        val update = AppUpdateInfo(
+            "1.1.0",
+            AppReleaseChannel.DEV,
+            "",
+            GitHubReleaseAsset("fixture.apk", "", 1_024L),
+            2,
+        )
+        var status: AppUpdateStatus by mutableStateOf(AppUpdateStatus.Checking)
+        composeRule.setMaterialContent {
+            AppUpdateDialog(
+                state = AppUpdateUiState(AppUpdateBuildInfo("1.0.0", 1, AppReleaseChannel.DEV), status),
+                onDismiss = { closeCount.incrementAndGet() },
+                onCheck = {},
+                onDownload = {},
+                onReceiveDevUpdatesChange = {},
+                onGitHubTokenChange = {},
+                onInstall = {},
+                onRetry = { retryCount.incrementAndGet() },
+            )
+        }
+        // 忙碌时允许收起窗口；关闭只转发界面事件，检查状态由调用方继续持有。
+        composeRule.onNodeWithText(resources.getString(R.string.settings_checking_update_ellipsis)).assertIsDisplayed()
+        composeRule.onNodeWithText(resources.getString(R.string.settings_update_continues_after_close)).assertIsDisplayed()
+        composeRule.onNodeWithText(resources.getString(R.string.settings_close)).performClick()
+        composeRule.runOnIdle {
+            assertEquals(1, closeCount.get())
+            assertEquals(AppUpdateStatus.Checking, status)
+            status = AppUpdateStatus.Downloading(update, AppUpdateProgress(512L, 1_024L))
+        }
+        // 下载进入同一状态位置；关闭后仍可用原状态重新显示进度，安装动作只在下载完成后出现。
+        composeRule.onNodeWithText(
+            resources.getString(R.string.settings_downloading_version, update.versionName, update.channel.displayName),
+        ).assertIsDisplayed()
+        composeRule.onNodeWithText(resources.getString(R.string.settings_close)).performClick()
+        composeRule.runOnIdle { status = AppUpdateStatus.Downloaded(update, "fixture.apk") }
+        composeRule.onNodeWithText(resources.getString(R.string.settings_install)).assertIsDisplayed()
+        composeRule.runOnIdle {
+            assertEquals(2, closeCount.get())
+            status = AppUpdateStatus.Error("Synthetic update check failure", AppUpdateRetryAction.CHECK)
+        }
+        composeRule.onNodeWithText("Synthetic update check failure").assertIsDisplayed()
+        composeRule.onNodeWithText(resources.getString(R.string.settings_check_for_updates)).performClick()
+        composeRule.runOnIdle { assertEquals(1, retryCount.get()) }
     }
 
     @Test

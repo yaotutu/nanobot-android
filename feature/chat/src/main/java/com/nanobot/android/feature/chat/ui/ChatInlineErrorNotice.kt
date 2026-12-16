@@ -28,6 +28,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.nanobot.android.core.designsystem.NanobotThemeDefaults
 
 internal const val CHAT_INLINE_ERROR_TEST_TAG = "chat_inline_error"
 internal const val CHAT_INLINE_ERROR_DISMISS_TEST_TAG = "chat_inline_error_dismiss"
@@ -36,8 +37,8 @@ internal const val CHAT_INLINE_ERROR_DISMISS_TEST_TAG = "chat_inline_error_dismi
  * 显示在 Composer 上方的可关闭错误条。
  *
  * 该组件只负责视觉和关闭事件，不直接清理 ViewModel/Repository 错误。关闭状态由 ChatScreen
- * 以错误 key 维护，因此不会破坏发送、模型切换或时间轴状态机。Assertive live region 让 TalkBack
- * 在错误首次出现时主动播报；关闭按钮仍保留独立节点和至少 48dp 触控区。
+ * 以错误 key 维护，因此不会破坏发送、模型切换或时间轴状态机。可修正的提示礼貌播报，真正失败
+ * 立即播报；关闭按钮仍保留独立节点和至少 48dp 触控区。
  */
 @Composable
 internal fun ChatInlineErrorNotice(
@@ -46,17 +47,23 @@ internal fun ChatInlineErrorNotice(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
+    val statusColors = NanobotThemeDefaults.statusColors
+    val containerColor = if (presentation.isWarning) statusColors.warningContainer else colors.errorContainer
+    val contentColor = if (presentation.isWarning) statusColors.onWarningContainer else colors.onErrorContainer
+    val accentColor = if (presentation.isWarning) statusColors.warning else colors.error
 
     Surface(
         modifier =
             modifier
                 .fillMaxWidth()
                 .testTag(CHAT_INLINE_ERROR_TEST_TAG)
-                .semantics { liveRegion = LiveRegionMode.Assertive },
+                .semantics {
+                    liveRegion = if (presentation.isWarning) LiveRegionMode.Polite else LiveRegionMode.Assertive
+                },
         shape = MaterialTheme.shapes.large,
-        color = colors.errorContainer.copy(alpha = 0.72f),
-        contentColor = colors.onErrorContainer,
-        border = BorderStroke(1.dp, colors.error.copy(alpha = 0.28f)),
+        color = containerColor,
+        contentColor = contentColor,
+        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.28f)),
     ) {
         Row(
             modifier = Modifier.padding(start = 12.dp, top = 8.dp, end = 4.dp, bottom = 8.dp),
@@ -79,7 +86,7 @@ internal fun ChatInlineErrorNotice(
                     text = stringResource(presentation.bodyRes),
                     modifier = Modifier.padding(top = 2.dp),
                     style = MaterialTheme.typography.bodySmall,
-                    color = colors.onErrorContainer.copy(alpha = 0.82f),
+                    color = contentColor,
                 )
             }
             IconButton(

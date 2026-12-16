@@ -2,9 +2,12 @@ package com.nanobot.android.feature.settings
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ListItem
@@ -25,11 +28,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.nanobot.android.core.designsystem.NanobotStatusLabel
+import com.nanobot.android.core.designsystem.NanobotStatusTone
 import java.util.Locale
 
 /**
@@ -59,8 +67,8 @@ internal fun AppUpdateDialog(
 
     AlertDialog(
         onDismissRequest = {
-            // 检查、下载和安装器启动过程中忽略触摸外部或返回键，避免用户误触后重复任务。
-            if (!busy) onDismiss()
+            // 关闭检查或下载界面不会取消仓库任务；设置首页继续显示当前进度。
+            if (status !is AppUpdateStatus.Installing) onDismiss()
         },
         title = {
             Text(
@@ -87,6 +95,9 @@ internal fun AppUpdateDialog(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+                // 先展示当前版本和真实更新结果，让小屏打开时就能看见下一步，不必越过低频配置。
+                updateStatusItems(status)
+                item { HorizontalDivider() }
                 item {
                     // 开关修改的是设备更新策略，不是当前安装包的构建类型。
                     ListItem(
@@ -155,53 +166,6 @@ internal fun AppUpdateDialog(
                         }
                     }
                 }
-                when (status) {
-                    AppUpdateStatus.Idle -> item {
-                        Text(stringResource(R.string.settings_update_check_instruction))
-                    }
-                    AppUpdateStatus.Checking -> item {
-                        BusyStatus(text = stringResource(R.string.settings_checking_update_ellipsis))
-                    }
-                    AppUpdateStatus.UpToDate -> item {
-                        Text(stringResource(R.string.settings_currently_up_to_date))
-                    }
-                    is AppUpdateStatus.UpdateAvailable -> {
-                        updateSummaryItems(status.update)
-                    }
-                    is AppUpdateStatus.Downloading -> {
-                        item {
-                            Text(
-                                text = stringResource(
-                                    R.string.settings_downloading_version,
-                                    status.update.versionName,
-                                    status.update.channel.displayName,
-                                ),
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
-                        }
-                        item {
-                            DownloadProgress(status.progress)
-                        }
-                    }
-                    is AppUpdateStatus.Downloaded -> {
-                        item {
-                            Text(stringResource(R.string.settings_download_complete_message))
-                        }
-                        updateSummaryItems(status.update)
-                    }
-                    is AppUpdateStatus.Installing -> item {
-                        BusyStatus(text = stringResource(R.string.settings_opening_installer_ellipsis))
-                    }
-                    is AppUpdateStatus.Error -> {
-                        item {
-                            Text(
-                                text = status.message,
-                                color = MaterialTheme.colorScheme.error,
-                            )
-                        }
-                        status.update?.let { updateSummaryItems(it) }
-                    }
-                }
             }
         },
         confirmButton = {
@@ -209,7 +173,14 @@ internal fun AppUpdateDialog(
                 AppUpdateStatus.Idle -> TextButton(onClick = onCheck) { Text(stringResource(R.string.settings_check)) }
                 is AppUpdateStatus.UpdateAvailable -> TextButton(onClick = onDownload) { Text(stringResource(R.string.settings_download)) }
                 is AppUpdateStatus.Downloaded -> TextButton(onClick = onInstall) { Text(stringResource(R.string.settings_install)) }
-                is AppUpdateStatus.Error -> TextButton(onClick = onRetry) { Text(stringResource(R.string.settings_retry)) }
+                is AppUpdateStatus.Error -> TextButton(onClick = onRetry) {
+                    // 文案与仓库的重试阶段一致，让用户知道接下来是查询、下载还是打开系统安装器。
+                    Text(stringResource(when (status.retryAction) {
+                        AppUpdateRetryAction.CHECK -> R.string.settings_check_for_updates
+                        AppUpdateRetryAction.DOWNLOAD -> R.string.settings_download
+                        AppUpdateRetryAction.INSTALL -> R.string.settings_install
+                    }))
+                }
                 AppUpdateStatus.UpToDate -> TextButton(onClick = onDismiss) { Text(stringResource(R.string.settings_done)) }
                 AppUpdateStatus.Checking,
                 is AppUpdateStatus.Downloading,
@@ -223,15 +194,76 @@ internal fun AppUpdateDialog(
                 is AppUpdateStatus.UpdateAvailable,
                 is AppUpdateStatus.Downloaded,
                 is AppUpdateStatus.Error,
+                AppUpdateStatus.Checking,
+                is AppUpdateStatus.Downloading,
                 -> TextButton(onClick = onDismiss) { Text(stringResource(R.string.settings_close)) }
                 // “已是最新”已经提供“完成”按钮，不再重复渲染语义相同的关闭操作。
                 AppUpdateStatus.UpToDate,
-                AppUpdateStatus.Checking,
-                is AppUpdateStatus.Downloading,
                 is AppUpdateStatus.Installing,
                 -> Unit
             }
         },
+    )
+}
+
+/** 更新反馈按任务阶段组织，关闭提示与进行中的任务同屏，版本日志仍按原数据呈现。 */
+private fun LazyListScope.updateStatusItems(status: AppUpdateStatus) {
+    when (status) {
+        AppUpdateStatus.Idle -> item {
+            Text(stringResource(R.string.settings_update_check_instruction))
+        }
+        AppUpdateStatus.Checking -> item {
+            BusyStatus(text = stringResource(R.string.settings_checking_update_ellipsis))
+            UpdateContinuesHint()
+        }
+        AppUpdateStatus.UpToDate -> item {
+            NanobotStatusLabel(
+                label = stringResource(R.string.settings_currently_up_to_date),
+                tone = NanobotStatusTone.Success,
+                showContainer = false,
+            )
+        }
+        is AppUpdateStatus.UpdateAvailable -> updateSummaryItems(status.update)
+        is AppUpdateStatus.Downloading -> item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = stringResource(
+                        R.string.settings_downloading_version,
+                        status.update.versionName,
+                        status.update.channel.displayName,
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                DownloadProgress(status.progress)
+                UpdateContinuesHint()
+            }
+        }
+        is AppUpdateStatus.Downloaded -> {
+            item { Text(stringResource(R.string.settings_download_complete_message)) }
+            updateSummaryItems(status.update)
+        }
+        is AppUpdateStatus.Installing -> item {
+            BusyStatus(text = stringResource(R.string.settings_opening_installer_ellipsis))
+        }
+        is AppUpdateStatus.Error -> {
+            item {
+                Text(
+                    text = status.message,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+            status.update?.let { updateSummaryItems(it) }
+        }
+    }
+}
+
+@Composable
+private fun UpdateContinuesHint() {
+    Text(
+        text = stringResource(R.string.settings_update_continues_after_close),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 }
 
@@ -269,13 +301,14 @@ private fun androidx.compose.foundation.lazy.LazyListScope.updateSummaryItems(up
 
 @Composable
 private fun BusyStatus(text: String) {
-    Column(
+    // 轻量状态行给正文留出空间；只播报阶段变化，下载字节数变化交给进度组件语义。
+    Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        CircularProgressIndicator()
-        Text(text)
+        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+        Text(text, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
     }
 }
 

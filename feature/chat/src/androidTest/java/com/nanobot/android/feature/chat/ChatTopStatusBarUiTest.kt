@@ -154,7 +154,7 @@ class ChatTopStatusBarUiTest {
         val titleNode = composeRule.onNodeWithText(longTitle)
         val menuNode = composeRule.onNodeWithContentDescription(context.getString(R.string.open_navigation))
         val connectionNode =
-            composeRule.onNodeWithText(context.getString(R.string.connection_status_connecting))
+            composeRule.onNodeWithText(context.getString(R.string.chat_status_reconnecting))
 
         titleNode.assertIsDisplayed()
         connectionNode.assertIsDisplayed()
@@ -169,5 +169,32 @@ class ChatTopStatusBarUiTest {
         check(connectionBounds.left >= menuBounds.right)
         check(menuBounds.right < rootBounds.center.x)
         check(titleBounds.left >= rootBounds.left && titleBounds.right <= rootBounds.right)
+    }
+
+    @Test
+    fun offlineStatusOpensGatewaySettingsWithoutOpeningSessionInfo() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val recoveryCount = AtomicInteger(0)
+        val detailsCount = AtomicInteger(0)
+        composeRule.setContent {
+            NanobotTheme {
+                ChatTopStatusBar(
+                    title = "Test conversation",
+                    transportStatus = TransportStatus.CLOSED,
+                    networkAvailable = false,
+                    onOpenDrawer = {},
+                    onOpenSessionInfo = { detailsCount.incrementAndGet() },
+                    onOpenConnectionSettings = { recoveryCount.incrementAndGet() },
+                )
+            }
+        }
+        // 离线提示整行可点击，与右侧会话详情独立；连接错误标签不会同时出现。
+        composeRule.onNodeWithText(context.getString(R.string.connection_status_disconnected)).assertDoesNotExist()
+        composeRule.onNodeWithText(context.getString(R.string.connection_status_offline))
+            .assertIsDisplayed().assertHasClickAction().performClick()
+        composeRule.runOnIdle {
+            assertEquals(1, recoveryCount.get())
+            assertEquals(0, detailsCount.get())
+        }
     }
 }

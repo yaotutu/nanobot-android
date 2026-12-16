@@ -148,14 +148,10 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    /** 检查、下载和启动安装器期间锁定对话框，避免用户误以为任务已取消后重复点击。 */
+    /** 检查和下载由仓库继续持有；关闭只收起界面。系统安装器切换期间保留当前页面。 */
     fun dismissAppUpdateDialog() {
-        when (appUpdateState.value.status) {
-            AppUpdateStatus.Checking,
-            is AppUpdateStatus.Downloading,
-            is AppUpdateStatus.Installing,
-            -> Unit
-            else -> mutableAppUpdateDialogVisible.value = false
+        if (appUpdateState.value.status !is AppUpdateStatus.Installing) {
+            mutableAppUpdateDialogVisible.value = false
         }
     }
 

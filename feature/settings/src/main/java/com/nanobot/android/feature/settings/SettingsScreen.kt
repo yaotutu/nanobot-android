@@ -36,9 +36,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nanobot.android.core.designsystem.NanobotThemeDefaults
 
 /** 保留旧 Overview wire value，确保已保存的 Root 状态升级后仍能恢复到新的 Settings Home。 */
 const val SETTINGS_SECTION_OVERVIEW = "Overview"
@@ -95,6 +99,7 @@ fun SettingsScreen(
     gatewayReconfigurationError: String? = null,
     gatewayReconfigurationSuccessGeneration: Long = 0L,
     connectionStatus: String = "Unknown",
+    networkAvailable: Boolean = true,
     gatewayEndpoint: String = "",
     initialSection: String = SETTINGS_SECTION_OVERVIEW,
     onOpenSection: (String) -> Unit = {},
@@ -109,6 +114,8 @@ fun SettingsScreen(
     val section = initialSection.takeIf(settingsSections::contains) ?: SETTINGS_SECTION_OVERVIEW
     val listState = rememberLazyListState()
     val navigationState = rememberLazyListState()
+    // 分类与详情共用页面边距；切换显示密度时一起收缩，详情标题与分组边缘保持对齐。
+    val spacing = NanobotThemeDefaults.spacing
     // 按可用宽度选择布局，保证左边能扫描入口，右边仍能排下完整表单。
     // 宽窗进入设置即展示连接详情，窄窗仍以原有首页为默认入口。
     val configuration = LocalConfiguration.current
@@ -155,6 +162,7 @@ fun SettingsScreen(
     val home: @Composable () -> Unit = {
         SettingsHomePage(
             connectionStatus = connectionStatus,
+            networkAvailable = networkAvailable,
             gatewayEndpoint = gatewayEndpoint,
             onReconnect = onReconnect,
             onManageGateway = {
@@ -196,7 +204,7 @@ fun SettingsScreen(
         ) {
             Row(
                 modifier = Modifier.widthIn(max = 1040.dp).fillMaxSize(),
-                horizontalArrangement = if (twoPane) Arrangement.spacedBy(16.dp) else Arrangement.Start,
+                horizontalArrangement = if (twoPane) Arrangement.spacedBy(spacing.md) else Arrangement.Start,
             ) {
                 if (twoPane) {
                     // 左栏直接落在主画布上，以和会话侧栏一致的 12dp 圆角高亮当前页面；
@@ -208,7 +216,7 @@ fun SettingsScreen(
                                 .coerceAtLeast(settingsNavigationMinWidth(fontScale).dp)
                                 .coerceAtMost(width - SETTINGS_DETAIL_MIN_WIDTH.dp),
                         ).fillMaxHeight(),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                        contentPadding = PaddingValues(horizontal = spacing.md, vertical = spacing.sm),
                     ) {
                         item { home() }
                     }
@@ -224,10 +232,10 @@ fun SettingsScreen(
                         state = listState,
                         modifier = Modifier.widthIn(max = SETTINGS_COLUMN_MAX_WIDTH).fillMaxSize(),
                         contentPadding = PaddingValues(
-                            start = if (twoPane) 16.dp else 16.dp,
-                            end = if (twoPane) 24.dp else 16.dp,
-                            top = 12.dp,
-                            bottom = 32.dp,
+                            start = spacing.md,
+                            end = spacing.md,
+                            top = spacing.sm,
+                            bottom = spacing.xl,
                         ),
                     ) {
                         if (twoPane) {
@@ -235,7 +243,7 @@ fun SettingsScreen(
                                 Text(
                                     text = localizedSettingsSectionTitle(detailSection),
                                     style = MaterialTheme.typography.headlineMedium,
-                                    modifier = Modifier.padding(start = 4.dp, bottom = 16.dp),
+                                    modifier = Modifier.padding(bottom = spacing.md).semantics { heading() },
                                 )
                             }
                         }
@@ -269,6 +277,7 @@ fun SettingsScreen(
                                     state = state,
                                     viewModel = viewModel,
                                     connectionStatus = connectionStatus,
+                                    networkAvailable = networkAvailable,
                                     gatewayEndpoint = gatewayEndpoint,
                                     onReconnect = onReconnect,
                                     onReconfigureGateway = onReconfigureGateway,
@@ -315,7 +324,16 @@ private val SETTINGS_COLUMN_MAX_WIDTH = 640.dp
 internal fun SettingsHeader(title: String, onBack: () -> Unit, modifier: Modifier = Modifier) {
     TopAppBar(
         modifier = modifier,
-        title = { Text(text = title) },
+        // 同级页面沿用聊天和会话栏的顶栏高度。长译文只缩短可见标题，返回动作始终可达。
+        expandedHeight = NanobotThemeDefaults.singleLineTopBarHeight,
+        title = {
+            Text(
+                text = title,
+                modifier = Modifier.semantics { heading() },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
         // 标题栏与设置主画布共用底色，滚动时只切换到分组使用的中性色。
         colors = TopAppBarDefaults.topAppBarColors(
             containerColor = MaterialTheme.colorScheme.surface,

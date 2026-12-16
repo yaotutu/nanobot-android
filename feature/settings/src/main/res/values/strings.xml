@@ -279,4 +279,7 @@
     <string name="settings_update_token_save_failed">Could not save the token. Try again.</string>
     <string name="settings_update_token_edit">Set GitHub Token</string>
     <string name="settings_update_token_clear">Clear Token</string>
+    <string name="settings_connection_offline">Device offline</string>
+    <string name="settings_connection_offline_hint">Reconnect this device to the network to resume the Gateway connection.</string>
+    <string name="settings_update_continues_after_close">This task continues after closing. Check its status in Settings.</string>
 </resources>

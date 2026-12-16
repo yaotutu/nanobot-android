@@ -5,7 +5,9 @@ import com.nanobot.android.feature.chat.composer.Composer
 import com.nanobot.android.feature.chat.composer.ComposerLayout
 import com.nanobot.android.feature.chat.composer.ComposerPrimaryActionButton
 import com.nanobot.android.feature.chat.composer.ComposerUiState
+import com.nanobot.android.feature.chat.media.ComposerAttachment
 import android.graphics.Bitmap
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -26,10 +28,12 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.nanobot.android.core.designsystem.NanobotTheme
+import com.nanobot.android.core.model.OutboundMedia
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
@@ -83,7 +87,13 @@ class ChatComposerUiTest {
                         onSelectCapabilityMention = {},
                         onSend = {},
                         onStop = {},
-                        onRemoveAttachment = {},
+                        onRemoveAttachment = { index ->
+                            composerState.value = composerState.value.copy(
+                                attachments = composerState.value.attachments.filterIndexed { itemIndex, _ ->
+                                    itemIndex != index
+                                },
+                            )
+                        },
                         onPickImages = { imagePickCount.incrementAndGet() },
                         onPickFiles = {},
                     )
@@ -126,6 +136,27 @@ class ChatComposerUiTest {
         // 同一生产组件切换暗色主题后再次截图，验证透明底栏与描边没有依赖浅色背景。
         composeRule.runOnIdle { darkTheme.value = true }
         saveRootScreenshot(SCREENSHOT_DARK_DRAFT)
+
+        // 构造超过旧界面上限的草稿，核对最后一项可以滑入视口、移除后数量与原草稿同步。
+        val files = (1..6).map { number ->
+            val name = "nanobot-synthetic-attachment-$number.txt"
+            ComposerAttachment(
+                uri = Uri.parse("content://nanobot.test/$number"),
+                name = name,
+                mimeType = "text/plain",
+                bytes = 1,
+                outbound = OutboundMedia(dataUrl = "data:text/plain;base64,QQ==", name = name),
+            )
+        }
+        composeRule.runOnIdle { composerState.value = composerState.value.copy(attachments = files) }
+        composeRule.onNodeWithContentDescription(
+            context.resources.getQuantityString(R.plurals.composer_attachment_count, 6, 6),
+        ).assertIsDisplayed()
+        composeRule.onNodeWithText(files.last().name).performScrollTo().assertIsDisplayed().performClick()
+        composeRule.onNodeWithContentDescription(
+            context.resources.getQuantityString(R.plurals.composer_attachment_count, 5, 5),
+        ).assertIsDisplayed()
+        composeRule.runOnIdle { assertEquals(files.dropLast(1), composerState.value.attachments) }
     }
 
     @Test

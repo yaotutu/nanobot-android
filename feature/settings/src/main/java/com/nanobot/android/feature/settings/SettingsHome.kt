@@ -37,6 +37,7 @@ import com.nanobot.android.core.designsystem.NanobotStatusTone
 @Composable
 internal fun SettingsHomePage(
     connectionStatus: String,
+    networkAvailable: Boolean = true,
     gatewayEndpoint: String,
     onReconnect: () -> Unit,
     onManageGateway: () -> Unit,
@@ -57,13 +58,14 @@ internal fun SettingsHomePage(
             title = stringResource(R.string.settings_gateway),
             // 左栏保留健康状态，右栏继续展示当前地址和恢复操作。
             selected = selectedSection == SETTINGS_SECTION_SYSTEM,
-            supportingStatus = gatewayConnectionPresentation(connectionStatus),
+            supportingStatus = gatewayConnectionPresentation(connectionStatus, networkAvailable),
             showChevron = false,
             onClick = onManageGateway,
         )
     } else {
         GatewaySummaryCard(
             connectionStatus = connectionStatus,
+            networkAvailable = networkAvailable,
             gatewayEndpoint = gatewayEndpoint,
             onReconnect = onReconnect,
             onManage = onManageGateway,
@@ -175,6 +177,7 @@ internal fun gatewayEndpointLabel(
 @Composable
 private fun GatewaySummaryCard(
     connectionStatus: String,
+    networkAvailable: Boolean,
     gatewayEndpoint: String,
     onReconnect: () -> Unit,
     onManage: () -> Unit,
@@ -185,9 +188,11 @@ private fun GatewaySummaryCard(
         gatewayEndpoint = gatewayEndpoint,
         emptyLabel = stringResource(R.string.settings_gateway_endpoint_unavailable),
     )
-    val statusPresentation = gatewayConnectionPresentation(connectionStatus)
-    val canReconnect = statusPresentation.second == NanobotStatusTone.Error ||
-        statusPresentation.second == NanobotStatusTone.Neutral
+    val statusPresentation = gatewayConnectionPresentation(connectionStatus, networkAvailable)
+    // Transport 在设备离线时不会发起握手，摘要只显示原因，避免让重连看起来像失灵。
+    val canReconnect = networkAvailable && (
+        statusPresentation.second == NanobotStatusTone.Error || statusPresentation.second == NanobotStatusTone.Neutral
+        )
     NanobotGroupedSurface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
         // 摘要整行进入管理页，地址和连接状态在同一阅读列。恢复操作另占独立触控区域，
         // 避免点重连时误进管理页；健康状态不预留一整行操作空白。
@@ -253,10 +258,15 @@ private fun GatewaySummaryCard(
 }
 
 @Composable
-internal fun gatewayConnectionPresentation(connectionStatus: String): Pair<String, NanobotStatusTone> {
+internal fun gatewayConnectionPresentation(
+    connectionStatus: String,
+    networkAvailable: Boolean,
+): Pair<String, NanobotStatusTone> {
     // connectionStatus 是 app 组合根传入的稳定英文状态值。这里一次完成显示文案与产品语义映射，
     // 避免状态点、文字和容器色分别判断后出现“显示连接中但使用错误色”的分叉。
     return when {
+        !networkAvailable ->
+            stringResource(R.string.settings_connection_offline) to NanobotStatusTone.Warning
         connectionStatus.equals("Connected", ignoreCase = true) ->
             stringResource(R.string.settings_connection_connected) to NanobotStatusTone.Success
         connectionStatus.equals("Connecting", ignoreCase = true) ||

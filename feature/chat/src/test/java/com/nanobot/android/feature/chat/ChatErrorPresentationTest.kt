@@ -69,6 +69,14 @@ class ChatErrorPresentationTest {
         assertEquals(R.string.chat_error_message_too_big_title, messageTooBig.titleRes)
         assertEquals(R.string.chat_error_workspace_scope_title, workspaceRejected.titleRes)
         assertEquals(R.string.chat_error_attachment_count_title, attachmentLimit.titleRes)
+        // 可修正的限制属于提醒，真正被拒绝的访问仍属于错误。
+        assertEquals(true, attachmentLimit.isWarning)
+        assertEquals(false, workspaceRejected.isWarning)
+        val pendingDelivery = resolveChatErrorPresentation(
+            ChatErrorSignal("socket_delivery_unknown", ChatErrorSource.COMPOSER),
+        )
+        assertEquals(R.string.chat_error_delivery_unknown_title, pendingDelivery.titleRes)
+        assertEquals(true, pendingDelivery.isWarning)
     }
 
     @Test
@@ -89,6 +97,19 @@ class ChatErrorPresentationTest {
                 assertEquals(R.string.chat_error_connection_title, presentation.titleRes)
                 assertEquals(R.string.chat_error_connection_body, presentation.bodyRes)
             }
+    }
+
+    @Test
+    fun `顶栏连接提示只替代重复的时间轴错误`() {
+        assertEquals(null, selectChatInlineError(null, null, "connection_closed", false, true))
+        assertEquals(
+            ChatErrorSource.COMPOSER,
+            selectChatInlineError("socket_delivery_unknown", null, "connection_closed", false, true)?.source,
+        )
+        assertEquals(
+            ChatErrorSource.TIMELINE,
+            selectChatInlineError(null, null, "turn_rejected", false, true)?.source,
+        )
     }
 
     @Test

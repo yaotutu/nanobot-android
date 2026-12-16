@@ -59,14 +59,9 @@ class ConversationEdgeReminderUiTest {
             }
         }
 
-        // 首次出现未读会先自动预览 3.5 秒，推进 Compose 测试时钟待其自动缩回贴边把手后再校验点击展开交互。
-        composeRule.waitForIdle()
-        composeRule.mainClock.advanceTimeBy(4_000L)
-        composeRule.waitUntil(timeoutMillis = 5_000) {
-            composeRule.onAllNodesWithTag("edge_reminder_handle").fetchSemanticsNodes().isNotEmpty()
-        }
-
-        composeRule.onNodeWithTag("edge_reminder_handle").performClick()
+        // 已存在的未读直接显示计数，启动时不补播旧预览。
+        composeRule.onNodeWithTag("edge_reminder_preview_card").assertDoesNotExist()
+        composeRule.onNodeWithTag("edge_reminder_handle").assertIsDisplayed().performClick()
         composeRule.onNodeWithTag("edge_reminder_stack").assertIsDisplayed()
         composeRule.onNodeWithTag("edge_reminder_card_session-alpha")
             .assertIsDisplayed()
@@ -187,6 +182,7 @@ class ConversationEdgeReminderUiTest {
     @Test
     fun autoPreviewShowsNewUnreadAndCanOpenDirectly() {
         val openedKey = AtomicReference<String?>(null)
+        var conversations by mutableStateOf(emptyList<ConversationListItem>())
         val item = ConversationListItem(
             key = "new-unread",
             title = "NanobotKT QA",
@@ -200,14 +196,15 @@ class ConversationEdgeReminderUiTest {
         composeRule.setContent {
             NanobotTheme(darkTheme = false, dynamicColor = false) {
                 ConversationEdgeReminder(
-                    conversations = listOf(item),
+                    conversations = conversations,
                     onOpen = { openedKey.set(it) },
                     modifier = Modifier.fillMaxSize(),
                 )
             }
         }
 
-        // 新未读到达时直接滑出单条预览卡片且不附带遮罩，展示小标题 + 最新回复且支持直接点进对话。
+        // 观察建立后才追加未读，验证确实是本次抵达而不是首屏已有记录触发的预览。
+        composeRule.runOnIdle { conversations = listOf(item) }
         composeRule.onNodeWithTag("edge_reminder_preview_card")
             .assertIsDisplayed()
             .assertTextContains("NanobotKT QA", substring = true)
@@ -217,5 +214,32 @@ class ConversationEdgeReminderUiTest {
 
         composeRule.onNodeWithTag("edge_reminder_preview_card").performClick()
         composeRule.runOnIdle { assertEquals("new-unread", openedKey.get()) }
+    }
+
+    @Test
+    fun hidingForKeyboardClosesStackAndDoesNotReplayUnreadOnReturn() {
+        val original = ConversationListItem("original", "Existing unread", "", false, unread = true)
+        val incoming = original.copy(key = "incoming", title = "Arrived while hidden")
+        var conversations by mutableStateOf(listOf(original))
+        var visible by mutableStateOf(true)
+        composeRule.setContent {
+            NanobotTheme {
+                ConversationEdgeReminder(conversations, onOpen = {}, modifier = Modifier.fillMaxSize(), visible = visible)
+            }
+        }
+        composeRule.onNodeWithTag("edge_reminder_handle").performClick()
+        composeRule.onNodeWithTag("edge_reminder_stack").assertIsDisplayed()
+
+        // 模拟打开输入法或切页的同一可见性边界。隐藏期间新增未读后，回来只显示数量。
+        composeRule.runOnIdle { visible = false }
+        composeRule.onNodeWithTag("edge_reminder_scrim").assertDoesNotExist()
+        composeRule.onNodeWithTag("edge_reminder_handle").assertDoesNotExist()
+        composeRule.runOnIdle { conversations = listOf(original, incoming) }
+        composeRule.waitForIdle()
+        composeRule.runOnIdle { visible = true }
+        composeRule.onNodeWithTag("edge_reminder_preview_card").assertDoesNotExist()
+        composeRule.onNodeWithTag("edge_reminder_stack").assertDoesNotExist()
+        composeRule.onNodeWithTag("edge_reminder_handle").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("edge_reminder_card_incoming").assertIsDisplayed()
     }
 }

@@ -32,8 +32,8 @@
     <string name="save">Save</string>
     <string name="conversation_back">Back to chat</string>
     <string name="refresh">Refresh</string>
-    <string name="empty_title">Start a new conversation</string>
-    <string name="empty_body">Start a new topic to chat with your nanobot workspace.</string>
+    <string name="empty_title">What would you like to work on?</string>
+    <string name="empty_body">Ask a question or add a file to get started.</string>
     <string name="new_topic">New topic</string>
     <string name="load_older">Load older messages</string>
     <string name="thinking">Thinking…</string>
@@ -107,6 +107,10 @@
     <string name="file_preview_load_failed">Could not load this file preview.</string>
     <string name="close">Close</string>
     <string name="attachments">Attachments</string>
+    <plurals name="composer_attachment_count">
+        <item quantity="one">%1$d attachment</item>
+        <item quantity="other">%1$d attachments</item>
+    </plurals>
     <string name="remove_attachment">Remove attachment</string>
     <string name="transcribing">Transcribing…</string>
     <string name="recording">Recording…</string>
@@ -304,4 +308,6 @@
     <string name="activity_terminal_timeout">Timed out</string>
     <string name="activity_terminal_idle_timeout">Idle timeout</string>
     <string name="activity_terminal_wait_timeout">Wait timed out</string>
+    <string name="connection_status_offline">Device offline</string>
+    <string name="connection_open_settings">Open Gateway settings</string>
 </resources>

@@ -86,6 +86,7 @@ fun SessionInfoSheet(
     onOpenWorkspaceAccess: () -> Unit,
     onClose: () -> Unit,
     workspaceAccessLabel: String? = null,
+    networkAvailable: Boolean = true,
 ) {
     if (!visible) return
 
@@ -184,7 +185,8 @@ fun SessionInfoSheet(
         SessionDetailRow(
             icon = Icons.Rounded.Link,
             label = stringResource(R.string.session_info_connection),
-            value = connectionStatusLabel(transportStatus),
+            // 详情复用顶栏的离线优先级，避免同一时刻显示两种连接原因。
+            value = connectionStatusLabel(transportStatus, networkAvailable),
         )
         if (hasPromptNavigator) {
             SessionDetailRow(

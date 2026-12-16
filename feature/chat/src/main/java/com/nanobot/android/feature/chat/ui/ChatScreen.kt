@@ -70,6 +70,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -98,6 +99,9 @@ private val DRAWER_OPEN_DRAG_THRESHOLD = 48.dp
 // 窄屏仍使用全部可用宽度，避免压缩长文本和附件。
 private val CHAT_COLUMN_MAX_WIDTH = 720.dp
 
+// 新对话没有长正文和代码块，宽窗上将输入区收在更容易扫视的范围内；历史会话沿用阅读列宽。
+private val NEW_TOPIC_COMPOSER_MAX_WIDTH = 560.dp
+
 /** Chat 页面组合入口与顶部状态区域。复杂消息和输入组件按职责放在同包文件中。 */
 @OptIn(ExperimentalMaterial3Api::class)
 /** 阅读锚点跟随时间轴稳定键，分页插入和流式更新不会改变它指向的消息。 */
@@ -122,6 +126,8 @@ fun ChatScreen(
     modifier: Modifier = Modifier,
     revealLatestSessionKey: String? = null,
     onLatestSessionRevealed: () -> Unit = {},
+    networkAvailable: Boolean = true,
+    onOpenConnectionSettings: (() -> Unit)? = null,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val composer by viewModel.composer.collectAsStateWithLifecycle()
@@ -368,13 +374,18 @@ fun ChatScreen(
     val hero = state.chatId == null
     val fullLoadFailed =
         !state.loading && state.chatId != null && state.messages.isEmpty() && state.error != null
+    val connectionIssueShown = !networkAvailable || when (resolveConnectionStatus(transportStatus)) {
+        ChatConnectionStatus.CONNECTING, ChatConnectionStatus.DISCONNECTED -> true
+        else -> false
+    }
     val inlineError =
-        remember(composer.error, state.model.error, state.error, fullLoadFailed) {
+        remember(composer.error, state.model.error, state.error, fullLoadFailed, connectionIssueShown) {
             selectChatInlineError(
                 composerError = composer.error,
                 modelError = state.model.error,
                 timelineError = state.error,
                 fullLoadFailed = fullLoadFailed,
+                connectionIssueShown = connectionIssueShown,
             )
         }
     val visibleInlineError =
@@ -450,6 +461,8 @@ fun ChatScreen(
         ChatTopStatusBar(
             title = title,
             transportStatus = transportStatus,
+            networkAvailable = networkAvailable,
+            onOpenConnectionSettings = onOpenConnectionSettings,
             onOpenDrawer = onOpenDrawer,
             onOpenSessionInfo = { sessionInfoOpen = true },
             modifier = Modifier.dismissImeAfterTouch(),
@@ -548,11 +561,12 @@ fun ChatScreen(
         }
 
         if (!state.loading) {
-            // 与消息区使用相同的宽度和外侧边距，IME inset 仍由 Composer 独立处理。
+            // 历史会话的输入区与正文同宽；新对话的输入区和工作区选择器一起收窄并居中。
+            // IME inset 仍由 Composer 独立处理，不在外层重复计算键盘高度。
             Column(
                 modifier = Modifier
                     .align(Alignment.CenterHorizontally)
-                    .widthIn(max = CHAT_COLUMN_MAX_WIDTH)
+                    .widthIn(max = if (hero) NEW_TOPIC_COMPOSER_MAX_WIDTH else CHAT_COLUMN_MAX_WIDTH)
                     .fillMaxWidth(),
                 horizontalAlignment = Alignment.End,
             ) {
@@ -581,6 +595,7 @@ fun ChatScreen(
 
     SessionInfoSheet(
         title = title,
+        networkAvailable = networkAvailable,
         sessionKey = state.sessionKey,
         workspaceName = activeWorkspaceScope?.displayName(),
         workspaceAccessLabel = activeWorkspaceScope?.let { scope ->
@@ -825,34 +840,43 @@ private fun ChatLoadFailure(
 
 @Composable
 internal fun EmptyChat(modifier: Modifier = Modifier) {
-    // 常规高度下居中展示清晰的全彩 Nanobot 暖橙猫脸，去掉多余灰化处理，保留品牌温度；
-    // 软键盘弹出压缩可视区域后允许垂直滚动，防止图标与文案被裁切。
+    val spacing = NanobotThemeDefaults.spacing
     BoxWithConstraints(modifier = modifier) {
+        // 用扣除顶栏、输入区和键盘后的内容高度选择布局，横屏、分屏和停靠键盘共用这一规则。
+        // 空间不足时先收紧装饰和留白，再隐藏不承载信息的猫标，为标题和说明留出空间。
+        // 大字体或长译文超过剩余高度时仍允许滚动，避免固定高度截断引导。
+        val compact = maxHeight < 240.dp
+        val showMark = maxHeight >= 128.dp
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .heightIn(min = maxHeight)
-                .padding(vertical = 16.dp),
+                .padding(vertical = if (compact) spacing.xs else spacing.lg),
             contentAlignment = Alignment.Center,
         ) {
             Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 24.dp),
+                // 窄窗保留两侧留白；宽窗限制引导文案行长，让猫标、标题和说明形成一组。
+                modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth().padding(horizontal = spacing.lg),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Icon(
-                    painter = painterResource(DesignR.drawable.nanobot_mark),
-                    contentDescription = null,
-                    modifier = Modifier.size(64.dp),
-                    tint = Color.Unspecified,
-                )
+                if (showMark) {
+                    Icon(
+                        painter = painterResource(DesignR.drawable.nanobot_mark),
+                        contentDescription = null,
+                        modifier = Modifier.size(if (compact) 40.dp else 64.dp),
+                        tint = Color.Unspecified,
+                    )
+                    Spacer(Modifier.height(if (compact) spacing.xs else spacing.md))
+                }
                 Text(
                     text = stringResource(R.string.empty_title),
-                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.semantics { heading() },
+                    style = if (compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.headlineSmall,
                     color = MaterialTheme.colorScheme.onSurface,
                     textAlign = TextAlign.Center,
                 )
+                Spacer(Modifier.height(spacing.xxs))
                 Text(
                     text = stringResource(R.string.empty_body),
                     style = MaterialTheme.typography.bodyMedium,

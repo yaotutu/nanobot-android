@@ -15,6 +15,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -244,6 +245,15 @@ object NanobotThemeDefaults {
     /** 当前 CompositionLocal 中的全局间距令牌。 */
     val spacing: NanobotSpacing
         @Composable get() = LocalNanobotSpacing.current
+
+    /**
+     * 会话栏、聊天和设置共用单行顶栏高度，让并排的标题与按钮落在同一水平线上。
+     * 用实际字号换算行高，大字体时三个页面一起增高；系统栏 inset 仍由各自容器处理。
+     */
+    val singleLineTopBarHeight: Dp
+        @Composable get() = with(LocalDensity.current) {
+            maxOf(56.dp, MaterialTheme.typography.titleLarge.lineHeight.toDp() + 8.dp)
+        }
 
     /** Material 3 未覆盖的 Success / Warning 产品状态颜色。 */
     val statusColors: NanobotStatusColors

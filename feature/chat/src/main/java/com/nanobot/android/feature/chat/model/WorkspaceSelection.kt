@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.foundation.text.KeyboardActions
@@ -111,7 +112,10 @@ internal fun NewTopicWorkspaceSelector(
         ) {
             Icon(Icons.Rounded.Folder, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.size(8.dp))
-            Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // 只有提供选择能力时才显示展开箭头。窄窗和大字体优先截断长路径，保持入口可辨识。
+            Text(label, modifier = Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.size(4.dp))
+            Icon(Icons.Rounded.ExpandMore, contentDescription = null, modifier = Modifier.size(18.dp))
         }
         if (open) {
             NewTopicWorkspaceDialog(

@@ -77,6 +77,9 @@ internal fun reconcileSessionSelection(
 
 internal enum class AppDestination { CHAT, SETTINGS }
 
+/** 根界面只消费连接提示所需的两个值，聊天增量和传输内部错误不会驱动页面刷新。 */
+internal data class GatewayConnectionUiState(val status: TransportStatus, val networkAvailable: Boolean)
+
 /**
  * Settings 中完整 Gateway 重配操作的 app 级状态。
  *
@@ -249,10 +252,14 @@ class AppViewModel @Inject constructor(
         SharingStarted.WhileSubscribed(5_000),
         UserPreferences(),
     )
-    // 聊天增量持续更新活动时间；Root 只订阅状态，连接保持打开时不会反复重组。
-    val transportStatus: StateFlow<TransportStatus> = transport.state
-        .map { it.status }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, transport.state.value.status)
+    // 从同一份快照读取设备网络与 Gateway 状态，避免掉线后短暂显示仍可重连的假入口。
+    internal val gatewayConnection = transport.state
+        .map { GatewayConnectionUiState(it.status, it.networkAvailable) }
+        .stateIn(
+            viewModelScope,
+            SharingStarted.Eagerly,
+            transport.state.value.let { GatewayConnectionUiState(it.status, it.networkAvailable) },
+        )
 
     /**
      * 当前认证会话真正使用的 Gateway 入口。

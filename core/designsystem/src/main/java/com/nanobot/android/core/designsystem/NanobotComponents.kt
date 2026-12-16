@@ -35,6 +35,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -68,7 +71,10 @@ fun NanobotSectionHeader(
 ) {
     Text(
         text = text,
-        modifier = modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp),
+        // 分组不仅用于视觉分层，读屏用户也能用标题导航跳到目标分组。
+        modifier = modifier
+            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp)
+            .semantics { heading() },
         style = MaterialTheme.typography.labelLarge,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -119,7 +125,8 @@ fun NanobotGroupedSurface(
  *
  * 组件直接组合标准 DockedSearchBar 和 SearchBarDefaults.InputField，仅固定 Nanobot 列表页共用的
  * 搜索图标、清除动作与折叠态。调用方可传入 `containerColor`，使搜索框在侧栏低底色上保持清晰明暗对比；
- * 同时继续持有 TextFieldState，从 state.text 派生过滤结果。
+ * 同时继续持有 TextFieldState，从 state.text 派生过滤结果。焦点修饰符放在输入控件上，
+ * 由调用页决定何时请求焦点，自动恢复搜索结果时可以维持现有焦点。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -130,11 +137,13 @@ fun NanobotSearchBar(
     modifier: Modifier = Modifier,
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
     onSearch: (String) -> Unit = {},
+    inputModifier: Modifier = Modifier,
 ) {
     DockedSearchBar(
         inputField = {
             SearchBarDefaults.InputField(
                 state = state,
+                modifier = inputModifier,
                 onSearch = onSearch,
                 expanded = false,
                 // 本地列表过滤不渲染建议面板，焦点变化不能把空的结果浮层展开。
@@ -224,7 +233,8 @@ fun NanobotNavigationRow(
     }
 
     ListItem(
-        modifier = interactiveModifier,
+        // 宽窗设置的选中项同时交给读屏播报；普通跳转行不产生无意义的“未选中”状态。
+        modifier = if (selected) interactiveModifier.semantics { this.selected = true } else interactiveModifier,
         colors = ListItemDefaults.colors(
             containerColor = if (selected) {
                 selectedSurfaceColor ?: MaterialTheme.colorScheme.secondaryContainer

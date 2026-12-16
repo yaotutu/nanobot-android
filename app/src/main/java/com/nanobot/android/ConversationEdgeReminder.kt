@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -87,6 +86,7 @@ internal fun ConversationEdgeReminder(
     conversations: List<ConversationListItem>,
     onOpen: (String) -> Unit,
     modifier: Modifier = Modifier,
+    visible: Boolean = true,
 ) {
     val unread = conversations.filter { it.unread }
     val running = conversations.filter { it.running }
@@ -95,16 +95,19 @@ internal fun ConversationEdgeReminder(
     val orderedItems = unread + runningOnly
 
     val keys = unread.map { it.key }.toSet()
-    var previousKeys by remember { mutableStateOf(emptySet<String>()) }
+    // 创建时已有的未读只反映当前计数；必须在已经观察过的快照上出现新增才可以自动预览。
+    var previousKeys by remember { mutableStateOf(keys) }
     var previewKey by remember { mutableStateOf<String?>(null) }
     var expanded by remember { mutableStateOf(false) }
 
-    LaunchedEffect(keys) {
-        // 仅当新会话进入未读集合且当前未手动展开卡片栈时触发自动滑出预览；
-        // 已有未读项刷新摘要时保留当前展开/收起态，防止界面无故跳动。
+    LaunchedEffect(keys, visible) {
+        // 隐藏期间仍消费这批未读变化，恢复时只显示计数，不补播历史预览或重新打开旧遮罩。
         val newKey = unread.firstOrNull { it.key !in previousKeys }?.key
         previousKeys = keys
-        if (newKey != null && !expanded) {
+        if (!visible) {
+            previewKey = null
+            expanded = false
+        } else if (newKey != null && !expanded) {
             previewKey = newKey
         }
         if (previewKey !in keys) {
@@ -126,7 +129,7 @@ internal fun ConversationEdgeReminder(
         }
     }
 
-    if (orderedItems.isEmpty()) return
+    if (!visible || orderedItems.isEmpty()) return
 
     val previewItem = if (!expanded) {
         unread.firstOrNull { it.key == previewKey }
@@ -194,7 +197,6 @@ internal fun ConversationEdgeReminder(
         Box(
             modifier = Modifier
                 .align(Alignment.CenterEnd)
-                .imePadding()
                 .windowInsetsPadding(
                     WindowInsets.systemBars.only(
                         WindowInsetsSides.Top + WindowInsetsSides.Bottom + WindowInsetsSides.End,

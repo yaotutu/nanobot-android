@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -55,14 +56,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -161,30 +167,34 @@ fun ConversationListDrawerContent(
     // 当状态恢复后仍携带非空搜索词时保持展开，避免用户在不知情的情况下看到被隐藏筛选后的列表。
     var archivedMode by rememberSaveable { mutableStateOf(false) }
     var searchExpanded by rememberSaveable { mutableStateOf(false) }
+    // 键盘请求只来自本次点击，不进入可恢复状态。旋转或重新打开抽屉时，保留筛选但不抢焦点。
+    var searchFocusRequested by remember { mutableStateOf(false) }
     val archiveQuery = rememberTextFieldState()
     val activeQuery = if (archivedMode) archiveQuery else queryState
     val searchVisible = searchExpanded || activeQuery.text.isNotEmpty()
     fun closeSearch() {
         activeQuery.clearText()
         searchExpanded = false
+        searchFocusRequested = false
     }
     fun closeArchive() {
         searchExpanded = false
+        searchFocusRequested = false
         archivedMode = false
     }
     // 归档与搜索共用系统返回键：后注册的搜索处理优先拦截，先收起搜索并清空筛选，再退出归档视图。
     BackHandler(enabled = paneVisible && archivedMode, onBack = ::closeArchive)
     BackHandler(enabled = paneVisible && searchVisible, onBack = ::closeSearch)
     Column(modifier = Modifier.fillMaxSize()) {
-        // Drawer 不是 BottomSheet，不能依赖聊天页底部已经移除的会话入口。
-        // 会话抽屉和宽屏会话栏共用标题栏，将低频的搜索、归档与设置以及高优先级新建收敛到同一行。
-        // 会话抽屉和宽屏会话栏共用标题栏，统一采用 WebUI 细线矢量图标并将搜索、归档、设置与新建收敛到同一行。
+        // 抽屉和常驻侧栏使用同一套操作。宽窗与相邻聊天顶栏共享高度，避免两栏标题错位。
         TopAppBar(
+            expandedHeight = NanobotThemeDefaults.singleLineTopBarHeight,
             title = {
                 Text(
                     text = stringResource(
                         if (archivedMode) R.string.conversation_archived_title else R.string.conversation_list_title,
                     ),
+                    modifier = Modifier.semantics { heading() },
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
@@ -203,7 +213,12 @@ fun ConversationListDrawerContent(
                 // 搜索按钮固定使用 conversation_search_hint 作为无障碍标签，避免与展开后搜索框内部的 clear_search 语义冲突。
                 IconButton(
                     onClick = {
-                        if (searchVisible) closeSearch() else searchExpanded = true
+                        if (searchVisible) {
+                            closeSearch()
+                        } else {
+                            searchExpanded = true
+                            searchFocusRequested = true
+                        }
                     },
                 ) {
                     Icon(
@@ -222,6 +237,7 @@ fun ConversationListDrawerContent(
                 IconButton(
                     onClick = {
                         searchExpanded = false
+                        searchFocusRequested = false
                         archivedMode = true
                     },
                 ) {
@@ -276,6 +292,8 @@ fun ConversationListDrawerContent(
             paneVisible = paneVisible,
             archivedMode = archivedMode,
             searchVisible = searchVisible,
+            searchFocusRequested = searchFocusRequested,
+            onSearchFocusHandled = { searchFocusRequested = false },
             queryState = activeQuery,
             // 导航容器从标题贯穿到列表底部，独立会话页仍沿用自己的页面背景。
             containerColor = containerColor,
@@ -303,12 +321,17 @@ private fun ConversationListContent(
     paneVisible: Boolean = true,
     archivedMode: Boolean = false,
     searchVisible: Boolean = false,
+    searchFocusRequested: Boolean = false,
+    onSearchFocusHandled: () -> Unit = {},
     queryState: TextFieldState = rememberTextFieldState(),
     containerColor: Color = MaterialTheme.colorScheme.background,
 ) {
     val query = queryState.text.toString()
     // 独立会话页自带 TopAppBar，在本地维护搜索展开状态；抽屉/常驻栏则由外层顶栏状态控制。
     var standaloneSearchExpanded by rememberSaveable { mutableStateOf(false) }
+    var standaloneSearchFocusRequested by remember { mutableStateOf(false) }
+    val focusRequested = if (showHeader) standaloneSearchFocusRequested else searchFocusRequested
+    val spacing = NanobotThemeDefaults.spacing
     val effectiveSearchVisible = if (showHeader) {
         standaloneSearchExpanded || query.isNotEmpty()
     } else {
@@ -329,6 +352,7 @@ private fun ConversationListContent(
             item.workspaceName.orEmpty().contains(normalizedQuery, ignoreCase = true) ||
             item.key.contains(normalizedQuery, ignoreCase = true)
     }
+    val searchHasNoResults = normalizedQuery.isNotBlank() && filtered.isEmpty()
     val pinned = filtered.filter(ConversationListItem::pinned)
     val recent = filtered.filterNot(ConversationListItem::pinned)
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -349,10 +373,17 @@ private fun ConversationListContent(
         modifier = modifier.background(containerColor),
     ) {
         if (showHeader) {
-            // 使用标准 TopAppBar 处理系统栏 inset、标题层级和操作按钮触控目标，避免手写
-            // 固定 56dp Header 在大字体、横屏或不同窗口尺寸下产生布局偏差。
+            // 独立页由标准顶栏消费系统栏 inset，标题高度仍跟随其他主要页面和系统字号。
             TopAppBar(
-                title = { Text(stringResource(R.string.conversation_list_title)) },
+                expandedHeight = NanobotThemeDefaults.singleLineTopBarHeight,
+                title = {
+                    Text(
+                        text = stringResource(R.string.conversation_list_title),
+                        modifier = Modifier.semantics { heading() },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(
@@ -367,8 +398,10 @@ private fun ConversationListContent(
                             if (effectiveSearchVisible) {
                                 queryState.clearText()
                                 standaloneSearchExpanded = false
+                                standaloneSearchFocusRequested = false
                             } else {
                                 standaloneSearchExpanded = true
+                                standaloneSearchFocusRequested = true
                             }
                         },
                     ) {
@@ -402,6 +435,15 @@ private fun ConversationListContent(
             exit = shrinkVertically(animationSpec = NanobotMotion.spatialFast()) +
                 fadeOut(animationSpec = NanobotMotion.effectsFast()),
         ) {
+            val focusRequester = remember { FocusRequester() }
+            val keyboard = LocalSoftwareKeyboardController.current
+            LaunchedEffect(effectiveSearchVisible, paneVisible, focusRequested) {
+                // 等输入框进入组合再请求焦点。收起动画仍会保留节点，不能让退场的搜索框打开键盘。
+                if (effectiveSearchVisible && paneVisible && focusRequested) {
+                    if (focusRequester.requestFocus()) keyboard?.show()
+                    if (showHeader) standaloneSearchFocusRequested = false else onSearchFocusHandled()
+                }
+            }
             // 浅色下让搜索栏使用纯白 surfaceContainerLowest 浮在侧栏底色上；深色下使用高亮容器保持可见边界。
             val isLightSurface = MaterialTheme.colorScheme.surface.luminance() > 0.5f
             val searchContainerColor = if (isLightSurface) {
@@ -414,25 +456,31 @@ private fun ConversationListContent(
                 placeholder = stringResource(R.string.conversation_search_hint),
                 clearContentDescription = stringResource(R.string.clear_search),
                 containerColor = searchContainerColor,
+                inputModifier = Modifier.focusRequester(focusRequester),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                    .padding(horizontal = spacing.md, vertical = spacing.xxs),
             )
         }
 
-        // ModalDrawerSheet 与宽屏常驻侧栏已经处理系统栏边距，这里仅补 imePadding 让搜索会话时可滚出全部结果。
+        // 侧栏容器已经处理系统栏边距，此处仅避让 IME。搜索空态里的清除按钮属于编辑操作，
+        // 不走浏览列表“松手时收键盘”的手势，否则清空后还要再点一次输入框才能继续。
         LazyColumn(
-            modifier = Modifier.fillMaxWidth().weight(1f).imePadding().dismissImeAfterTouch(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .imePadding()
+                .then(if (searchHasNoResults) Modifier else Modifier.dismissImeAfterTouch()),
             contentPadding = PaddingValues(bottom = 16.dp),
         ) {
             if (filtered.isEmpty()) {
                 item {
                     EmptyConversationResult(
-                        hasQuery = normalizedQuery.isNotBlank(),
+                        onClearSearch = if (searchHasNoResults) queryState::clearText else null,
                         archivedMode = archivedMode,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 24.dp, vertical = 56.dp),
+                            .padding(horizontal = spacing.lg, vertical = spacing.xxl),
                     )
                 }
             } else {
@@ -545,13 +593,14 @@ private fun ConversationRow(
     ).joinToString()
     val actionsLabel = stringResource(R.string.topic_actions)
     val openMenu = { menuOpen = true }
+    val spacing = NanobotThemeDefaults.spacing
 
     // 标题占满单行，最小触控高度保持 48dp。长按只打开菜单，与进入会话的短按分开。
     // 归档行的短按也打开管理菜单，只有明确执行恢复后才可打开会话。
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 2.dp)
+            .padding(horizontal = spacing.xs, vertical = 2.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(containerColor)
             .semantics {
@@ -566,12 +615,14 @@ private fun ConversationRow(
                 onClick = onClick ?: openMenu,
             )
             .heightIn(min = 48.dp)
-            .padding(start = 12.dp, end = 2.dp),
+            .padding(end = spacing.xxs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (item.unread) {
-            // 圆点是视觉提示，未读语义由会话行统一播报。
-            Box(Modifier.padding(end = 7.dp).size(6.dp).background(NanobotThemeDefaults.brandAccent, CircleShape))
+        // 在行首原有留白里放未读点。同一会话标成已读后标题不横移，时间列也不受影响。
+        Box(Modifier.width(spacing.sm), contentAlignment = Alignment.Center) {
+            if (item.unread) {
+                Box(Modifier.size(6.dp).background(NanobotThemeDefaults.brandAccent, CircleShape))
+            }
         }
         Row(
             modifier = Modifier.weight(1f).padding(end = 10.dp),
@@ -788,7 +839,7 @@ private fun DeleteConversationDialog(
 
 @Composable
 private fun EmptyConversationResult(
-    hasQuery: Boolean,
+    onClearSearch: (() -> Unit)?,
     archivedMode: Boolean,
     modifier: Modifier = Modifier,
 ) {
@@ -798,7 +849,9 @@ private fun EmptyConversationResult(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Icon(
-            painter = painterResource(R.drawable.ic_webui_conversation),
+            painter = painterResource(
+                if (onClearSearch != null) R.drawable.ic_webui_search else R.drawable.ic_webui_conversation,
+            ),
             contentDescription = null,
             modifier = Modifier.size(28.dp),
             tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
@@ -806,12 +859,19 @@ private fun EmptyConversationResult(
         Text(
             text = stringResource(
                 when {
-                    hasQuery -> R.string.conversation_no_results
+                    onClearSearch != null -> R.string.conversation_no_results
                     archivedMode -> R.string.conversation_archive_empty
                     else -> R.string.conversation_empty
                 },
             ),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
         )
+        // 结果为空时就地恢复当前列表，归档筛选不会顺带清除普通会话的搜索词。
+        if (onClearSearch != null) {
+            TextButton(onClick = onClearSearch) {
+                Text(stringResource(R.string.clear_search))
+            }
+        }
     }
 }

@@ -10,8 +10,10 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -394,16 +396,26 @@ class ConversationListScreenUiTest {
         composeRule.onNodeWithText("Alpha topic").assertIsDisplayed()
         composeRule.onNodeWithText("Beta topic").assertIsDisplayed()
 
-        // 点击顶栏搜索图标后展开搜索框，并实时按关键词过滤会话。
+        // 点击顶栏搜索图标后输入框应直接聚焦。performTextInput 本身可能聚焦，所以先断言焦点。
         composeRule.onNodeWithContentDescription(searchHint).performClick()
-        composeRule.onNodeWithText(searchHint).assertIsDisplayed()
+        val input = composeRule.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.SetText))
+        input.assertIsFocused()
         // 摘要仍能命中搜索，返回结果依旧只有名称，关键字不会作为第二行展示。
-        composeRule.onNodeWithText(searchHint).performTextInput("First")
+        input.performTextInput("First")
         composeRule.onNodeWithText("Alpha topic").assertIsDisplayed()
         composeRule.onAllNodesWithText("Beta topic").assertCountEquals(0)
         composeRule.onAllNodesWithText("First preview", useUnmergedTree = true).assertCountEquals(0)
 
+        // 用实际触摸清除空结果的筛选，防止列表的收键盘手势把搜索焦点一并释放。
+        input.performTextInput("NoMatch")
+        composeRule.onNodeWithText(context.getString(R.string.conversation_no_results)).assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.clear_search)).performTouchInput { click() }
+        input.assertIsFocused()
+        composeRule.onNodeWithText(searchHint).assertIsDisplayed()
+        composeRule.onNodeWithText("Beta topic").assertIsDisplayed()
+
         // 再次点击顶栏搜索图标收起搜索框时，必须清空筛选并恢复完整列表。
+        input.performTextInput("First")
         composeRule.onNodeWithContentDescription(searchHint).performClick()
         composeRule.onAllNodesWithText(searchHint).assertCountEquals(0)
         composeRule.onNodeWithText("Beta topic").assertIsDisplayed()

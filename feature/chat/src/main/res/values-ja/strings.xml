@@ -2,8 +2,8 @@
 <resources>
     <string name="open_navigation">ナビゲーションを開く</string>
     <string name="refresh">更新</string>
-    <string name="empty_title">No topics yet</string>
-    <string name="empty_body">新しいトピックを開始して nanobot ワークスペースとチャットしましょう。</string>
+    <string name="empty_title">今日は何をしましょうか？</string>
+    <string name="empty_body">質問を入力するか、ファイルを添付して始めましょう。</string>
     <string name="new_topic">新しいトピック</string>
     <string name="load_older">過去のメッセージを読み込む</string>
     <string name="thinking">考え中…</string>
