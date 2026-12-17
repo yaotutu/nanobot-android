@@ -31,6 +31,9 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
@@ -52,6 +55,7 @@ internal const val SETTINGS_SECTION_IMAGE = "Image"
 internal const val SETTINGS_SECTION_VOICE = "Voice"
 internal const val SETTINGS_SECTION_WEB = "Web"
 const val SETTINGS_SECTION_SYSTEM = "System"
+const val SETTINGS_SECTION_CONVERSATION_SHORTCUTS = "ConversationShortcuts"
 internal const val SETTINGS_SECTION_SECURITY = "Security"
 
 /** Settings 内部详情白名单；独立 Apps、Skills 等页面仍由 app 组合根负责。 */
@@ -59,6 +63,7 @@ internal val settingsSections =
     setOf(
         SETTINGS_SECTION_OVERVIEW,
         SETTINGS_SECTION_APPEARANCE,
+        SETTINGS_SECTION_CONVERSATION_SHORTCUTS,
         SETTINGS_SECTION_MODELS,
         SETTINGS_SECTION_IMAGE,
         SETTINGS_SECTION_VOICE,
@@ -104,6 +109,7 @@ fun SettingsScreen(
     initialSection: String = SETTINGS_SECTION_OVERVIEW,
     onOpenSection: (String) -> Unit = {},
     onSectionChange: (String) -> Unit = {},
+    conversationShortcuts: ConversationShortcutSettings? = null,
     refreshKey: Long = 0L,
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
@@ -114,6 +120,8 @@ fun SettingsScreen(
     val section = initialSection.takeIf(settingsSections::contains) ?: SETTINGS_SECTION_OVERVIEW
     val listState = rememberLazyListState()
     val navigationState = rememberLazyListState()
+    // 详情切换时重置会话筛选；旋转等窗口变化仍可继续当前编辑。
+    var shortcutQuery by rememberSaveable(section) { mutableStateOf("") }
     // 分类与详情共用页面边距；切换显示密度时一起收缩，详情标题与分组边缘保持对齐。
     val spacing = NanobotThemeDefaults.spacing
     // 按可用宽度选择布局，保证左边能扫描入口，右边仍能排下完整表单。
@@ -170,6 +178,9 @@ fun SettingsScreen(
             },
             onOpenAppearance = {
                 if (detailSection != SETTINGS_SECTION_APPEARANCE) onOpenSection(SETTINGS_SECTION_APPEARANCE)
+            },
+            onOpenConversationShortcuts = conversationShortcuts?.let {
+                { onOpenSection(SETTINGS_SECTION_CONVERSATION_SHORTCUTS) }
             },
             appUpdateState = appUpdateState,
             onOpenAppUpdate = viewModel::openAppUpdate,
@@ -249,6 +260,8 @@ fun SettingsScreen(
                         }
                         if (modelItems != null) {
                             modelItems()
+                        } else if (detailSection == SETTINGS_SECTION_CONVERSATION_SHORTCUTS && conversationShortcuts != null) {
+                            conversationShortcutSettings(conversationShortcuts, shortcutQuery) { shortcutQuery = it }
                         } else item(key = detailSection) {
                             when (detailSection) {
                                 SETTINGS_SECTION_OVERVIEW -> home()
@@ -361,6 +374,7 @@ internal fun settingsSectionTitleResource(section: String): Int =
     when (section) {
         SETTINGS_SECTION_OVERVIEW -> R.string.settings_title
         SETTINGS_SECTION_APPEARANCE -> R.string.settings_appearance
+        SETTINGS_SECTION_CONVERSATION_SHORTCUTS -> R.string.settings_conversation_shortcuts
         SETTINGS_SECTION_MODELS -> R.string.settings_models_providers
         SETTINGS_SECTION_IMAGE -> R.string.settings_image_generation
         SETTINGS_SECTION_VOICE -> R.string.settings_voice

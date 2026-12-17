@@ -24,28 +24,24 @@ class RootUiStateTest {
         // 双栏没有抽屉锚点，Material 仍可能返回 Open 作为移动目标。
         assertEquals(
             true,
-            showsConversationReminder(AppDestination.CHAT, false, DrawerValue.Closed, DrawerValue.Open, false),
+            showsConversationReminder(AppDestination.CHAT, false, DrawerValue.Closed, DrawerValue.Open),
         )
         // 窄窗从抽屉开始展开就让出界面，也要等关闭动作真正结束才恢复。
         assertEquals(
             false,
-            showsConversationReminder(AppDestination.CHAT, true, DrawerValue.Closed, DrawerValue.Open, false),
+            showsConversationReminder(AppDestination.CHAT, true, DrawerValue.Closed, DrawerValue.Open),
         )
         assertEquals(
             false,
-            showsConversationReminder(AppDestination.CHAT, true, DrawerValue.Open, DrawerValue.Closed, false),
+            showsConversationReminder(AppDestination.CHAT, true, DrawerValue.Open, DrawerValue.Closed),
         )
         assertEquals(
             true,
-            showsConversationReminder(AppDestination.CHAT, true, DrawerValue.Closed, DrawerValue.Closed, false),
+            showsConversationReminder(AppDestination.CHAT, true, DrawerValue.Closed, DrawerValue.Closed),
         )
         assertEquals(
             false,
-            showsConversationReminder(AppDestination.CHAT, false, DrawerValue.Closed, DrawerValue.Open, true),
-        )
-        assertEquals(
-            false,
-            showsConversationReminder(AppDestination.SETTINGS, false, DrawerValue.Closed, DrawerValue.Closed, false),
+            showsConversationReminder(AppDestination.SETTINGS, false, DrawerValue.Closed, DrawerValue.Closed),
         )
     }
 

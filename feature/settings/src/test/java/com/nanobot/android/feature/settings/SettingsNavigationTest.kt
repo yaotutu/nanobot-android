@@ -22,6 +22,7 @@ class SettingsNavigationTest {
     fun overviewAndOwnedSectionsAreAcceptedBySettingsScreen() {
         assertTrue(SETTINGS_SECTION_OVERVIEW in settingsSections)
         assertTrue(SETTINGS_SECTION_MODELS in settingsSections)
+        assertTrue(SETTINGS_SECTION_CONVERSATION_SHORTCUTS in settingsSections)
         assertTrue(SETTINGS_SECTION_IMAGE in settingsSections)
         assertTrue(SETTINGS_SECTION_SECURITY in settingsSections)
     }
@@ -64,6 +65,10 @@ class SettingsNavigationTest {
         // 导航 wire value 只映射到资源 ID，不再维护一份重复的硬编码英文标题表。
         // 具体显示文本由 Android 依据当前应用 Locale 解析，测试只锁定稳定的资源语义。
         assertEquals(R.string.settings_title, settingsSectionTitleResource(SETTINGS_SECTION_OVERVIEW))
+        assertEquals(
+            R.string.settings_conversation_shortcuts,
+            settingsSectionTitleResource(SETTINGS_SECTION_CONVERSATION_SHORTCUTS),
+        )
         assertEquals(
             R.string.settings_models_providers,
             settingsSectionTitleResource(SETTINGS_SECTION_MODELS),

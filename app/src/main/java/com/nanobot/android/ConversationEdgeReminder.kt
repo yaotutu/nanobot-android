@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -34,7 +35,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -57,6 +61,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -87,26 +92,34 @@ internal fun ConversationEdgeReminder(
     onOpen: (String) -> Unit,
     modifier: Modifier = Modifier,
     visible: Boolean = true,
+    shortcuts: List<ConversationListItem> = emptyList(),
+    selectedKey: String? = null,
+    allowAutomaticPreview: Boolean = true,
 ) {
     val unread = conversations.filter { it.unread }
     val running = conversations.filter { it.running }
     // 未读优先展示；同一会话同时处于运行且未读时只渲染一张卡片，避免列表出现重复项。
     val runningOnly = conversations.filter { it.running && !it.unread }
-    val orderedItems = unread + runningOnly
+    val available = (shortcuts + unread + runningOnly).distinctBy { it.key }
 
     val keys = unread.map { it.key }.toSet()
     // 创建时已有的未读只反映当前计数；必须在已经观察过的快照上出现新增才可以自动预览。
     var previousKeys by remember { mutableStateOf(keys) }
     var previewKey by remember { mutableStateOf<String?>(null) }
     var expanded by remember { mutableStateOf(false) }
+    var expandedKeys by remember { mutableStateOf(emptyList<String>()) }
+    // 展开时锁定顺序。运行和未读标记仍取最新快照，失效或已删除的会话立即从手动名单移除。
+    val orderedItems = expandedKeys.mapNotNull(available.associateBy { it.key }::get)
 
-    LaunchedEffect(keys, visible) {
+    LaunchedEffect(keys, visible, allowAutomaticPreview) {
         // 隐藏期间仍消费这批未读变化，恢复时只显示计数，不补播历史预览或重新打开旧遮罩。
         val newKey = unread.firstOrNull { it.key !in previousKeys }?.key
         previousKeys = keys
         if (!visible) {
             previewKey = null
             expanded = false
+        } else if (!allowAutomaticPreview) {
+            previewKey = null
         } else if (newKey != null && !expanded) {
             previewKey = newKey
         }
@@ -122,16 +135,9 @@ internal fun ConversationEdgeReminder(
         }
     }
 
-    LaunchedEffect(orderedItems.isEmpty()) {
-        if (orderedItems.isEmpty()) {
-            expanded = false
-            previewKey = null
-        }
-    }
+    if (!visible) return
 
-    if (!visible || orderedItems.isEmpty()) return
-
-    val previewItem = if (!expanded) {
+    val previewItem = if (!expanded && allowAutomaticPreview) {
         unread.firstOrNull { it.key == previewKey }
     } else {
         null
@@ -146,6 +152,7 @@ internal fun ConversationEdgeReminder(
     val runningLabel = pluralStringResource(R.plurals.conversation_edge_running, running.size, running.size)
     val previewLabel = previewItem?.let { stringResource(R.string.conversation_edge_preview, it.title) }
     val label = listOfNotNull(
+        stringResource(R.string.conversation_shortcuts),
         previewLabel ?: unreadLabel.takeIf { unread.isNotEmpty() },
         runningLabel.takeIf { running.isNotEmpty() },
     ).joinToString(", ")
@@ -201,12 +208,14 @@ internal fun ConversationEdgeReminder(
                     WindowInsets.systemBars.only(
                         WindowInsetsSides.Top + WindowInsetsSides.Bottom + WindowInsetsSides.End,
                     ),
-                ),
+                )
+                // 系统栏已由上一层 inset 消费；只补齐软键盘剩余高度，让把手和名单都留在可视区域。
+                .imePadding(),
             contentAlignment = Alignment.CenterEnd,
         ) {
             // A) 收起态右侧贴边把手：退场快速利落，重新出现时错开卡片缩回峰值，避免彼此重叠撞车。
             AnimatedVisibility(
-                visible = !expanded && previewItem == null,
+                visible = !expanded,
                 enter = slideInHorizontally(
                     animationSpec = tween(
                         durationMillis = 240,
@@ -225,6 +234,7 @@ internal fun ConversationEdgeReminder(
                 Surface(
                     onClick = {
                         previewKey = null
+                        expandedKeys = available.map { it.key }
                         expanded = true
                     },
                     modifier = Modifier
@@ -251,6 +261,9 @@ internal fun ConversationEdgeReminder(
                         verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
+                        if (unread.isEmpty() && running.isEmpty()) {
+                            Icon(Icons.AutoMirrored.Rounded.Chat, contentDescription = null, modifier = Modifier.size(18.dp))
+                        }
                         if (unread.isNotEmpty()) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -292,7 +305,7 @@ internal fun ConversationEdgeReminder(
                 }
             }
 
-            // B) 新消息到达时的单条自动预览卡片（3.5s 后自动缩回，点击直接跳转，预留左侧投影空间）
+            // B) 自动预览放在胶囊左侧，保留点击预览直达的路径，也让手动切换始终有独立入口。
             AnimatedVisibility(
                 visible = !expanded && previewItem != null,
                 enter = slideInHorizontally(
@@ -305,6 +318,7 @@ internal fun ConversationEdgeReminder(
                 previewItem?.let { item ->
                     Box(
                         modifier = Modifier
+                            .padding(end = 64.dp)
                             .width(268.dp)
                             .padding(start = 16.dp, top = 12.dp, bottom = 12.dp),
                     ) {
@@ -337,6 +351,22 @@ internal fun ConversationEdgeReminder(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     horizontalAlignment = Alignment.End,
                 ) {
+                    if (orderedItems.isEmpty()) {
+                        // 空名单仅提供状态说明；固定项和时间窗口由独立设置页统一管理。
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(topStart = 16.dp, bottomStart = 16.dp),
+                            color = surfaceColor,
+                            border = BorderStroke(1.dp, borderColor),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.conversation_shortcuts_empty),
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
                     orderedItems.forEachIndexed { index, item ->
                         key(item.key) {
                             val reverseIndex = (orderedItems.lastIndex - index).coerceAtLeast(0).coerceAtMost(4)
@@ -364,16 +394,17 @@ internal fun ConversationEdgeReminder(
 
                             EdgeReminderCard(
                                 item = item,
-                                surfaceColor = surfaceColor,
+                                surfaceColor = if (item.key == selectedKey) MaterialTheme.colorScheme.secondaryContainer else surfaceColor,
                                 borderColor = borderColor,
                                 shadowElevation = shadowElevation,
                                 onClick = {
                                     expanded = false
                                     previewKey = null
-                                    onOpen(item.key)
+                                    if (item.key != selectedKey) onOpen(item.key)
                                 },
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .semantics { selected = item.key == selectedKey }
                                     .graphicsLayer {
                                         translationX = cardProgress * (size.width + 24.dp.toPx())
                                         alpha = (1f - cardProgress * 0.65f).coerceIn(0f, 1f)
@@ -475,7 +506,8 @@ private fun EdgeReminderCard(
                             .size(7.dp)
                             .background(NanobotThemeDefaults.brandAccent, CircleShape),
                     )
-                } else {
+                }
+                if (item.running) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(14.dp),
                         strokeWidth = 1.75.dp,

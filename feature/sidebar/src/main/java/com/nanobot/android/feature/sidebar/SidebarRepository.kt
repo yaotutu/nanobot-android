@@ -12,6 +12,7 @@ import com.nanobot.android.core.model.SessionsPayload
 import com.nanobot.android.core.model.SidebarStatePayload
 import com.nanobot.android.core.network.GatewayApiClient
 import com.nanobot.android.core.persistence.ComposerDraftDao
+import com.nanobot.android.core.persistence.ConversationShortcutStore
 import com.nanobot.android.core.persistence.SidebarStartupSnapshot
 import com.nanobot.android.core.persistence.StartupCacheStore
 import com.nanobot.android.core.transport.NanobotTransport
@@ -84,6 +85,7 @@ class DefaultSidebarRepository private constructor(
     private val startupCacheStore: StartupCacheStore?,
     private val profileProvider: GatewayProfileProvider?,
     private val composerDraftDao: ComposerDraftDao?,
+    private val shortcutStore: ConversationShortcutStore?,
     activityEvents: Flow<InboundEvent>,
     recoveryGenerations: Flow<Long>,
     @Suppress("UNUSED_PARAMETER") collectorMarker: Unit,
@@ -95,8 +97,9 @@ class DefaultSidebarRepository private constructor(
         startupCacheStore: StartupCacheStore,
         profileProvider: GatewayProfileProvider,
         composerDraftDao: ComposerDraftDao,
+        shortcutStore: ConversationShortcutStore,
     ) : this(
-        api, startupCacheStore, profileProvider, composerDraftDao,
+        api, startupCacheStore, profileProvider, composerDraftDao, shortcutStore,
         transport.events,
         transport.state.map { state ->
             state.canonicalRefreshGeneration.takeIf { it > 0 && state.status == TransportStatus.OPEN }
@@ -111,7 +114,7 @@ class DefaultSidebarRepository private constructor(
         startupCacheStore: StartupCacheStore? = null,
         profileProvider: GatewayProfileProvider? = null,
         recoveryGenerations: Flow<Long> = emptyFlow(),
-    ) : this(api, startupCacheStore, profileProvider, null, activityEvents, recoveryGenerations, Unit)
+    ) : this(api, startupCacheStore, profileProvider, null, null, activityEvents, recoveryGenerations, Unit)
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutationMutex = Mutex()
@@ -311,6 +314,12 @@ class DefaultSidebarRepository private constructor(
                 snapshotToPersist?.let { snapshot ->
                     persistVisibleSnapshot(expectedSessionGeneration, profileId, snapshot, requestGeneration)
                 }
+                // 目录包含归档条目。仅在这次远端结果仍有效时清理缺失的固定项，缓存和网络错误不参与。
+                afterConfirmedDelete {
+                    shortcutStore?.retainSessions(profileId, summaries.mapTo(mutableSetOf(), ChatSummary::key)) {
+                        isCurrentSession(expectedSessionGeneration) && requestGeneration == refreshGeneration.get()
+                    }
+                }
             }
             if (committed) {
                 syncUnreadLatestPreviews(expectedSessionGeneration)
@@ -424,6 +433,8 @@ class DefaultSidebarRepository private constructor(
 
             // 清理捕获的身份和会话；Room 只保留空哨兵，以阻止 UI 切回其他会话时的迟到草稿保存。
             if (profileId != null) {
+                // 删除成功即清理本机快捷项，后续侧栏元数据写入失败也无需复原它。
+                afterConfirmedDelete { shortcutStore?.setPinned(profileId, key, pinned = false) }
                 afterConfirmedDelete { composerDraftDao?.retireSession(profileId, key, chatId) }
                 afterConfirmedDelete { startupCacheStore?.retireChatThread(profileId, key) }
                 persistVisibleSnapshot(expectedSessionGeneration, profileId, snapshot)

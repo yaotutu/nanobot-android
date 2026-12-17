@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
@@ -42,6 +44,7 @@ internal fun SettingsHomePage(
     onReconnect: () -> Unit,
     onManageGateway: () -> Unit,
     onOpenAppearance: () -> Unit,
+    onOpenConversationShortcuts: (() -> Unit)?,
     appUpdateState: AppUpdateUiState,
     onOpenAppUpdate: () -> Unit,
     onLogout: () -> Unit,
@@ -88,6 +91,18 @@ internal fun SettingsHomePage(
             onClick = onOpenAppearance,
         )
         if (grouped) CardDivider()
+        // 右侧快捷名单属于客户端设置，与 Gateway 的侧栏置顶操作各自独立。
+        if (onOpenConversationShortcuts != null) {
+            SettingsRow(
+                icon = Icons.AutoMirrored.Rounded.Chat,
+                title = stringResource(R.string.settings_conversation_shortcuts),
+                selected = selectedSection == SETTINGS_SECTION_CONVERSATION_SHORTCUTS,
+                showChevron = grouped,
+                chevronIcon = chevronIcon,
+                onClick = onOpenConversationShortcuts,
+            )
+            if (grouped) CardDivider()
+        }
         // App 更新是客户端自身能力，必须与既有 Gateway 版本检查分开，避免新增入口时
         // 意外移除服务端版本信息和更新检查功能。
         SettingsRow(

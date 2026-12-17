@@ -14,6 +14,8 @@ import androidx.lifecycle.viewModelScope
 import com.nanobot.android.core.persistence.ThemePreference
 import com.nanobot.android.core.persistence.UserPreferences
 import com.nanobot.android.core.persistence.UserPreferencesRepository
+import com.nanobot.android.core.persistence.ConversationShortcutStore
+import com.nanobot.android.core.persistence.ConversationShortcutWindow
 import com.nanobot.android.core.transport.NanobotTransport
 import com.nanobot.android.core.transport.TransportStatus
 import com.nanobot.android.feature.auth.AuthSessionRepository
@@ -245,6 +247,7 @@ class AppViewModel @Inject constructor(
     private val transport: NanobotTransport,
     private val savedStateHandle: SavedStateHandle,
     private val gatewayLifecycle: GatewaySessionLifecycle,
+    private val shortcutStore: ConversationShortcutStore,
 ) : ViewModel() {
     val authState: StateFlow<AuthState> = authRepository.state
     val preferences: StateFlow<UserPreferences> = preferencesRepository.preferences.stateIn(
@@ -272,6 +275,24 @@ class AppViewModel @Inject constructor(
 
     private val mutableRootUiState = MutableStateFlow(savedStateHandle.readRootUiState())
     internal val rootUiState: StateFlow<RootUiState> = mutableRootUiState.asStateFlow()
+
+    internal fun conversationShortcutPreferences(profileId: String) = shortcutStore.observe(profileId)
+
+    internal fun setShortcutWindow(
+        profileId: String,
+        window: ConversationShortcutWindow,
+    ) = viewModelScope.launch {
+        // 设置回调可能已在主线程排队；认证切换后不能用旧页面的操作改动新身份。
+        if ((authState.value as? AuthState.Ready)?.profileId == profileId) {
+            shortcutStore.setWindow(profileId, window)
+        }
+    }
+
+    internal fun setConversationShortcutPinned(profileId: String, key: String, pinned: Boolean) = viewModelScope.launch {
+        if ((authState.value as? AuthState.Ready)?.profileId == profileId) {
+            shortcutStore.setPinned(profileId, key, pinned)
+        }
+    }
 
     // 请求在认证或 Sidebar 恢复期间可以跨旋转、跨进程重建保留，消费后即从任务状态移除。
     private val pendingWidgetState = MutableStateFlow(

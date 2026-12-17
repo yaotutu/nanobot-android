@@ -6,7 +6,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -14,10 +18,15 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import com.nanobot.android.core.designsystem.NanobotTheme
+import com.nanobot.android.core.persistence.ConversationShortcutStore
 import com.nanobot.android.feature.sidebar.ConversationListItem
+import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -172,11 +181,12 @@ class ConversationEdgeReminderUiTest {
             composeRule.onAllNodesWithTag("edge_reminder_stack").fetchSemanticsNodes().isEmpty()
         }
 
-        // 清空剩余条目后，提醒组件整体卸载。
+        // 清空活动后，右侧入口仍可展开。
         conversations = emptyList()
-        composeRule.waitUntil(timeoutMillis = 2_000) {
-            composeRule.onAllNodesWithTag("edge_reminder_handle").fetchSemanticsNodes().isEmpty()
-        }
+        composeRule.onNodeWithTag("edge_reminder_handle").assertIsDisplayed().performClick()
+        // 展开空名单后没有任何操作按钮。设置入口只存在于独立设置页。
+        val stack = hasTestTag("edge_reminder_stack")
+        composeRule.onAllNodes(hasClickAction() and (stack or hasAnyAncestor(stack))).assertCountEquals(0)
     }
 
     @Test
@@ -217,7 +227,7 @@ class ConversationEdgeReminderUiTest {
     }
 
     @Test
-    fun hidingForKeyboardClosesStackAndDoesNotReplayUnreadOnReturn() {
+    fun hidingForDrawerClosesStackAndDoesNotReplayUnreadOnReturn() {
         val original = ConversationListItem("original", "Existing unread", "", false, unread = true)
         val incoming = original.copy(key = "incoming", title = "Arrived while hidden")
         var conversations by mutableStateOf(listOf(original))
@@ -230,7 +240,7 @@ class ConversationEdgeReminderUiTest {
         composeRule.onNodeWithTag("edge_reminder_handle").performClick()
         composeRule.onNodeWithTag("edge_reminder_stack").assertIsDisplayed()
 
-        // 模拟打开输入法或切页的同一可见性边界。隐藏期间新增未读后，回来只显示数量。
+        // 模拟打开会话抽屉或切页。隐藏期间新增未读后，回来只显示数量。
         composeRule.runOnIdle { visible = false }
         composeRule.onNodeWithTag("edge_reminder_scrim").assertDoesNotExist()
         composeRule.onNodeWithTag("edge_reminder_handle").assertDoesNotExist()
@@ -241,5 +251,52 @@ class ConversationEdgeReminderUiTest {
         composeRule.onNodeWithTag("edge_reminder_stack").assertDoesNotExist()
         composeRule.onNodeWithTag("edge_reminder_handle").assertIsDisplayed().performClick()
         composeRule.onNodeWithTag("edge_reminder_card_incoming").assertIsDisplayed()
+    }
+
+    @Test
+    fun suppressingAutomaticPreviewKeepsQuickAccessAndDropsDeletedItems() {
+        val fixed = ConversationListItem("fixed", "Fixed shortcut", "", pinned = false)
+        val arrival = ConversationListItem("arrival", "New reply", "", pinned = false, unread = true)
+        var shortcuts by mutableStateOf(listOf(fixed))
+        var reminders by mutableStateOf(emptyList<ConversationListItem>())
+        var allowPreview by mutableStateOf(false)
+        composeRule.setContent {
+            NanobotTheme {
+                ConversationEdgeReminder(
+                    conversations = reminders, shortcuts = shortcuts, allowAutomaticPreview = allowPreview,
+                    onOpen = {}, modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+        // 输入期间收到消息时仍可展开名单；删除不留下占位行，也不会在键盘收起后补播预览。
+        composeRule.runOnIdle { reminders = listOf(arrival) }
+        composeRule.onNodeWithTag("edge_reminder_handle").performClick()
+        composeRule.onNodeWithTag("edge_reminder_card_fixed").assertIsDisplayed()
+        composeRule.runOnIdle { shortcuts = emptyList() }
+        composeRule.onNodeWithTag("edge_reminder_card_fixed").assertDoesNotExist()
+        composeRule.onNodeWithTag("edge_reminder_scrim").performClick()
+        composeRule.runOnIdle { allowPreview = true }
+        composeRule.onNodeWithTag("edge_reminder_preview_card").assertDoesNotExist()
+    }
+
+    @Test
+    fun deletedPinIsRemovedFromStorageAndInvalidCatalogCannotEraseOtherPins() = runBlocking {
+        val store = ConversationShortcutStore(InstrumentationRegistry.getInstrumentation().targetContext)
+        val profile = "shortcut-test-${UUID.randomUUID()}"
+        try {
+            store.setPinned(profile, "first", pinned = true)
+            store.setPinned(profile, "deleted", pinned = true)
+            store.setPinned(profile, "last", pinned = true)
+            // 无效的目录不能清理偏好；确认删除只移除自己的固定项，其余项顺序保持稳定。
+            store.retainSessions(profile, emptySet()) { false }
+            assertEquals(listOf("first", "deleted", "last"), store.observe(profile).first().pinnedKeys)
+            store.setPinned(profile, "deleted", pinned = false)
+            assertEquals(listOf("first", "last"), store.observe(profile).first().pinnedKeys)
+            store.retainSessions(profile, setOf("last")) { true }
+            assertEquals(listOf("last"), store.observe(profile).first().pinnedKeys)
+        } finally {
+            // 合成身份只供本用例使用，清除偏好时不会触碰手机当前身份或 Gateway 的历史。
+            store.retainSessions(profile, emptySet()) { true }
+        }
     }
 }

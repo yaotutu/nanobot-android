@@ -83,6 +83,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.nanobot.android.core.designsystem.NanobotTheme
 import com.nanobot.android.core.designsystem.nanobotElevatedGroupColor
 import com.nanobot.android.core.persistence.DensityPreference
+import com.nanobot.android.core.persistence.ConversationShortcutPreferences
 import com.nanobot.android.core.persistence.ThemePreference
 import com.nanobot.android.core.transport.TransportStatus
 import com.nanobot.android.feature.auth.AuthScreen
@@ -99,6 +100,8 @@ import com.nanobot.android.feature.sidebar.displayTitle
 import com.nanobot.android.feature.settings.SETTINGS_SECTION_MODELS
 import com.nanobot.android.feature.settings.SETTINGS_SECTION_SYSTEM
 import com.nanobot.android.feature.settings.AppUpdateStatus
+import com.nanobot.android.feature.settings.ConversationShortcutOption
+import com.nanobot.android.feature.settings.ConversationShortcutSettings
 import com.nanobot.android.feature.settings.SettingsScreen
 import com.nanobot.android.feature.settings.SettingsViewModel
 import com.nanobot.android.widget.WidgetOpenResult
@@ -481,6 +484,18 @@ private fun ReadyRoot(
     val (conversationItems, archivedConversationItems) = remember(sortedSessions, sidebar) {
         sidebarItems(sortedSessions, sidebar).partition { !it.archived }
     }
+    val shortcutPreferencesFlow = remember(authState.profileId, appViewModel) {
+        appViewModel.conversationShortcutPreferences(authState.profileId)
+    }
+    val shortcutPreferences by shortcutPreferencesFlow.collectAsStateWithLifecycle(ConversationShortcutPreferences())
+    // 只使用 Gateway 给出的消息活动时间。设置编辑、重命名和打开会话都不延长 5/10 分钟窗口。
+    val messageActivityByKey = remember(sidebar.sessions) {
+        sidebar.sessions.mapNotNull { session -> session.conversationActivityMs?.let { session.key to it } }.toMap()
+    }
+    val shortcutClock by rememberConversationShortcutClock(messageActivityByKey, shortcutPreferences.window.minutes)
+    val shortcutItems = remember(conversationItems, messageActivityByKey, shortcutPreferences, selectedKey, shortcutClock) {
+        conversationShortcuts(conversationItems, messageActivityByKey, shortcutPreferences, selectedKey, shortcutClock)
+    }
     // 两种容器共用查询、列表快照和回调；窗口变化不触碰当前会话、草稿或 Repository。
     // 侧栏与抽屉统一使用 `surfaceContainerLow` 作为导航底板，宽窗下聊天阅读区通过左缘 28dp 圆角
     // 的 `surface` 画布自然浮现，取代生硬的 1px 垂直分隔线。
@@ -613,26 +628,35 @@ private fun ReadyRoot(
                     initialSection = rootUiState.settingsSection,
                     onOpenSection = appViewModel::openSettingsSection,
                     onSectionChange = appViewModel::setSettingsSection,
+                    conversationShortcuts = ConversationShortcutSettings(
+                        preferences = shortcutPreferences,
+                        conversations = conversationItems.map { ConversationShortcutOption(it.key, it.title) },
+                        onWindowChange = { appViewModel.setShortcutWindow(authState.profileId, it) },
+                        onPinnedChange = { key, pinned ->
+                            appViewModel.setConversationShortcutPinned(authState.profileId, key, pinned)
+                        },
+                    ),
                     viewModel = settingsViewModel,
                 )
             }
-            if (sidebar.loaded) {
-                // 从首份会话快照建立未读基线。切页、开抽屉或弹键盘时保留此观察点，只隐藏浮层；
-                // 回来后仍可查看累积的未读，但旧消息不会被当成刚抵达的预览重复弹出。
+            // 侧栏快照先到时只建立未读基线。软键盘只暂停自动预览，手动切换入口继续可用。
+            key(sidebar.loaded) {
+                val reminderItems = conversationItems.filter { (it.unread || it.running) && it.key != selectedKey }
                 ConversationEdgeReminder(
-                    conversations = conversationItems.filter {
-                        (it.unread || it.running) && it.key != selectedKey
-                    },
+                    conversations = reminderItems,
+                    shortcuts = shortcutItems,
+                    selectedKey = selectedKey,
+                    allowAutomaticPreview = !WindowInsets.isImeVisible,
                     visible = showsConversationReminder(
                         destination = destination,
                         drawerAvailable = canUseDrawer,
                         drawerCurrent = drawerState.currentValue,
                         drawerTarget = drawerState.targetValue,
-                        imeVisible = WindowInsets.isImeVisible,
                     ),
                     onOpen = { key ->
                         dismissIme()
-                        revealLatestSessionKey = key
+                        // 普通快捷项按既有会话选择恢复阅读位置；原提醒项仍定位到对应的新活动。
+                        revealLatestSessionKey = key.takeIf { target -> reminderItems.any { it.key == target } }
                         appViewModel.selectSession(key)
                     },
                     modifier = Modifier.fillMaxSize(),
@@ -668,8 +692,7 @@ internal fun showsConversationReminder(
     drawerAvailable: Boolean,
     drawerCurrent: DrawerValue,
     drawerTarget: DrawerValue,
-    imeVisible: Boolean,
-): Boolean = destination == AppDestination.CHAT && !imeVisible &&
+): Boolean = destination == AppDestination.CHAT &&
     (!drawerAvailable || (drawerCurrent == DrawerValue.Closed && drawerTarget == DrawerValue.Closed))
 
 private fun TransportStatus.displayName(): String = when (this) {

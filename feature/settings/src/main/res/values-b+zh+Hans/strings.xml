@@ -276,4 +276,12 @@
     <string name="settings_connection_offline">设备离线</string>
     <string name="settings_connection_offline_hint">恢复设备网络后，会自动尝试连接 Gateway。</string>
     <string name="settings_update_continues_after_close">关闭后任务会继续，可在设置中查看进度。</string>
+    <string name="settings_conversation_shortcuts">会话快捷切换</string>
+    <string name="shortcut_active_window">最近活跃</string>
+    <string name="shortcut_window_off">关闭</string>
+    <string name="shortcut_window_minutes">最近 %1$d 分钟</string>
+    <string name="shortcut_pinned_conversations">固定会话</string>
+    <string name="shortcut_search_conversations">查找会话</string>
+    <string name="shortcut_no_conversations">暂无可固定的会话</string>
+    <string name="shortcut_no_matches">没有匹配的会话</string>
 </resources>
