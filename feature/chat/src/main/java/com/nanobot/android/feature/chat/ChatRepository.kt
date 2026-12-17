@@ -1258,7 +1258,12 @@ class DefaultChatRepository @Inject constructor(
                 publishSubagentActivity(listOf(event.task))
                 return
             }
-            if (event is InboundEvent.MessageAccepted) recordDeliveredTurnsLocked(listOf(event.turnId))
+            if (event is InboundEvent.MessageAccepted) {
+                recordDeliveredTurnsLocked(listOf(event.turnId))
+                // 在同一会话写锁内更新原气泡。历史已经接管时没有对应本地行，迟到回执也不能重建气泡。
+                if (timeline.applyAcceptedImageUrls(event.turnId, event.mediaUrls)) publishLocked()
+                return
+            }
             handleCurrentChatEvent(event, eventChat, cacheRestoreGeneration)
         }
     }
@@ -1285,7 +1290,7 @@ class DefaultChatRepository @Inject constructor(
 
             is InboundEvent.TurnEnd -> {
                 timeline.streamFold.fold(event)
-                event.turnId?.let(timeline.optimistic::remove)
+                event.turnId?.let(timeline::finishLocalTurn)
                 val current = mutableState.value
                 mutableState.value = current.copy(
                     activeTurnId = current.activeTurnId.takeUnless { activeTurnId ->
@@ -1382,7 +1387,7 @@ class DefaultChatRepository @Inject constructor(
 
             is InboundEvent.TurnEnd -> {
                 sideChannelTurnIds.remove(turnId)
-                timeline.optimistic.remove(turnId)
+                timeline.finishLocalTurn(turnId)
                 mutableState.update { current ->
                     current.copy(sendingTurnIds = current.sendingTurnIds - turnId)
                 }

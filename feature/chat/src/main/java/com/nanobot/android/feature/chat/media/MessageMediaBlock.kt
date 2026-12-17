@@ -52,6 +52,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -70,13 +72,18 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil.compose.AsyncImage
 import com.nanobot.android.core.model.UiMediaAttachment
 import com.nanobot.android.core.model.UiMessage
+import kotlin.io.encoding.Base64
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 private const val MEDIA_PROGRESS_REFRESH_MS = 250L
 
 private data class TimelineImage(
+    val slot: Int,
     val url: String,
     val name: String?,
+    val localPreviewUrl: String? = null,
 )
 
 /**
@@ -111,14 +118,15 @@ internal fun MessageMediaBlock(
     val images =
         remember(message.images, message.media) {
             buildList {
-                message.images.orEmpty().forEach { image ->
+                message.images.orEmpty().forEachIndexed { index, image ->
                     image.url?.takeIf(String::isNotBlank)?.let { url ->
                         if (inferTimelineMediaKind(url = url, name = image.name) == "image") {
-                            add(TimelineImage(url, image.name))
+                            add(TimelineImage(index, url, image.name))
                         }
                     }
                 }
-                message.media.orEmpty().forEach { media ->
+                val firstMediaSlot = message.images.orEmpty().size
+                message.media.orEmpty().forEachIndexed { index, media ->
                     media.url?.takeIf(String::isNotBlank)?.let { url ->
                         if (
                             inferTimelineMediaKind(
@@ -127,7 +135,7 @@ internal fun MessageMediaBlock(
                                 name = media.name,
                             ) == "image"
                         ) {
-                            add(TimelineImage(url, media.name))
+                            add(TimelineImage(firstMediaSlot + index, url, media.name, media.localPreviewUrl))
                         }
                     }
                 }
@@ -157,7 +165,8 @@ internal fun MessageMediaBlock(
                 }
             }.distinctBy { Triple(it.kind, it.url, it.name) }
         }
-    var previewImage by remember(message.id) { mutableStateOf<TimelineImage?>(null) }
+    // 大图按附件位置读取当前来源。回执换地址时，已打开的大图与缩略图仍跟踪同一张图片。
+    var previewSlot by remember(message.id) { mutableStateOf<Int?>(null) }
 
     if (images.isEmpty() && attachments.isEmpty()) return
 
@@ -174,7 +183,7 @@ internal fun MessageMediaBlock(
                     TimelineImageThumbnail(
                         image = image,
                         resolvedUrl = resolveUrl(image.url),
-                        onOpen = { previewImage = image },
+                        onOpen = { previewSlot = image.slot },
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -206,11 +215,11 @@ internal fun MessageMediaBlock(
         }
     }
 
-    previewImage?.let { image ->
+    images.firstOrNull { it.slot == previewSlot }?.let { image ->
         FullScreenImagePreview(
-            url = resolveUrl(image.url),
-            name = image.name,
-            onDismiss = { previewImage = null },
+            image = image,
+            resolvedUrl = resolveUrl(image.url),
+            onDismiss = { previewSlot = null },
         )
     }
 }
@@ -222,30 +231,79 @@ private fun TimelineImageThumbnail(
     onOpen: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var failed by remember(resolvedUrl) { mutableStateOf(false) }
     Surface(
         modifier = modifier.aspectRatio(1f).clip(RoundedCornerShape(12.dp)).clickable(onClick = onOpen),
         color = MaterialTheme.colorScheme.surfaceVariant,
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            if (failed) {
-                Text(
-                    text = stringResource(R.string.media_image_load_failed),
-                    modifier = Modifier.padding(12.dp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.labelMedium,
-                )
-            } else {
+        TimelineImageContent(image, resolvedUrl, ContentScale.Crop, MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun TimelineImageContent(image: TimelineImage, resolvedUrl: String, scale: ContentScale, errorColor: Color) {
+    val remoteUrl = resolvedUrl.takeUnless { it.startsWith("data:image/", ignoreCase = true) }
+    val localUrl = image.localPreviewUrl ?: resolvedUrl.takeIf { remoteUrl == null }
+    var remoteLoaded by remember(remoteUrl) { mutableStateOf(false) }
+    var remoteFailed by remember(remoteUrl) { mutableStateOf(false) }
+    var localFailed by remember(localUrl) { mutableStateOf(false) }
+    val description = image.name ?: stringResource(R.string.media_image)
+    Box(
+        modifier = Modifier.fillMaxSize().semantics { contentDescription = description },
+        contentAlignment = Alignment.Center,
+    ) {
+        // 本地与远端加载独立，回执先于首帧、快速打开大图或远端失败都可以继续解码本地图。
+        // 远端绘制成功后退出本地分支，释放这一处显示使用的解码数据。
+        if (localUrl != null && !remoteLoaded && !localFailed) {
+            val bytes = rememberLocalImageBytes(localUrl)
+            if (bytes != null) {
                 AsyncImage(
-                    model = resolvedUrl,
-                    contentDescription = image.name ?: stringResource(R.string.media_image),
+                    model = bytes,
+                    contentDescription = null,
                     modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop,
-                    onError = { failed = true },
+                    contentScale = scale,
+                    onError = { localFailed = true },
                 )
             }
         }
+        if (remoteUrl != null) {
+            AsyncImage(
+                model = remoteUrl,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = scale,
+                onSuccess = { remoteLoaded = true },
+                onError = { remoteFailed = true },
+            )
+        }
+        if ((localUrl == null || localFailed) && (remoteUrl == null || remoteFailed)) {
+            Text(
+                text = stringResource(R.string.media_image_load_failed),
+                modifier = Modifier.padding(12.dp),
+                color = errorColor,
+                style = MaterialTheme.typography.labelMedium,
+            )
+        }
     }
+}
+
+@Composable
+private fun rememberLocalImageBytes(url: String): ByteArray? {
+    var bytes by remember(url) { mutableStateOf<ByteArray?>(null) }
+    LaunchedEffect(url) {
+        // Coil 2 可以解码字节数组，但没有 data URI fetcher。后台转换随预览退出取消，损坏数据交给加载失败状态。
+        bytes = withContext(Dispatchers.Default) {
+            val separator = url.indexOf(',')
+            if (separator < 0 || !url.substring(0, separator).endsWith(";base64", ignoreCase = true)) {
+                return@withContext byteArrayOf()
+            }
+            try {
+                Base64.decode(url.substring(separator + 1))
+            } catch (_: IllegalArgumentException) {
+                byteArrayOf()
+            }
+        }
+    }
+    return bytes
 }
 
 /**
@@ -713,8 +771,8 @@ internal fun formatMediaTime(durationMs: Long): String {
 
 @Composable
 private fun FullScreenImagePreview(
-    url: String,
-    name: String?,
+    image: TimelineImage,
+    resolvedUrl: String,
     onDismiss: () -> Unit,
 ) {
     Dialog(
@@ -722,12 +780,9 @@ private fun FullScreenImagePreview(
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-            AsyncImage(
-                model = url,
-                contentDescription = name ?: stringResource(R.string.media_image),
-                modifier = Modifier.fillMaxSize().padding(16.dp),
-                contentScale = ContentScale.Fit,
-            )
+            Box(Modifier.fillMaxSize().padding(16.dp)) {
+                TimelineImageContent(image, resolvedUrl, ContentScale.Fit, Color.White)
+            }
             IconButton(
                 onClick = onDismiss,
                 modifier = Modifier.align(Alignment.TopEnd).padding(12.dp),

@@ -17,7 +17,13 @@ data class OutboundMedia(@SerialName("data_url") val dataUrl: String, val name: 
 data class UploadedMedia(val reference: String, val name: String? = null)
 
 @Serializable
-data class UiMediaAttachment(val kind: String, val url: String? = null, val name: String? = null)
+data class UiMediaAttachment(
+    val kind: String,
+    val url: String? = null,
+    val name: String? = null,
+    // 本地待确认消息的临时画面。回执可能早于首帧，保留数据供缩略图和新打开的大图回退，不写入历史。
+    @kotlinx.serialization.Transient val localPreviewUrl: String? = null,
+)
 
 @Serializable data class UiImage(val url: String? = null, val name: String? = null)
 
@@ -232,6 +238,8 @@ sealed interface InboundEvent {
         @SerialName("turn_id") val turnId: String,
         // 新协议 ACK 区分启动回合与旁路命令；旧协议可能省略。
         @SerialName("starts_turn") val startsTurn: Boolean? = null,
+        // 新版回执按发送顺序携带附件的签名地址；旧版可能不返回附件或只提供名称与地址。
+        @SerialName("media_urls") val mediaUrls: List<UiImage>? = null,
     ) : InboundEvent
 
     @Serializable

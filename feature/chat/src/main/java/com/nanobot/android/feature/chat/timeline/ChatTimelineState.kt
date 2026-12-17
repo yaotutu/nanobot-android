@@ -1,6 +1,7 @@
 package com.nanobot.android.feature.chat.timeline
 
 import com.nanobot.android.core.model.OutboundMedia
+import com.nanobot.android.core.model.UiImage
 import com.nanobot.android.core.model.UiMessage
 import com.nanobot.android.core.model.WebUiThreadPayload
 import com.nanobot.android.feature.chat.ChatSendOptions
@@ -20,6 +21,37 @@ internal class ChatTimelineState {
 
     fun confirmsDelivery(turnId: String): Boolean =
         turnId in canonicalCompletedTurnIds || canonical.any { it.role == "user" && it.turnId == turnId }
+
+    /** 回合结束通知早于历史刷新，保留图片气泡直到规范历史接管，避免图片在刷新间隙消失。 */
+    fun finishLocalTurn(turnId: String) {
+        val outgoing = optimistic[turnId] ?: return
+        if (outgoing.message.media.orEmpty().none { it.kind == "image" }) optimistic.remove(turnId)
+    }
+
+    /** 只替换同一回合的预览来源。原始附件仍归发送载荷持有，供原有失败重试流程使用。 */
+    fun applyAcceptedImageUrls(turnId: String, mediaUrls: List<UiImage>?): Boolean {
+        val outgoing = optimistic[turnId] ?: return false
+        val local = outgoing.message.media ?: return false
+        // Gateway 为每个发送项保留位置，签名失败的项也占位。数量不符时无法确定对应关系，继续用本地图。
+        if (mediaUrls == null || mediaUrls.size != local.size) return false
+        val updated = local.mapIndexed { index, attachment ->
+            val returned = mediaUrls[index]
+            val url = returned.url?.takeIf { it.startsWith("/api/media/") }
+            if (attachment.kind == "image" && url != null) {
+                attachment.copy(
+                    url = url,
+                    name = returned.name?.takeIf(String::isNotBlank) ?: attachment.name,
+                    // 不依赖本地画面是否已经解码；回执先到或用户回滚到该气泡时仍能使用原图。
+                    localPreviewUrl = attachment.localPreviewUrl ?: attachment.url,
+                )
+            } else {
+                attachment
+            }
+        }
+        if (updated == local) return false
+        optimistic[turnId] = outgoing.copy(message = outgoing.message.copy(media = updated))
+        return true
+    }
 
     fun replaceHistory(messages: List<UiMessage>, completedTurns: Collection<String>) {
         canonicalLineageGeneration += 1L

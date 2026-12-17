@@ -1,6 +1,7 @@
 package com.nanobot.android.feature.chat
 
 import com.nanobot.android.feature.chat.media.TimelinePlaybackCoordinator
+import com.nanobot.android.feature.chat.media.MessageMediaBlock
 import com.nanobot.android.feature.chat.ui.AgentActivityCluster
 import com.nanobot.android.feature.chat.ui.AssistantTimelineMessage
 import com.nanobot.android.feature.chat.ui.MarkdownDocument
@@ -32,7 +33,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
@@ -48,7 +52,9 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.nanobot.android.core.designsystem.NanobotTheme
 import com.nanobot.android.core.model.ToolProgressEvent
+import com.nanobot.android.core.model.UiMediaAttachment
 import com.nanobot.android.core.model.UiMessage
+import java.io.ByteArrayOutputStream
 import java.io.File
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertTrue
@@ -66,6 +72,75 @@ import org.junit.runner.RunWith
 @OptIn(ExperimentalFoundationApi::class)
 class ChatTimelineVisualUiTest {
     @get:Rule val composeRule = createComposeRule()
+
+    @Test
+    fun timelineImageUsesLocalPixelsUntilSignedImageCanBeDisplayed() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val localColor = android.graphics.Color.BLUE
+        val remoteColor = android.graphics.Color.GREEN
+        val localBytes = ByteArrayOutputStream().apply { writeSolidPng(this, localColor) }.toByteArray()
+        val localUrl = "data:image/png;base64," + android.util.Base64.encodeToString(localBytes, android.util.Base64.NO_WRAP)
+        val media = UiMediaAttachment(kind = "image", url = localUrl, name = "preview-qa.png")
+        val source = mutableStateOf(media)
+        val signedImage = File.createTempFile("timeline-image-qa-", ".png", context.cacheDir)
+        try {
+            signedImage.outputStream().use { writeSolidPng(it, remoteColor) }
+            composeRule.setContent {
+                NanobotTheme {
+                    MessageMediaBlock(
+                        message = UiMessage("local:preview", "user", "", createdAt = 0, media = listOf(source.value)),
+                        resolveUrl = { url ->
+                            // 用同一进程的文件模拟签名地址的读取结果，避免网络波动影响像素断言。
+                            when (url) {
+                                "/api/media/missing/preview.png" -> "${signedImage.toURI()}.missing"
+                                "/api/media/ready/preview.png" -> signedImage.toURI().toString()
+                                else -> url
+                            }
+                        },
+                        playbackCoordinator = remember { TimelinePlaybackCoordinator() },
+                    )
+                }
+            }
+            val preview = hasContentDescription("preview-qa.png")
+            val thumbnail = composeRule.onNode(preview and !hasAnyAncestor(isDialog()))
+            val fullscreen = composeRule.onNode(preview and hasAnyAncestor(isDialog()))
+            fun assertCenterColor(node: androidx.compose.ui.test.SemanticsNodeInteraction, color: Int) {
+                composeRule.waitUntil(5_000) {
+                    val rendered = node.captureToImage().asAndroidBitmap()
+                    rendered.getPixel(rendered.width / 2, rendered.height / 2) == color
+                }
+            }
+
+            assertCenterColor(thumbnail, localColor)
+            thumbnail.performClick()
+            assertCenterColor(fullscreen, localColor)
+            // 大图已经打开时更新同一附件。远端读取失败仍应保留本地画面，重新打开也能回退。
+            composeRule.runOnIdle {
+                source.value = media.copy(url = "/api/media/missing/preview.png", localPreviewUrl = localUrl)
+            }
+            assertCenterColor(fullscreen, localColor)
+            pressBack()
+            thumbnail.performClick()
+            assertCenterColor(fullscreen, localColor)
+            composeRule.runOnIdle { source.value = source.value.copy(url = "/api/media/ready/preview.png") }
+            assertCenterColor(fullscreen, remoteColor)
+            pressBack()
+            assertCenterColor(thumbnail, remoteColor)
+        } finally {
+            signedImage.delete()
+        }
+    }
+
+    /** 单色图片让断言直接验证已绘制的像素，避免只凭一直存在的无障碍描述误判加载成功。 */
+    private fun writeSolidPng(output: java.io.OutputStream, color: Int) {
+        val bitmap = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888)
+        try {
+            bitmap.eraseColor(color)
+            check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output))
+        } finally {
+            bitmap.recycle()
+        }
+    }
 
     @Test
     fun polishedTimelineComponentsRenderTogether() {

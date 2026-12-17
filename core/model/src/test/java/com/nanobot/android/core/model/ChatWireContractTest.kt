@@ -15,6 +15,22 @@ class ChatWireContractTest {
     }
 
     @Test
+    fun `message acceptance keeps positions of signed and unavailable media`() {
+        val accepted = json.decodeFromString<InboundEvent>(
+            """{"event":"message_accepted","chat_id":"chat-1","turn_id":"turn-1","media_urls":[
+                {"kind":"image","name":"one.png","url":""},
+                {"kind":"image","name":"two.png","url":"/api/media/example/two.png"}
+            ]}""",
+        ) as InboundEvent.MessageAccepted
+        // 服务端签名失败时仍会返回空地址占位，客户端依靠完整顺序关联本地附件。
+        assertEquals(listOf(UiImage("", "one.png"), UiImage("/api/media/example/two.png", "two.png")), accepted.mediaUrls)
+        val legacy = json.decodeFromString<InboundEvent>(
+            """{"event":"message_accepted","chat_id":"chat-1","turn_id":"turn-1"}""",
+        ) as InboundEvent.MessageAccepted
+        assertNull(legacy.mediaUrls)
+    }
+
+    @Test
     fun `delta event decodes discriminator and snake case ids`() {
         val event = json.decodeFromString<InboundEvent>(
             """{
