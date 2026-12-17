@@ -126,6 +126,8 @@ android {
             "es",
             "fr",
             "id",
+            // 部分 Android 设备仍用旧语言代码 in 匹配印尼语资源，保留两种限定符。
+            "in",
             "ja",
             "ko",
             "pt-rBR",

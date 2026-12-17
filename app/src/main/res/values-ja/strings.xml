@@ -38,4 +38,6 @@
     <plurals name="conversation_edge_running">
         <item quantity="other">実行中の会話 %d 件</item>
     </plurals>
+    <string name="conversation_shortcuts">会話ショートカット</string>
+    <string name="conversation_shortcuts_empty">会話ショートカットはありません</string>
 </resources>

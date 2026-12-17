@@ -38,4 +38,6 @@
     <plurals name="conversation_edge_running">
         <item quantity="other">%d cuộc trò chuyện đang chạy</item>
     </plurals>
+    <string name="conversation_shortcuts">Lối tắt cuộc trò chuyện</string>
+    <string name="conversation_shortcuts_empty">Chưa có lối tắt cuộc trò chuyện</string>
 </resources>

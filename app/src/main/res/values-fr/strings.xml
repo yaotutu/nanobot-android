@@ -40,4 +40,6 @@
         <item quantity="one">%d conversation en cours</item>
         <item quantity="other">%d conversations en cours</item>
     </plurals>
+    <string name="conversation_shortcuts">Raccourcis de conversation</string>
+    <string name="conversation_shortcuts_empty">Aucun raccourci de conversation</string>
 </resources>

@@ -40,4 +40,6 @@
         <item quantity="one">%d conversa em andamento</item>
         <item quantity="other">%d conversas em andamento</item>
     </plurals>
+    <string name="conversation_shortcuts">Atalhos de conversa</string>
+    <string name="conversation_shortcuts_empty">Nenhum atalho de conversa</string>
 </resources>
