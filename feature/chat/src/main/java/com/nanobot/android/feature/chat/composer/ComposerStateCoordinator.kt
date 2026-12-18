@@ -291,7 +291,8 @@ internal class ComposerStateCoordinator(
             if (epoch == expectedEpoch) {
                 // 队列事务已删除该 revision；只更新可见草稿，不再单独写磁盘。
                 setInternal(value.copy(revision = snapshot.revision + 1, text = "", cursorPosition = 0,
-                    attachments = emptyList(), quotedContext = null, sending = false, error = null))
+                    attachments = emptyList(), attachmentRejections = emptyList(),
+                    quotedContext = null, sending = false, error = null))
             } else {
                 handedOffDraft = target to snapshot.revision
             }
@@ -335,6 +336,7 @@ internal class ComposerStateCoordinator(
                 text = "",
                 cursorPosition = 0,
                 attachments = emptyList(),
+                attachmentRejections = emptyList(),
                 quotedContext = null,
                 sending = false,
                 deliveryUnconfirmed = false,

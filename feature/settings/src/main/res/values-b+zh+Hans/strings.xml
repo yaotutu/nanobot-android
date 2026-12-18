@@ -272,6 +272,8 @@
     <string name="settings_gateway_api_stop">停止</string>
     <string name="settings_gateway_connection">服务器连接</string>
     <string name="settings_receive_dev_updates">接收测试版</string>
+    <string name="settings_update_channel_dev">测试版</string>
+    <string name="settings_update_channel_release">正式版</string>
     <string name="settings_receive_dev_updates_summary">同时检查正式版和测试版，并选择版本最高的安装包。</string>
     <string name="settings_connection_offline">设备离线</string>
     <string name="settings_connection_offline_hint">恢复设备网络后，会自动尝试连接 Gateway。</string>
@@ -284,4 +286,5 @@
     <string name="shortcut_search_conversations">查找会话</string>
     <string name="shortcut_no_conversations">暂无可固定的会话</string>
     <string name="shortcut_no_matches">没有匹配的会话</string>
+    <string name="shortcut_clear_search">清除搜索</string>
 </resources>

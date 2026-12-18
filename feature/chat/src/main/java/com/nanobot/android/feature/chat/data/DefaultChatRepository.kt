@@ -496,7 +496,7 @@ class DefaultChatRepository @Inject constructor(
 
             // loadingOlder 与 lineage 必须在同一把时间线锁内捕获。否则 latest refresh 可能在
             // “读 cursor”和“标记加载中”之间提交新快照，使请求从一开始就属于错误边界。
-            mutableState.value = current.copy(loadingOlder = true)
+            mutableState.value = current.copy(loadingOlder = true, olderPageFailed = false)
             OlderPageRequest(
                 sessionKey = sessionKey,
                 chatId = current.chatId,
@@ -507,18 +507,15 @@ class DefaultChatRepository @Inject constructor(
         scope.launch {
             try {
                 val page = sessionLoader.loadThread(request.sessionKey, before = request.beforeCursor, latest = false)
-                if (page == null) {
-                    synchronized(timelineWriterLock) {
-                        if (isCurrentOlderPageRequestLocked(request)) {
-                            mutableState.value = mutableState.value.copy(loadingOlder = false)
-                        }
-                    }
-                    return@launch
-                }
                 synchronized(timelineWriterLock) {
                     // 除完整会话身份外还必须核对 latest lineage。同一会话在锁屏恢复后可能已经
                     // 提交了新窗口，旧 cursor 响应此时只能丢弃，不能污染新窗口的分页边界。
                     if (!isCurrentOlderPageRequestLocked(request)) return@synchronized
+                    if (page == null) {
+                        // 当前快照仍有较早游标。没有读到这一页时保留原游标，让用户原地重试。
+                        mutableState.value = mutableState.value.copy(loadingOlder = false, olderPageFailed = true)
+                        return@synchronized
+                    }
                     timeline.prependHistory(page)
                     publishLocked(
                         loadingOlder = false,
@@ -534,12 +531,13 @@ class DefaultChatRepository @Inject constructor(
                     }
                 }
                 throw error
-            } catch (error: Exception) {
+            } catch (_: Exception) {
                 synchronized(timelineWriterLock) {
                     if (isCurrentOlderPageRequestLocked(request)) {
                         mutableState.value = mutableState.value.copy(
                             loadingOlder = false,
-                            error = error.message ?: "thread_load_older_failed",
+                            // 已加载的会话仍然有效，分页失败不能占用阻止队列发送的会话错误字段。
+                            olderPageFailed = true,
                         )
                     }
                 }

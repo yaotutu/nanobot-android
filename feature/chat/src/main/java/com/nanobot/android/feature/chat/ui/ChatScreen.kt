@@ -104,17 +104,11 @@ private val NEW_TOPIC_COMPOSER_MAX_WIDTH = 560.dp
 
 /** Chat 页面组合入口与顶部状态区域。复杂消息和输入组件按职责放在同包文件中。 */
 @OptIn(ExperimentalMaterial3Api::class)
-/** 阅读锚点跟随时间轴稳定键，分页插入和流式更新不会改变它指向的消息。 */
-private data class ChatReadingAnchor(
-    val itemKey: String,
-    val scrollOffset: Int,
-    val seenTurnKeys: Set<String>,
-)
-
 @Composable
 fun ChatScreen(
     viewModel: ChatViewModel,
     title: String,
+    readingPositions: ChatReadingPositions,
     onOpenDrawer: (() -> Unit)? = null,
     onOpenModelSettings: () -> Unit,
     onToggleTheme: () -> Unit = {},
@@ -172,8 +166,9 @@ fun ChatScreen(
     val sessionKey = state.sessionKey
     // 独立的 LazyListState 可避免切换时 B 的布局覆盖 A 的滚动位置。
     val listState = key(sessionKey) { rememberLazyListState() }
-    val readingAnchors = remember { linkedMapOf<String, ChatReadingAnchor>() }
-    var pendingReadingAnchor by remember(sessionKey) { mutableStateOf(readingAnchors[sessionKey]) }
+    var pendingReadingAnchor by remember(readingPositions, sessionKey) {
+        mutableStateOf(readingPositions.anchorFor(sessionKey))
+    }
     val coroutineScope = rememberCoroutineScope()
     val timelineItems =
         remember(state.messages, state.activeTurnId, state.stoppingTurnId, state.failedMessageIds) {
@@ -193,7 +188,7 @@ fun ChatScreen(
     val isUserDragging by isUserDraggingState
     var jumpTargetKey by remember(sessionKey) { mutableStateOf<String?>(null) }
     var highlightedMessageId by remember(sessionKey) { mutableStateOf<String?>(null) }
-    var autoFollow by remember(sessionKey) { mutableStateOf(pendingReadingAnchor == null) }
+    var autoFollow by remember(readingPositions, sessionKey) { mutableStateOf(pendingReadingAnchor == null) }
     val incomingTurnKeys =
         remember(state.messages) {
             incomingAssistantTurnKeys(state.messages)
@@ -201,7 +196,7 @@ fun ChatScreen(
     // 已确认的 key 只用于当前会话内的视觉提示，不属于业务未读状态。用户位于底部或开启
     // auto-follow 时，当前所有 assistant turn 都视为已看到；用户向上浏览后才开始累计尾部新增 turn。
     var acknowledgedIncomingTurnKeys by
-        remember(sessionKey) {
+        remember(readingPositions, sessionKey) {
             mutableStateOf(pendingReadingAnchor?.seenTurnKeys ?: incomingTurnKeys.toSet())
         }
     val unreadTurnCount =
@@ -216,7 +211,7 @@ fun ChatScreen(
             }
         }
 
-    LaunchedEffect(listState, sessionKey) {
+    LaunchedEffect(listState, sessionKey, readingPositions) {
         if (sessionKey == null) return@LaunchedEffect
         snapshotFlow {
             // 在列表仍属于当前会话时记录，而不是在组合销毁时读取可能已被重置的布局。
@@ -234,27 +229,24 @@ fun ChatScreen(
             }
         }.collect { position ->
             if (position == null) return@collect
-            val anchor = position.second
-            readingAnchors.remove(sessionKey)
-            if (anchor != null) {
-                // 仅保留最近浏览过的会话，避免内存随会话数量无限增长。
-                if (readingAnchors.size >= 32) readingAnchors.remove(readingAnchors.keys.first())
-                readingAnchors[sessionKey] = anchor
-            }
+            readingPositions.update(sessionKey, position.second)
         }
     }
     val revealLatest = sessionKey != null && sessionKey == revealLatestSessionKey
     val restoreItems = visibleTimelineItems.takeIf { pendingReadingAnchor != null }
-    LaunchedEffect(listState, state.loading, restoreItems, state.hasMoreBefore, revealLatest) {
+    LaunchedEffect(listState, state.loading, restoreItems, state.hasMoreBefore, revealLatest, readingPositions) {
         if (state.loading) return@LaunchedEffect
         if (revealLatest) {
             // 点击右侧活动明确想看结果，优先于目标会话之前保存的阅读位置。
-            readingAnchors.remove(sessionKey)
+            readingPositions.update(sessionKey, anchor = null)
             pendingReadingAnchor = null
             autoFollow = true
             onLatestSessionRevealed()
         } else {
             val anchor = pendingReadingAnchor ?: return@LaunchedEffect
+            // 切回会话时加载态可能先结束，时间轴随后才发布内容。空列表不能证明旧消息已移除；
+            // 保留锚点，等到首批时间轴单元出现再按稳定键定位。
+            if (visibleTimelineItems.isEmpty()) return@LaunchedEffect
             val index = visibleTimelineItems.indexOfFirst { it.key == anchor.itemKey }
             if (index >= 0) {
                 val historyHeader = if (state.hasMoreBefore) 1 else 0
@@ -565,7 +557,19 @@ fun ChatScreen(
                     .fillMaxWidth(),
                 horizontalAlignment = Alignment.End,
             ) {
-                inlineErrorPresentation?.let { presentation ->
+                // 选择文件遇到的问题和发送错误各自保留，优先展示直接输入产生的错误。
+                if (composer.attachmentRejections.isNotEmpty() && visibleInlineError?.source != ChatErrorSource.COMPOSER) {
+                    ChatInlineErrorNotice(
+                        presentation = ChatErrorPresentation(
+                            titleRes = R.string.chat_attachment_rejections_title,
+                            bodyRes = R.string.chat_error_generic_body,
+                            isWarning = true,
+                        ),
+                        onDismiss = viewModel::dismissAttachmentRejections,
+                        modifier = Modifier.padding(horizontal = spacing.md).padding(top = spacing.sm),
+                        attachmentRejections = composer.attachmentRejections,
+                    )
+                } else inlineErrorPresentation?.let { presentation ->
                     ChatInlineErrorNotice(
                         presentation = presentation,
                         onDismiss = {

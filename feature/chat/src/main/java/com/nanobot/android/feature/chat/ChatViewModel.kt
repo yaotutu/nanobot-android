@@ -1,5 +1,6 @@
 package com.nanobot.android.feature.chat
 
+import com.nanobot.android.feature.chat.composer.AttachmentRejection
 import com.nanobot.android.feature.chat.composer.CapabilityMentionCandidate
 import com.nanobot.android.feature.chat.composer.ChatQueueCoordinator
 import com.nanobot.android.feature.chat.composer.ChatVoiceCoordinator
@@ -317,15 +318,13 @@ constructor(
         if (!canEditDraft()) return
         val current = composerCoordinator.value
         if (index !in current.attachments.indices) return
-        val remaining = current.attachments.filterIndexed { itemIndex, _ -> itemIndex != index }
-        // 只有确实腾出了名额才消除数量提示。编码中的附件仍占名额，发送或其他错误不受影响。
-        val countWarningResolved = current.error == "too_many_attachments" &&
-            remaining.size + current.encodingCount < ingressLimits(state.value.limits).maxCount
         composerCoordinator.value =
-            current.copy(
-                attachments = remaining,
-                error = if (countWarningResolved) null else current.error,
-            )
+            current.copy(attachments = current.attachments.filterIndexed { itemIndex, _ -> itemIndex != index })
+    }
+
+    internal fun dismissAttachmentRejections() {
+        // 仅清当前已展示的拒绝项。随后完成的并发选择仍可报告该文件自己的结果。
+        composerCoordinator.update { it.copy(attachmentRejections = emptyList()) }
     }
 
     fun addAttachments(uris: List<Uri>) {
@@ -340,19 +339,20 @@ constructor(
         // available，否则多批任务可能共同超过服务端的附件数量上限。
         val available =
             (limits.maxCount - current.attachments.size - current.encodingCount).coerceAtLeast(0)
-        if (available == 0) {
-            composerCoordinator.value = current.copy(error = "too_many_attachments")
-            return
-        }
-
         val selected = uris.take(available)
-        composerCoordinator.value =
-            current.copy(
-                encodingCount = current.encodingCount + selected.size,
-                error = if (uris.size > available) "too_many_attachments" else null,
-            )
+        composerCoordinator.value = current.copy(encodingCount = current.encodingCount + selected.size)
 
         viewModelScope.launch {
+            // 在释放本批编码名额前报告未入选的文件，防止发送清空草稿后才出现上一批的提示。
+            val skipped = uris.drop(selected.size).map { uri ->
+                if (!composerCoordinator.isCurrent(requestEpoch)) return@launch
+                AttachmentRejection(attachmentEncoder.displayName(uri), "too_many_attachments")
+            }
+            if (!composerCoordinator.isCurrent(requestEpoch)) return@launch
+            val draft = composerCoordinator.value
+            if (skipped.isNotEmpty() && !draft.sending && (draft.encodingCount > 0 || draft.attachments.isNotEmpty())) {
+                composerCoordinator.update { it.copy(attachmentRejections = it.attachmentRejections + skipped) }
+            }
             selected.forEach { uri ->
                 try {
                     val attachment = attachmentEncoder.encode(uri, limits.maxFileBytes)
@@ -363,22 +363,26 @@ constructor(
                             candidate = attachment,
                             limits = limits,
                         )
-                    if (error == null) {
-                        composerCoordinator.value =
-                            composerCoordinator.value.copy(
-                                attachments = composerCoordinator.value.attachments + attachment
-                            )
-                    } else {
-                        composerCoordinator.value = composerCoordinator.value.copy(error = error)
+                    composerCoordinator.update { draft ->
+                        if (error == null) draft.copy(attachments = draft.attachments + attachment)
+                        else draft.copy(attachmentRejections = draft.attachmentRejections + AttachmentRejection(attachment.name, error))
                     }
                 } catch (error: CancellationException) {
                     // ViewModel 被销毁或任务被取消时必须保留协程取消语义，不能把取消
                     // 当作普通附件错误吞掉，否则上层生命周期无法正确结束编码任务。
                     throw error
-                } catch (error: Throwable) {
-                    if (requestEpoch == composerCoordinator.epoch) {
-                        composerCoordinator.value =
-                            composerCoordinator.value.copy(error = error.message ?: "io")
+                } catch (error: Exception) {
+                    if (composerCoordinator.isCurrent(requestEpoch)) {
+                        val name = attachmentEncoder.displayName(uri)
+                        if (!composerCoordinator.isCurrent(requestEpoch)) return@launch
+                        // 重新读取名称可能跨越会话切换。提交前核对代次，旧结果不能进入新草稿。
+                        val reason = when (error.message) {
+                            "too_large", "unsupported_type", "empty_file" -> error.message.orEmpty()
+                            else -> "io"
+                        }
+                        composerCoordinator.update {
+                            it.copy(attachmentRejections = it.attachmentRejections + AttachmentRejection(name, reason))
+                        }
                     }
                 } finally {
                     if (requestEpoch == composerCoordinator.epoch) {

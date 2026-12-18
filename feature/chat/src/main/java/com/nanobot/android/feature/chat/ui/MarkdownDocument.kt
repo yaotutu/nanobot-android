@@ -3,6 +3,7 @@ package com.nanobot.android.feature.chat.ui
 import com.nanobot.android.core.designsystem.NanobotMotion
 import com.nanobot.android.core.designsystem.NanobotThemeDefaults
 import com.nanobot.android.feature.chat.R
+import com.nanobot.android.feature.chat.media.FullScreenImagePreview
 import com.nanobot.android.feature.chat.media.MessageReader
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -22,7 +23,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -36,7 +36,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckBox
 import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -75,8 +74,6 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import kotlinx.coroutines.delay
 
@@ -598,6 +595,8 @@ private fun MarkdownTable(block: MarkdownBlock.Table) {
 private fun MarkdownImage(block: MarkdownBlock.Image, resolvedUrl: String) {
     var previewOpen by rememberSaveable(resolvedUrl) { mutableStateOf(false) }
     var failed by remember(resolvedUrl) { mutableStateOf(false) }
+    // 正文图片的备用描述与附件一致，缺少 alt 时仍可用读屏找到预览入口。
+    val description = block.alt.ifBlank { stringResource(R.string.media_image) }
     Surface(
         modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp).clip(MaterialTheme.shapes.medium),
         color = MaterialTheme.colorScheme.surfaceVariant,
@@ -613,7 +612,7 @@ private fun MarkdownImage(block: MarkdownBlock.Image, resolvedUrl: String) {
         } else {
             AsyncImage(
                 model = resolvedUrl,
-                contentDescription = block.alt,
+                contentDescription = description,
                 modifier = Modifier.fillMaxWidth(),
                 contentScale = ContentScale.FillWidth,
                 onError = { failed = true },
@@ -621,25 +620,12 @@ private fun MarkdownImage(block: MarkdownBlock.Image, resolvedUrl: String) {
         }
     }
     if (previewOpen) {
-        Dialog(
-            onDismissRequest = { previewOpen = false },
-            properties = DialogProperties(usePlatformDefaultWidth = false),
-        ) {
-            Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-                AsyncImage(
-                    model = resolvedUrl,
-                    contentDescription = block.alt,
-                    modifier = Modifier.fillMaxSize().padding(16.dp),
-                    contentScale = ContentScale.Fit,
-                )
-                IconButton(
-                    onClick = { previewOpen = false },
-                    modifier = Modifier.align(Alignment.TopEnd).padding(12.dp),
-                ) {
-                    Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.close), tint = Color.White)
-                }
-            }
-        }
+        // 使用正文已解析的地址，和附件共用缩放、手势边界及返回行为。
+        FullScreenImagePreview(
+            resolvedUrl = resolvedUrl,
+            name = description,
+            onDismiss = { previewOpen = false },
+        )
     }
 }
 

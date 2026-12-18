@@ -88,7 +88,7 @@ internal fun AppUpdateDialog(
                         text = stringResource(
                             R.string.settings_current_version_detail,
                             state.current.versionName,
-                            state.current.channel.displayName,
+                            stringResource(state.current.channel.labelResource()),
                             state.current.versionCode,
                         ),
                         style = MaterialTheme.typography.bodyMedium,
@@ -230,7 +230,7 @@ private fun LazyListScope.updateStatusItems(status: AppUpdateStatus) {
                     text = stringResource(
                         R.string.settings_downloading_version,
                         status.update.versionName,
-                        status.update.channel.displayName,
+                        stringResource(status.update.channel.labelResource()),
                     ),
                     style = MaterialTheme.typography.bodyMedium,
                 )
@@ -277,7 +277,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.updateSummaryItems(up
                 fontWeight = FontWeight.SemiBold,
             )
             Text(
-                text = stringResource(R.string.settings_version_channel, update.channel.displayName),
+                text = stringResource(R.string.settings_version_channel, stringResource(update.channel.labelResource())),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -297,6 +297,12 @@ private fun androidx.compose.foundation.lazy.LazyListScope.updateSummaryItems(up
             style = MaterialTheme.typography.bodyMedium,
         )
     }
+}
+
+/** 渠道枚举只保存发布语义，界面在当前语言下解析相同的名称。 */
+internal fun AppReleaseChannel.labelResource(): Int = when (this) {
+    AppReleaseChannel.DEV -> R.string.settings_update_channel_dev
+    AppReleaseChannel.RELEASE -> R.string.settings_update_channel_release
 }
 
 @Composable

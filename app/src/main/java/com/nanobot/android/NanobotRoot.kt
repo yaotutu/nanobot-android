@@ -94,6 +94,7 @@ import com.nanobot.android.feature.auth.GatewayConfigurationError
 import com.nanobot.android.feature.auth.GatewayConnectionState
 import com.nanobot.android.feature.auth.gatewayConfigurationErrorMessage
 import com.nanobot.android.feature.chat.ui.ChatScreen
+import com.nanobot.android.feature.chat.ui.ChatReadingPositions
 import com.nanobot.android.feature.chat.ChatViewModel
 import com.nanobot.android.feature.sidebar.ConversationListDrawerContent
 import com.nanobot.android.feature.sidebar.sidebarItems
@@ -294,6 +295,8 @@ private fun ReadyRoot(
     val rootUiState by appViewModel.rootUiState.collectAsStateWithLifecycle()
     val gatewayReconfiguration by appViewModel.gatewayReconfiguration.collectAsStateWithLifecycle()
     val selectedKey = rootUiState.selectedKey
+    // 聊天被设置页替换时保留阅读进度；即使同一地址重新认证，也用新的实例隔离历史位置。
+    val chatReadingPositions = remember(authState.profileId, authState.sessionEpoch) { ChatReadingPositions() }
     // 边缘活动与侧栏共用会话选择，只为明确的结果跳转额外请求定位最新消息。
     var revealLatestSessionKey by remember(authState.sessionEpoch) { mutableStateOf<String?>(null) }
     val destination = rootUiState.destination
@@ -509,6 +512,7 @@ private fun ReadyRoot(
                             .weight(1f)
                             .clip(chatPaneShape),
                         viewModel = chatViewModel,
+                        readingPositions = chatReadingPositions,
                         revealLatestSessionKey = revealLatestSessionKey,
                         onLatestSessionRevealed = { revealLatestSessionKey = null },
                         title = selected?.displayTitle(sidebar) ?: stringResource(R.string.new_topic),
@@ -554,7 +558,10 @@ private fun ReadyRoot(
                     onSectionChange = appViewModel::setSettingsSection,
                     conversationShortcuts = ConversationShortcutSettings(
                         preferences = shortcutPreferences,
-                        conversations = conversationItems.map { ConversationShortcutOption(it.key, it.title) },
+                        // 设置只接收辨认候选所需的只读信息，固定键仍来自当前 Gateway 身份。
+                        conversations = conversationItems.map {
+                            ConversationShortcutOption(it.key, it.title, it.workspaceName, it.preview)
+                        },
                         onWindowChange = { appViewModel.setShortcutWindow(authState.profileId, it) },
                         onPinnedChange = { key, pinned ->
                             appViewModel.setConversationShortcutPinned(authState.profileId, key, pinned)

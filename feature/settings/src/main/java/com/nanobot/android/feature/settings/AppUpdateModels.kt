@@ -4,9 +4,9 @@ import android.content.Intent
 import com.nanobot.android.core.network.GitHubReleaseAsset
 
 /** 安装包的构建渠道用于展示以及尚未保存偏好时的默认更新策略。 */
-enum class AppReleaseChannel(val displayName: String) {
-    DEV("Dev"),
-    RELEASE("正式版"),
+enum class AppReleaseChannel {
+    DEV,
+    RELEASE,
 }
 
 /**

@@ -109,42 +109,9 @@ data class ConversationListItem(
 )
 
 /**
- * 兼容旧导航 destination 的独立会话页。
+ * 宽屏侧栏与窄屏抽屉共用的会话导航。
  *
- * 主聊天流程使用会话抽屉或常驻栏，两者都复用这里的列表内容与操作回调。
- */
-@Composable
-fun ConversationListScreen(
-    items: List<ConversationListItem>,
-    selectedKey: String?,
-    onBack: () -> Unit,
-    onSelect: (ConversationListItem) -> Unit,
-    onNewTopic: () -> Unit,
-    onTogglePinned: (String) -> Unit,
-    onRename: (ConversationListItem, String) -> Unit,
-    onArchive: (String) -> Unit,
-    onDelete: (ConversationListItem) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    ConversationListContent(
-        items = items,
-        selectedKey = selectedKey,
-        onBack = onBack,
-        onSelect = onSelect,
-        onNewTopic = onNewTopic,
-        onTogglePinned = onTogglePinned,
-        onRename = onRename,
-        onArchive = onArchive,
-        onDelete = onDelete,
-        modifier = modifier,
-        showHeader = true,
-    )
-}
-
-/**
- * 左侧 Drawer 的会话列表内容。
- *
- * 复用现有 ConversationListContent，只替换容器形态；不引入第二套会话状态。
+ * 根界面持有普通会话的搜索词，容器切换时可继续使用。归档页的搜索和键盘焦点由当前会话导航管理。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -281,21 +248,18 @@ fun ConversationListDrawerContent(
         ConversationListContent(
             items = if (archivedMode) archivedItems else items,
             selectedKey = selectedKey,
-            onBack = {},
             onSelect = onSelect,
-            onNewTopic = onNewTopic,
             onTogglePinned = onTogglePinned,
             onRename = onRename,
             onArchive = onArchive,
             onDelete = onDelete,
-            showHeader = false,
             paneVisible = paneVisible,
             archivedMode = archivedMode,
             searchVisible = searchVisible,
             searchFocusRequested = searchFocusRequested,
             onSearchFocusHandled = { searchFocusRequested = false },
             queryState = activeQuery,
-            // 导航容器从标题贯穿到列表底部，独立会话页仍沿用自己的页面背景。
+            // 标题与浏览区域共用容器颜色，抽屉和常驻侧栏的边缘连续。
             containerColor = containerColor,
             modifier = Modifier
                 .fillMaxWidth()
@@ -304,46 +268,32 @@ fun ConversationListDrawerContent(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ConversationListContent(
     items: List<ConversationListItem>,
     selectedKey: String?,
-    onBack: () -> Unit,
     onSelect: (ConversationListItem) -> Unit,
-    onNewTopic: () -> Unit,
     onTogglePinned: (String) -> Unit,
     onRename: (ConversationListItem, String) -> Unit,
     onArchive: (String) -> Unit,
     onDelete: (ConversationListItem) -> Unit,
-    modifier: Modifier = Modifier,
-    showHeader: Boolean,
-    paneVisible: Boolean = true,
-    archivedMode: Boolean = false,
-    searchVisible: Boolean = false,
-    searchFocusRequested: Boolean = false,
-    onSearchFocusHandled: () -> Unit = {},
-    queryState: TextFieldState = rememberTextFieldState(),
-    containerColor: Color = MaterialTheme.colorScheme.background,
+    modifier: Modifier,
+    paneVisible: Boolean,
+    archivedMode: Boolean,
+    searchVisible: Boolean,
+    searchFocusRequested: Boolean,
+    onSearchFocusHandled: () -> Unit,
+    queryState: TextFieldState,
+    containerColor: Color,
 ) {
-    val query = queryState.text.toString()
-    // 独立会话页自带 TopAppBar，在本地维护搜索展开状态；抽屉/常驻栏则由外层顶栏状态控制。
-    var standaloneSearchExpanded by rememberSaveable { mutableStateOf(false) }
-    var standaloneSearchFocusRequested by remember { mutableStateOf(false) }
-    val focusRequested = if (showHeader) standaloneSearchFocusRequested else searchFocusRequested
     val spacing = NanobotThemeDefaults.spacing
-    val effectiveSearchVisible = if (showHeader) {
-        standaloneSearchExpanded || query.isNotEmpty()
-    } else {
-        searchVisible
-    }
-    // 输入仅属于当前 UI 实例；关闭 Sheet 后不会写入业务状态，也不会改变会话选择。
+    // 管理对话框持有当前选中的条目。只有用户确认后才提交回调，关闭列表不修改会话数据。
     var renameTarget by remember { mutableStateOf<ConversationListItem?>(null) }
     var deleteTarget by remember { mutableStateOf<ConversationListItem?>(null) }
 
     // 搜索仍匹配原有摘要与工作区，结果行与普通行使用同一种标题与时间布局。
     val untitledTitle = stringResource(R.string.conversation_untitled)
-    val normalizedQuery = query.trim()
+    val normalizedQuery = queryState.text.toString().trim()
     val filtered = items.filter { item ->
         normalizedQuery.isBlank() ||
             item.title.contains(normalizedQuery, ignoreCase = true) ||
@@ -372,64 +322,9 @@ private fun ConversationListContent(
     Column(
         modifier = modifier.background(containerColor),
     ) {
-        if (showHeader) {
-            // 独立页由标准顶栏消费系统栏 inset，标题高度仍跟随其他主要页面和系统字号。
-            TopAppBar(
-                expandedHeight = NanobotThemeDefaults.singleLineTopBarHeight,
-                title = {
-                    Text(
-                        text = stringResource(R.string.conversation_list_title),
-                        modifier = Modifier.semantics { heading() },
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = stringResource(R.string.conversation_back),
-                        )
-                    }
-                },
-                actions = {
-                    IconButton(
-                        onClick = {
-                            if (effectiveSearchVisible) {
-                                queryState.clearText()
-                                standaloneSearchExpanded = false
-                                standaloneSearchFocusRequested = false
-                            } else {
-                                standaloneSearchExpanded = true
-                                standaloneSearchFocusRequested = true
-                            }
-                        },
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_webui_search),
-                            contentDescription = stringResource(R.string.conversation_search_hint),
-                            modifier = Modifier.size(19.dp),
-                            tint = if (effectiveSearchVisible) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                        )
-                    }
-                    IconButton(onClick = onNewTopic) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_webui_compose),
-                            contentDescription = stringResource(R.string.conversation_new_topic),
-                            modifier = Modifier.size(19.dp),
-                        )
-                    }
-                },
-            )
-        }
-
         // 搜索栏改为按需从顶栏下方展开/收起，默认不占用列表首屏空间。
         AnimatedVisibility(
-            visible = effectiveSearchVisible,
+            visible = searchVisible,
             enter = expandVertically(animationSpec = NanobotMotion.spatialFast()) +
                 fadeIn(animationSpec = NanobotMotion.effectsFast()),
             exit = shrinkVertically(animationSpec = NanobotMotion.spatialFast()) +
@@ -437,11 +332,11 @@ private fun ConversationListContent(
         ) {
             val focusRequester = remember { FocusRequester() }
             val keyboard = LocalSoftwareKeyboardController.current
-            LaunchedEffect(effectiveSearchVisible, paneVisible, focusRequested) {
+            LaunchedEffect(searchVisible, paneVisible, searchFocusRequested) {
                 // 等输入框进入组合再请求焦点。收起动画仍会保留节点，不能让退场的搜索框打开键盘。
-                if (effectiveSearchVisible && paneVisible && focusRequested) {
+                if (searchVisible && paneVisible && searchFocusRequested) {
                     if (focusRequester.requestFocus()) keyboard?.show()
-                    if (showHeader) standaloneSearchFocusRequested = false else onSearchFocusHandled()
+                    onSearchFocusHandled()
                 }
             }
             // 浅色下让搜索栏使用纯白 surfaceContainerLowest 浮在侧栏底色上；深色下使用高亮容器保持可见边界。
@@ -490,6 +385,7 @@ private fun ConversationListContent(
                         ConversationRow(
                             item = item,
                             title = item.sidebarTitle ?: untitledTitle,
+                            searchDetail = conversationSearchDetail(item, normalizedQuery, item.sidebarTitle ?: untitledTitle),
                             activityLabel = item.activityTimeMs?.let { conversationTimeLabel(it, now.value) },
                             isSelected = item.key == selectedKey,
                             onClick = if (archivedMode) null else ({ onSelect(item) }),
@@ -511,6 +407,7 @@ private fun ConversationListContent(
                         ConversationRow(
                             item = item,
                             title = item.sidebarTitle ?: untitledTitle,
+                            searchDetail = conversationSearchDetail(item, normalizedQuery, item.sidebarTitle ?: untitledTitle),
                             activityLabel = item.activityTimeMs?.let { conversationTimeLabel(it, now.value) },
                             isSelected = item.key == selectedKey,
                             onClick = if (archivedMode) null else ({ onSelect(item) }),
@@ -548,10 +445,28 @@ private fun ConversationListContent(
     }
 }
 
+/** 搜索时优先解释在哪个字段命中。摘要只保留命中附近的一行，普通浏览保持紧凑。 */
+private fun conversationSearchDetail(item: ConversationListItem, query: String, title: String): String? {
+    if (query.isBlank()) return null
+    val workspace = item.workspaceName?.takeIf { it.isNotBlank() && it != title }
+    if (workspace?.contains(query, ignoreCase = true) == true) return workspace
+    val preview = item.preview.trim().takeIf { it.isNotEmpty() && it != title }
+    val match = preview?.indexOf(query, ignoreCase = true) ?: -1
+    if (match >= 0 && preview != null) {
+        val start = (match - 12).coerceAtLeast(0)
+        val end = (start + 88).coerceAtMost(preview.length)
+        val prefix = if (start > 0) "…" else ""
+        val suffix = if (end < preview.length) "…" else ""
+        return prefix + preview.substring(start, end).replace('\n', ' ').replace('\r', ' ') + suffix
+    }
+    return workspace ?: preview
+}
+
 @Composable
 private fun ConversationRow(
     item: ConversationListItem,
     title: String,
+    searchDetail: String?,
     activityLabel: String?,
     isSelected: Boolean,
     onClick: (() -> Unit)?,
@@ -624,26 +539,36 @@ private fun ConversationRow(
                 Box(Modifier.size(6.dp).background(NanobotThemeDefaults.brandAccent, CircleShape))
             }
         }
-        Row(
-            modifier = Modifier.weight(1f).padding(end = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        Column(
+            modifier = Modifier.weight(1f).padding(end = 10.dp).padding(vertical = 8.dp),
         ) {
-            // 标题只占自身所需宽度，图钉紧跟文字；空间不足时优先缩短标题，保留图钉和时间。
-            Text(
-                text = title,
-                modifier = Modifier.weight(1f, fill = false).padding(vertical = 8.dp),
-                color = headlineColor,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = if (isSelected || item.unread) FontWeight.SemiBold else FontWeight.Normal,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (item.pinned) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_webui_pin),
-                    contentDescription = null,
-                    modifier = Modifier.padding(start = 6.dp).size(14.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                // 空间不足时优先缩短标题，图钉与时间仍能显示；说明在标题下方占用一行。
+                Text(
+                    text = title,
+                    modifier = Modifier.weight(1f, fill = false),
+                    color = headlineColor,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = if (isSelected || item.unread) FontWeight.SemiBold else FontWeight.Normal,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (item.pinned) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_webui_pin),
+                        contentDescription = null,
+                        modifier = Modifier.padding(start = 6.dp).size(14.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            searchDetail?.let { detail ->
+                Text(
+                    text = detail,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (isSelected) headlineColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }

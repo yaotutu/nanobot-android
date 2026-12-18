@@ -12,6 +12,8 @@ data class ComposerUiState(
     val cursorPosition: Int = 0,
     val attachments: List<ComposerAttachment> = emptyList(),
     val encodingCount: Int = 0,
+    /** 本份草稿中尚未关闭的逐文件反馈。仅影响输入区提示，不进入消息、队列或磁盘草稿。 */
+    val attachmentRejections: List<AttachmentRejection> = emptyList(),
     val error: String? = null,
     val quotedContext: String? = null,
     val retryingMessageId: String? = null,
@@ -24,6 +26,9 @@ data class ComposerUiState(
     val recentCommands: List<String> = emptyList(),
     val voice: VoiceUiState = VoiceUiState(),
 )
+
+/** 保留文件显示名和附件策略的原因码，由界面映射文案，避免向用户展示异常内容。 */
+data class AttachmentRejection(val name: String?, val reason: String)
 
 data class VoiceUiState(
     val isRecording: Boolean = false,

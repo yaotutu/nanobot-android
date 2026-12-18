@@ -1079,6 +1079,44 @@ class DefaultChatRepositoryTest {
     }
 
     @Test
+    fun `older page failure keeps session usable and retry follows a refreshed cursor`() = runBlocking {
+        val sessionKey = "webui:older-failure"
+        val failOlder = AtomicBoolean(true)
+        val latestCursor = AtomicReference("older-cursor")
+        server.dispatcher = threadDispatcher { request ->
+            when (request.requestUrl?.queryParameter("before")) {
+                "older-cursor" -> MockResponse().setResponseCode(400)
+                "refreshed-cursor" -> if (failOlder.get()) MockResponse().setResponseCode(400)
+                    else jsonResponse(threadPayload(sessionKey, "older", before = null))
+                null -> jsonResponse(threadPayload(sessionKey, "latest", before = latestCursor.get()))
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        val repository = newRepository()
+        repository.openSession(sessionKey, "chat-older-failure")
+        awaitState { it.sessionKey == sessionKey && !it.loading && it.hasMoreBefore }
+
+        repository.loadOlder()
+        val failed = awaitState { it.olderPageFailed }
+        // 错误只属于较早分页，主时间线继续可用，原游标保留用于用户点击重试。
+        assertNull(failed.error)
+        assertFalse(failed.loadingOlder)
+        assertEquals("older-cursor", failed.beforeCursor)
+        assertEquals(listOf("latest"), failed.messages.map { it.id })
+
+        // 重连后最新页可能换发游标，提示仍然可用，重试按这次刷新返回的游标发起。
+        latestCursor.set("refreshed-cursor")
+        repository.refresh()
+        val refreshed = awaitState { it.beforeCursor == "refreshed-cursor" }
+        assertTrue(refreshed.olderPageFailed)
+        failOlder.set(false)
+        repository.loadOlder()
+        val loaded = awaitState { it.messages.map { message -> message.id } == listOf("older", "latest") }
+        assertFalse(loaded.olderPageFailed)
+        assertFalse(loaded.hasMoreBefore)
+    }
+
+    @Test
     fun `late loadOlder response from previous session cannot overwrite current session`() = runBlocking {
         val firstSession = "webui:first"
         val secondSession = "webui:second"

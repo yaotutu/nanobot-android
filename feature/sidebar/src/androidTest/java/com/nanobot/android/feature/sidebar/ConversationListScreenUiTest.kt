@@ -33,7 +33,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * 锁定会话列表的布局及关键交互边界。
+ * 通过宽屏侧栏与窄屏抽屉共用的入口，锁定会话列表布局及关键交互边界。
  *
  * 测试只渲染本地 UI 模型，并通过回调记录选择和置顶请求；它不会读取 Sidebar 状态、修改
  * Gateway 会话或触发 WebSocket，因此可以在模拟器上安全验证列表组件而不产生真实数据副作用。
@@ -48,7 +48,7 @@ class ConversationListScreenUiTest {
         var unread by mutableStateOf(true)
         composeRule.setContent {
             NanobotTheme(darkTheme = false, dynamicColor = false) {
-                ConversationListScreen(
+                ConversationListDrawerContent(
                     items = listOf(ConversationListItem(
                         key = "fixture",
                         title = "Synthetic conversation",
@@ -58,7 +58,7 @@ class ConversationListScreenUiTest {
                         unread = unread,
                     )),
                     selectedKey = null,
-                    onBack = {},
+                    onOpenSettings = {},
                     onSelect = { unread = false },
                     onNewTopic = {},
                     onTogglePinned = {},
@@ -238,10 +238,10 @@ class ConversationListScreenUiTest {
 
         composeRule.setContent {
             NanobotTheme(darkTheme = false, dynamicColor = false) {
-                ConversationListScreen(
+                ConversationListDrawerContent(
                     items = listOf(item),
                     selectedKey = item.key,
-                    onBack = {},
+                    onOpenSettings = {},
                     onSelect = { selectedKey.set(it.key) },
                     onNewTopic = {},
                     onTogglePinned = { pinnedKey.set(it) },
@@ -281,25 +281,25 @@ class ConversationListScreenUiTest {
                 mutableStateOf(
                     listOf(
                         ConversationListItem(
-                            key = "session-1",
-                            title = "Move to pinned",
-                            preview = "First",
-                            pinned = false,
-                        ),
-                        ConversationListItem(
                             key = "session-2",
                             title = "Still clickable",
                             preview = "Second",
+                            pinned = false,
+                        ),
+                        ConversationListItem(
+                            key = "session-1",
+                            title = "Move to pinned",
+                            preview = "First",
                             pinned = false,
                         ),
                     ),
                 )
             }
             NanobotTheme(darkTheme = false, dynamicColor = false) {
-                ConversationListScreen(
+                ConversationListDrawerContent(
                     items = items,
                     selectedKey = null,
-                    onBack = {},
+                    onOpenSettings = {},
                     onSelect = { selectedKey.set(it.key) },
                     onNewTopic = {},
                     onTogglePinned = { key ->
@@ -317,7 +317,11 @@ class ConversationListScreenUiTest {
             }
         }
 
-        // 普通行不渲染行尾按钮，通过长按打开同一个菜单，且长按不能切换会话。
+        val movedRow = composeRule.onNodeWithText("Move to pinned")
+        val otherRow = composeRule.onNodeWithText("Still clickable")
+        // 让待置顶的会话从第二行真正移到第一行，锁定菜单退场与列表重新排序交叠的路径。
+        assertTrue(movedRow.fetchSemanticsNode().boundsInRoot.top > otherRow.fetchSemanticsNode().boundsInRoot.top)
+        // 普通行通过长按打开同一个菜单，且长按不能切换会话。
         composeRule.onNodeWithContentDescription(context.getString(R.string.topic_actions)).assertDoesNotExist()
         composeRule.onNodeWithText("Move to pinned").performTouchInput { longClick() }
         composeRule.runOnIdle { assertEquals(null, selectedKey.get()) }
@@ -325,6 +329,7 @@ class ConversationListScreenUiTest {
         composeRule.waitForIdle()
 
         composeRule.runOnIdle { assertTrue(pinnedState.get()) }
+        assertTrue(movedRow.fetchSemanticsNode().boundsInRoot.top < otherRow.fetchSemanticsNode().boundsInRoot.top)
         // 图钉由整行播报为「已置顶」，无需独立的读屏焦点。
         composeRule.onNodeWithText("Move to pinned").assert(
             SemanticsMatcher.expectValue(
@@ -373,7 +378,7 @@ class ConversationListScreenUiTest {
         val searchHint = context.getString(R.string.conversation_search_hint)
         val items = listOf(
             ConversationListItem("alpha", "Alpha topic", "First preview", false),
-            ConversationListItem("beta", "Beta topic", "Second preview", false),
+            ConversationListItem("beta", "Beta topic", "Second preview", false, workspaceName = "Research lab"),
         )
         composeRule.setContent {
             NanobotTheme(darkTheme = false, dynamicColor = false) {
@@ -400,11 +405,11 @@ class ConversationListScreenUiTest {
         composeRule.onNodeWithContentDescription(searchHint).performClick()
         val input = composeRule.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.SetText))
         input.assertIsFocused()
-        // 摘要仍能命中搜索，返回结果依旧只有名称，关键字不会作为第二行展示。
+        // 筛选结果显示实际命中的简介，名称不含查询词时仍能看出对应关系。
         input.performTextInput("First")
         composeRule.onNodeWithText("Alpha topic").assertIsDisplayed()
         composeRule.onAllNodesWithText("Beta topic").assertCountEquals(0)
-        composeRule.onAllNodesWithText("First preview", useUnmergedTree = true).assertCountEquals(0)
+        composeRule.onNodeWithText("First preview", useUnmergedTree = true).assertIsDisplayed()
 
         // 用实际触摸清除空结果的筛选，防止列表的收键盘手势把搜索焦点一并释放。
         input.performTextInput("NoMatch")
@@ -413,9 +418,12 @@ class ConversationListScreenUiTest {
         input.assertIsFocused()
         composeRule.onNodeWithText(searchHint).assertIsDisplayed()
         composeRule.onNodeWithText("Beta topic").assertIsDisplayed()
+        input.performTextInput("Research")
+        composeRule.onNodeWithText("Beta topic").assertIsDisplayed()
+        composeRule.onNodeWithText("Research lab", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onAllNodesWithText("Alpha topic").assertCountEquals(0)
 
         // 再次点击顶栏搜索图标收起搜索框时，必须清空筛选并恢复完整列表。
-        input.performTextInput("First")
         composeRule.onNodeWithContentDescription(searchHint).performClick()
         composeRule.onAllNodesWithText(searchHint).assertCountEquals(0)
         composeRule.onNodeWithText("Beta topic").assertIsDisplayed()
@@ -425,7 +433,7 @@ class ConversationListScreenUiTest {
     fun pendingConversationDisablesMutationMenu() {
         composeRule.setContent {
             NanobotTheme(darkTheme = false, dynamicColor = false) {
-                ConversationListScreen(
+                ConversationListDrawerContent(
                     items = listOf(
                         ConversationListItem(
                             key = "session-pending",
@@ -436,7 +444,7 @@ class ConversationListScreenUiTest {
                         ),
                     ),
                     selectedKey = "session-pending",
-                    onBack = {},
+                    onOpenSettings = {},
                     onSelect = {},
                     onNewTopic = {},
                     onTogglePinned = {},

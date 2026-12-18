@@ -76,6 +76,8 @@ internal fun reduceChatTimeline(
     failedMessageIds = projection.failedMessageIds,
     loading = metadata.loading,
     loadingOlder = metadata.loadingOlder,
+    // 重连刷新可能换发游标。只要当前会话仍有旧消息可载入，就保留重试入口并让下一次点击读取新游标。
+    olderPageFailed = current.olderPageFailed && metadata.hasMoreBefore && metadata.beforeCursor != null,
     hasMoreBefore = metadata.hasMoreBefore,
     beforeCursor = metadata.beforeCursor,
     activeTurnId = metadata.activeTurnId,

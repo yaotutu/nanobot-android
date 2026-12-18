@@ -2,6 +2,9 @@ package com.nanobot.android.feature.chat.timeline
 
 import com.nanobot.android.core.model.UiMessage
 
+private const val PROMPT_LABEL_LENGTH = 80
+private val promptWhitespace = Regex("\\s+")
+
 /**
  * 从已合并的正式消息、乐观消息与流式折叠结果中提取的一条用户 Prompt。
  * 字段形状与 RN 端的 `PromptAnchor` 保持一致，便于两端共享相同导航语义。
@@ -21,6 +24,8 @@ data class PromptNavigatorItem(
     val createdAt: Long,
     /** 0-based sequential index across all user prompts. */
     val ordinal: Int,
+    /** 保留完整的单行提问，列表展示摘要时仍能匹配被截断的正文。 */
+    val searchText: String = preview,
 )
 
 /**
@@ -33,15 +38,17 @@ fun extractPromptAnchors(messages: List<UiMessage>): List<PromptNavigatorItem> {
         for (i in messages.indices) {
             val message = messages[i]
             if (!message.isPromptNavigatorEntry()) continue
+            val singleLine = message.content.replace(promptWhitespace, " ").trim()
             add(
                 PromptNavigatorItem(
                     stableId = message.id,
                     messageId = message.id,
-                    label = promptLabel(message.content, promptOrdinal),
+                    label = truncatePreview(singleLine.ifEmpty { "Prompt ${promptOrdinal + 1}" }, PROMPT_LABEL_LENGTH),
                     preview = promptPreview(message.content, promptOrdinal),
                     answerPreview = nextAssistantPreview(messages, i),
                     createdAt = message.createdAt,
                     ordinal = promptOrdinal,
+                    searchText = singleLine,
                 )
             )
             promptOrdinal += 1
@@ -50,19 +57,29 @@ fun extractPromptAnchors(messages: List<UiMessage>): List<PromptNavigatorItem> {
 }
 
 /**
- * 按搜索词过滤 Prompt 锚点；匹配时忽略大小写，并同时检索标题和预览文本。
+ * 只检索已有历史锚点的提问正文和展示标签，保持原来的顺序及跳转标识。
  */
 fun filterPrompts(
     items: List<PromptNavigatorItem>,
     query: String,
 ): List<PromptNavigatorItem> {
-    val needle = query.trim().lowercase()
+    val needle = query.trim().replace(promptWhitespace, " ")
     if (needle.isEmpty()) return items
     return items.filter { item ->
-        "${item.label}\n${item.preview}".lowercase().contains(needle)
+        item.label.contains(needle, ignoreCase = true) || item.searchText.contains(needle, ignoreCase = true)
     }
 }
 
+/** 命中截断位置之后时显示关键词附近的片段，便于从结果列表辨认要跳转的那一条。 */
+internal fun promptSearchLabel(item: PromptNavigatorItem, query: String): String {
+    val needle = query.trim().replace(promptWhitespace, " ")
+    if (item.label.contains(needle, ignoreCase = true)) return item.label
+    val match = item.searchText.indexOf(needle, ignoreCase = true)
+    if (match < 0) return item.label
+    val start = (match - 16).coerceAtLeast(0)
+    val prefix = if (start > 0) "…" else ""
+    return prefix + truncatePreview(item.searchText.substring(start), PROMPT_LABEL_LENGTH - prefix.length)
+}
 
 /**
  * Prompt 导航只收录已经进入会话历史的用户指令。尚未被服务端接受或已经失败的消息不属于
@@ -77,12 +94,6 @@ private fun UiMessage.isPromptNavigatorEntry(): Boolean {
 // ---------------------------------------------------------------------------
 // 私有辅助函数直接对齐 RN 端 prompt-navigation.ts 的文本规整规则。
 // ---------------------------------------------------------------------------
-
-private fun promptLabel(content: String, index: Int): String {
-    val text = content.replace(Regex("\\s+"), " ").trim()
-    if (text.isEmpty()) return "Prompt ${index + 1}"
-    return truncatePreview(text, 80)
-}
 
 private fun promptPreview(content: String, index: Int): String {
     val text = compactPreview(content)

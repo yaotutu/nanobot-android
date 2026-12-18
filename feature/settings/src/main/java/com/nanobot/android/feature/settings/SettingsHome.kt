@@ -112,7 +112,7 @@ internal fun SettingsHomePage(
                 appUpdateStatusLabel(appUpdateState.status) ?: stringResource(
                     R.string.settings_current_app_version,
                     appUpdateState.current.versionName,
-                    appUpdateState.current.channel.displayName,
+                    stringResource(appUpdateState.current.channel.labelResource()),
                 ),
             showChevron = grouped,
             chevronIcon = chevronIcon,

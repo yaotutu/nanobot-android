@@ -1,10 +1,13 @@
 package com.nanobot.android.feature.chat
 
+import com.nanobot.android.feature.chat.ui.ChatReadingAnchor
+import com.nanobot.android.feature.chat.ui.ChatReadingPositions
 import com.nanobot.android.feature.chat.ui.incomingAssistantTurnKeys
 import com.nanobot.android.feature.chat.ui.unreadBadgeLabel
 import com.nanobot.android.feature.chat.ui.unreadIncomingTurnCount
 import com.nanobot.android.core.model.UiMessage
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 /**
@@ -15,6 +18,22 @@ import org.junit.Test
  * 或刚加载的旧历史错误计算成多条新消息。
  */
 class ChatScrollIndicatorPolicyTest {
+    @Test
+    fun `手动阅读锚点按会话保存 回到最新后只清除当前会话锚点`() {
+        val positions = ChatReadingPositions()
+        val anchorA = ChatReadingAnchor("message:a", 120, setOf("turn:seen"))
+        val anchorB = ChatReadingAnchor("message:b", 14, emptySet())
+        positions.update("a", anchorA)
+        positions.update("b", anchorB)
+
+        // 重新进入 A 时仍可恢复位置与已读边界；只清除 A 不应影响 B。
+        assertEquals(anchorA, positions.anchorFor("a"))
+        positions.update("a", anchor = null)
+        assertNull(positions.anchorFor("a"))
+        assertEquals(anchorB, positions.anchorFor("b"))
+        assertNull(ChatReadingPositions().anchorFor("b"))
+    }
+
     @Test
     fun `同一回复轮次中的 reasoning 工具和正文只生成一个 key`() {
         val messages =

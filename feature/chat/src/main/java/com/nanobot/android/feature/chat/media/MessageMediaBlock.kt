@@ -7,6 +7,8 @@ import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,6 +33,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
@@ -48,11 +51,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -70,6 +81,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.nanobot.android.core.model.UiMediaAttachment
 import com.nanobot.android.core.model.UiMessage
 import kotlin.io.encoding.Base64
@@ -78,6 +90,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 private const val MEDIA_PROGRESS_REFRESH_MS = 250L
+private const val FULL_SCREEN_IMAGE_DECODE_EDGE = 2048
 
 private data class TimelineImage(
     val slot: Int,
@@ -217,8 +230,9 @@ internal fun MessageMediaBlock(
 
     images.firstOrNull { it.slot == previewSlot }?.let { image ->
         FullScreenImagePreview(
-            image = image,
             resolvedUrl = resolveUrl(image.url),
+            name = image.name,
+            localPreviewUrl = image.localPreviewUrl,
             onDismiss = { previewSlot = null },
         )
     }
@@ -235,20 +249,36 @@ private fun TimelineImageThumbnail(
         modifier = modifier.aspectRatio(1f).clip(RoundedCornerShape(12.dp)).clickable(onClick = onOpen),
         color = MaterialTheme.colorScheme.surfaceVariant,
     ) {
-        TimelineImageContent(image, resolvedUrl, ContentScale.Crop, MaterialTheme.colorScheme.onSurfaceVariant)
+        TimelineImageContent(
+            resolvedUrl = resolvedUrl,
+            name = image.name,
+            localPreviewUrl = image.localPreviewUrl,
+            scale = ContentScale.Crop,
+            errorColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
 @Composable
-private fun TimelineImageContent(image: TimelineImage, resolvedUrl: String, scale: ContentScale, errorColor: Color) {
+private fun TimelineImageContent(
+    resolvedUrl: String,
+    name: String?,
+    localPreviewUrl: String?,
+    scale: ContentScale,
+    errorColor: Color,
+    modifier: Modifier = Modifier,
+    imageModifier: Modifier = Modifier,
+    decodeEdge: Int? = null,
+    onImageSize: (Size) -> Unit = {},
+) {
     val remoteUrl = resolvedUrl.takeUnless { it.startsWith("data:image/", ignoreCase = true) }
-    val localUrl = image.localPreviewUrl ?: resolvedUrl.takeIf { remoteUrl == null }
+    val localUrl = localPreviewUrl ?: resolvedUrl.takeIf { remoteUrl == null }
     var remoteLoaded by remember(remoteUrl) { mutableStateOf(false) }
     var remoteFailed by remember(remoteUrl) { mutableStateOf(false) }
     var localFailed by remember(localUrl) { mutableStateOf(false) }
-    val description = image.name ?: stringResource(R.string.media_image)
+    val description = name ?: stringResource(R.string.media_image)
     Box(
-        modifier = Modifier.fillMaxSize().semantics { contentDescription = description },
+        modifier = modifier.fillMaxSize().semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
         // 本地与远端加载独立，回执先于首帧、快速打开大图或远端失败都可以继续解码本地图。
@@ -257,21 +287,32 @@ private fun TimelineImageContent(image: TimelineImage, resolvedUrl: String, scal
             val bytes = rememberLocalImageBytes(localUrl)
             if (bytes != null) {
                 AsyncImage(
-                    model = bytes,
+                    model = timelineImageRequest(bytes, decodeEdge),
                     contentDescription = null,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().then(imageModifier),
                     contentScale = scale,
+                    onSuccess = {
+                        if (!remoteLoaded) {
+                            val drawable = it.result.drawable
+                            onImageSize(Size(drawable.intrinsicWidth.toFloat(), drawable.intrinsicHeight.toFloat()))
+                        }
+                    },
                     onError = { localFailed = true },
                 )
             }
         }
         if (remoteUrl != null) {
             AsyncImage(
-                model = remoteUrl,
+                model = timelineImageRequest(remoteUrl, decodeEdge),
                 contentDescription = null,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().then(imageModifier),
                 contentScale = scale,
-                onSuccess = { remoteLoaded = true },
+                onSuccess = {
+                    // 签名图替换本地画面时同步更新尺寸，手势仍保留在同一预览窗口内。
+                    remoteLoaded = true
+                    val drawable = it.result.drawable
+                    onImageSize(Size(drawable.intrinsicWidth.toFloat(), drawable.intrinsicHeight.toFloat()))
+                },
                 onError = { remoteFailed = true },
             )
         }
@@ -283,6 +324,16 @@ private fun TimelineImageContent(image: TimelineImage, resolvedUrl: String, scal
                 style = MaterialTheme.typography.labelMedium,
             )
         }
+    }
+}
+
+@Composable
+private fun timelineImageRequest(data: Any, decodeEdge: Int?): Any {
+    if (decodeEdge == null) return data
+    val context = LocalContext.current
+    // 大图预留放大时的清晰度，同时限制解码尺寸，避免超大附件独占内存。
+    return remember(context, data, decodeEdge) {
+        ImageRequest.Builder(context).data(data).size(decodeEdge).build()
     }
 }
 
@@ -769,28 +820,92 @@ internal fun formatMediaTime(durationMs: Long): String {
     }
 }
 
+/** 草稿图与时间轴大图共用相同窗口和加载逻辑；已编码的草稿只读取本地 data URL。 */
 @Composable
-private fun FullScreenImagePreview(
-    image: TimelineImage,
+internal fun FullScreenImagePreview(
     resolvedUrl: String,
+    name: String?,
     onDismiss: () -> Unit,
+    localPreviewUrl: String? = null,
 ) {
+    var viewport by remember { mutableStateOf(Size.Zero) }
+    var imageSize by remember { mutableStateOf(Size.Zero) }
+    var transform by remember { mutableStateOf(ImagePreviewTransform()) }
+    val canZoom = imageSize.width > 0f && imageSize.height > 0f && viewport.width > 0f && viewport.height > 0f
+    val zoomLabel = stringResource(R.string.media_image_zoom_in)
+    val resetLabel = stringResource(R.string.media_image_zoom_reset)
+    LaunchedEffect(viewport, imageSize) {
+        transform = transform.constrainedTo(viewport, imageSize)
+    }
+
+    fun toggleZoom(centroid: Offset) {
+        if (!canZoom) return
+        transform = if (transform.scale > 1f) {
+            ImagePreviewTransform()
+        } else {
+            transform.applyGesture(centroid, Offset.Zero, 2f, viewport, imageSize)
+        }
+    }
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-            Box(Modifier.fillMaxSize().padding(16.dp)) {
-                TimelineImageContent(image, resolvedUrl, ContentScale.Fit, Color.White)
-            }
+            TimelineImageContent(
+                resolvedUrl = resolvedUrl,
+                name = name,
+                localPreviewUrl = localPreviewUrl,
+                scale = ContentScale.Fit,
+                errorColor = Color.White,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(16.dp)
+                    .onSizeChanged { viewport = Size(it.width.toFloat(), it.height.toFloat()) }
+                    .clipToBounds()
+                    // 手势作用于固定视口，避免缩放后的图层反过来改变指针坐标或覆盖关闭按钮。
+                    // 后续读取最新尺寸。签名图替换本地图时可以修正边界，无需中断正在进行的手势。
+                    .pointerInput(canZoom) {
+                        if (canZoom) {
+                            detectTransformGestures { centroid, pan, zoom, _ ->
+                                transform = transform.applyGesture(centroid, pan, zoom, viewport, imageSize)
+                            }
+                        }
+                    }
+                    .pointerInput(canZoom) {
+                        if (canZoom) detectTapGestures(onDoubleTap = ::toggleZoom)
+                    }
+                    .semantics {
+                        if (canZoom) {
+                            customActions = listOf(
+                                CustomAccessibilityAction(if (transform.scale > 1f) resetLabel else zoomLabel) {
+                                    toggleZoom(Offset(viewport.width / 2f, viewport.height / 2f))
+                                    true
+                                },
+                            )
+                        }
+                    },
+                imageModifier = Modifier.graphicsLayer {
+                    scaleX = transform.scale
+                    scaleY = transform.scale
+                    translationX = transform.offset.x
+                    translationY = transform.offset.y
+                },
+                decodeEdge = FULL_SCREEN_IMAGE_DECODE_EDGE,
+                onImageSize = { size -> imageSize = size },
+            )
             IconButton(
                 onClick = onDismiss,
                 modifier = Modifier.align(Alignment.TopEnd).padding(12.dp),
+                // 放大后的亮色图片可能延伸到按钮下方，保留可读的对比度。
+                colors = IconButtonDefaults.iconButtonColors(
+                    containerColor = Color.Black.copy(alpha = 0.65f),
+                    contentColor = Color.White,
+                ),
             ) {
                 Icon(
                     Icons.Rounded.Close,
                     contentDescription = stringResource(R.string.close),
-                    tint = Color.White,
                 )
             }
         }

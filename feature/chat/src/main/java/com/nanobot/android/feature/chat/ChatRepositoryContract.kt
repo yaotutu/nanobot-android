@@ -138,6 +138,8 @@ data class ChatUiState(
     val failedMessageIds: Set<String> = emptySet(),
     val loading: Boolean = false,
     val loadingOlder: Boolean = false,
+    /** 较早消息的分页失败只在时间轴顶部提示，已加载会话仍可继续读写。 */
+    val olderPageFailed: Boolean = false,
     val sendingTurnIds: Set<String> = emptySet(),
     val activeTurnId: String? = null,
     /** 正在向服务端提交停止请求的 turn；非空时 UI 必须禁用停止按钮，防止重复 `/stop`。 */

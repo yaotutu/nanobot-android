@@ -20,7 +20,11 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -30,6 +34,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.nanobot.android.core.designsystem.NanobotTheme
@@ -140,22 +145,31 @@ class ChatComposerUiTest {
         composeRule.runOnIdle { darkTheme.value = true }
         saveRootScreenshot(SCREENSHOT_DARK_DRAFT)
 
-        // 构造超过旧界面上限的草稿，核对最后一项可以滑入视口、移除后数量与原草稿同步。
+        // 构造超过首屏范围的文件和图片，区分点击文件名、预览图片、移除这三种交互。
+        val imageData = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAEUlEQVR4nGP4z8DwH4QZYAwAR8oH+WdZbrcAAAAASUVORK5CYII="
         val files = (1..6).map { number ->
-            val name = "nanobot-synthetic-attachment-$number.txt"
+            val image = number == 6
+            val name = "nanobot-synthetic-attachment-$number.${if (image) "png" else "txt"}"
             ComposerAttachment(
                 uri = Uri.parse("content://nanobot.test/$number"),
                 name = name,
-                mimeType = "text/plain",
-                bytes = 1,
-                outbound = OutboundMedia(dataUrl = "data:text/plain;base64,QQ==", name = name),
+                mimeType = if (image) "image/png" else "text/plain",
+                bytes = if (image) 74 else 1,
+                outbound = OutboundMedia(dataUrl = if (image) imageData else "data:text/plain;base64,QQ==", name = name),
             )
         }
         composeRule.runOnIdle { composerState.value = composerState.value.copy(attachments = files) }
-        composeRule.onNodeWithContentDescription(
-            context.resources.getQuantityString(R.plurals.composer_attachment_count, 6, 6),
-        ).assertIsDisplayed()
+        val allAttachments = context.resources.getQuantityString(R.plurals.composer_attachment_count, 6, 6)
+        composeRule.onNodeWithContentDescription(allAttachments).assertIsDisplayed()
+        composeRule.onNodeWithText(files.first().name).assertIsDisplayed().performTouchInput { click() }
+        composeRule.runOnIdle { assertEquals(files, composerState.value.attachments) }
+
         composeRule.onNodeWithText(files.last().name).performScrollTo().assertIsDisplayed().performClick()
+        composeRule.onNode(hasContentDescription(files.last().name) and hasAnyAncestor(isDialog())).assertIsDisplayed()
+        composeRule.onNodeWithContentDescription(context.getString(R.string.close)).performClick()
+        composeRule.onNodeWithContentDescription(allAttachments).assertIsDisplayed()
+        val removeActions = composeRule.onAllNodesWithContentDescription(context.getString(R.string.remove_attachment))
+        removeActions[files.lastIndex].performScrollTo().performClick()
         composeRule.onNodeWithContentDescription(
             context.resources.getQuantityString(R.plurals.composer_attachment_count, 5, 5),
         ).assertIsDisplayed()

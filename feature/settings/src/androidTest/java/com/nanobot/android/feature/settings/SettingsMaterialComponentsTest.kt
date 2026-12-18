@@ -60,12 +60,18 @@ class SettingsMaterialComponentsTest {
                     onReconnect = { actions.add("reconnect") },
                     onManageGateway = { actions.add("gateway") },
                     onOpenAppearance = { actions.add("appearance") },
+                    onOpenConversationShortcuts = null,
                     appUpdateState = AppUpdateUiState(AppUpdateBuildInfo("1.0.0", 1, AppReleaseChannel.DEV)),
                     onOpenAppUpdate = { actions.add("update") },
                     onLogout = { actions.add("logout") },
                 )
             }
         }
+        // 首页版本摘要与更新弹窗使用同一套翻译后的测试版名称。
+        composeRule.onNodeWithText(
+            resources.getString(R.string.settings_current_app_version, "1.0.0",
+                resources.getString(R.string.settings_update_channel_dev)),
+        ).assertIsDisplayed()
         // 整行承载管理动作，地址和状态由同一行展示，重连接口仍独立。
         listOf(R.string.settings_gateway_connection, R.string.settings_appearance, R.string.settings_check_app_update)
             .forEach { composeRule.onNodeWithText(resources.getString(it)).performClick() }
@@ -132,7 +138,8 @@ class SettingsMaterialComponentsTest {
         }
         // 下载进入同一状态位置；关闭后仍可用原状态重新显示进度，安装动作只在下载完成后出现。
         composeRule.onNodeWithText(
-            resources.getString(R.string.settings_downloading_version, update.versionName, update.channel.displayName),
+            resources.getString(R.string.settings_downloading_version, update.versionName,
+                resources.getString(update.channel.labelResource())),
         ).assertIsDisplayed()
         composeRule.onNodeWithText(resources.getString(R.string.settings_close)).performClick()
         composeRule.runOnIdle { status = AppUpdateStatus.Downloaded(update, "fixture.apk") }

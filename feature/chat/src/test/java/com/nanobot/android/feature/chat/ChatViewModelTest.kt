@@ -1,6 +1,7 @@
 package com.nanobot.android.feature.chat
 
 import com.nanobot.android.feature.chat.composer.CapabilityMentionCandidate
+import com.nanobot.android.feature.chat.composer.AttachmentRejection
 import com.nanobot.android.feature.chat.composer.Composer
 import com.nanobot.android.feature.chat.composer.ComposerStateCoordinator
 import com.nanobot.android.feature.chat.composer.ComposerUiState
@@ -274,6 +275,37 @@ class ChatViewModelTest {
 
         assertEquals(0, viewModel.composer.value.encodingCount)
         assertEquals(listOf(firstAttachment, secondAttachment), viewModel.composer.value.attachments)
+    }
+
+    @Test
+    fun `batch attachment errors keep each filename while valid files remain available`() = runTest {
+        val encoder = DeferredAttachmentEncoder()
+        val viewModel = viewModel(encoder)
+        val empty = TestUri("test://attachments/empty.txt")
+        val unsupported = TestUri("test://attachments/unsupported.bin")
+        val valid = TestUri("test://attachments/valid.txt")
+        val validAttachment = composerAttachment(valid, "valid.txt")
+        viewModel.open("websocket:a", "a")
+        viewModel.addAttachments(listOf(empty, unsupported, valid))
+        runCurrent()
+        encoder.pending[0].completion.completeExceptionally(IllegalArgumentException("empty_file"))
+        runCurrent()
+        encoder.pending[1].completion.completeExceptionally(IllegalArgumentException("unsupported_type"))
+        runCurrent()
+        encoder.pending[2].completion.complete(validAttachment)
+        runCurrent()
+
+        // 两次失败都要保留原因和显示名；关闭错误只丢弃反馈，不移除已添加的有效附件。
+        assertEquals(
+            listOf(AttachmentRejection("empty.txt", "empty_file"), AttachmentRejection("unsupported.bin", "unsupported_type")),
+            viewModel.composer.value.attachmentRejections,
+        )
+        assertEquals(listOf(validAttachment), viewModel.composer.value.attachments)
+        assertEquals(0, viewModel.composer.value.encodingCount)
+        assertNull(viewModel.composer.value.error)
+        viewModel.dismissAttachmentRejections()
+        assertTrue(viewModel.composer.value.attachmentRejections.isEmpty())
+        assertEquals(listOf(validAttachment), viewModel.composer.value.attachments)
     }
 
     @Test
@@ -970,6 +1002,9 @@ private class DeferredAttachmentEncoder : AttachmentEncoding {
     )
 
     val pending = mutableListOf<Pending>()
+
+    // 测试 URI 最后一级代表系统选择器的显示名，不依赖 Android 的 ContentResolver。
+    override suspend fun displayName(uri: Uri): String? = uri.toString().substringAfterLast('/')
 
     override suspend fun encode(uri: Uri, maxFileBytes: Long): ComposerAttachment {
         val request = Pending(uri, CompletableDeferred())

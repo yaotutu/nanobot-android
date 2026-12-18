@@ -1,16 +1,19 @@
 package com.nanobot.android.feature.chat.ui
 
 import com.nanobot.android.feature.chat.R
-import com.nanobot.android.feature.chat.composer.Composer
+import com.nanobot.android.feature.chat.composer.AttachmentRejection
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.WarningAmber
@@ -45,6 +48,7 @@ internal fun ChatInlineErrorNotice(
     presentation: ChatErrorPresentation,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    attachmentRejections: List<AttachmentRejection> = emptyList(),
 ) {
     val colors = MaterialTheme.colorScheme
     val statusColors = NanobotThemeDefaults.statusColors
@@ -82,12 +86,37 @@ internal fun ChatInlineErrorNotice(
                     text = stringResource(presentation.titleRes),
                     style = MaterialTheme.typography.labelLarge,
                 )
-                Text(
-                    text = stringResource(presentation.bodyRes),
-                    modifier = Modifier.padding(top = 2.dp),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = contentColor,
-                )
+                if (attachmentRejections.isEmpty()) {
+                    Text(
+                        text = stringResource(presentation.bodyRes),
+                        modifier = Modifier.padding(top = 2.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = contentColor,
+                    )
+                } else {
+                    // 多选失败仍逐项可读，但失败列表占用固定上限，为输入区和停靠键盘留出空间。
+                    LazyColumn(Modifier.padding(top = 2.dp).heightIn(max = 88.dp)) {
+                        items(attachmentRejections) { rejection ->
+                            val reason = when (rejection.reason) {
+                                "too_many_attachments" -> R.string.chat_error_attachment_count_title
+                                "too_large" -> R.string.chat_error_attachment_size_title
+                                "total_too_large" -> R.string.chat_attachments_total_too_large
+                                "unsupported_type" -> R.string.chat_error_attachment_type_title
+                                "empty_file" -> R.string.chat_error_attachment_empty_title
+                                else -> R.string.chat_attachment_unreadable
+                            }
+                            Text(
+                                text = stringResource(
+                                    R.string.chat_attachment_rejection_detail,
+                                    rejection.name ?: stringResource(R.string.media_file),
+                                    stringResource(reason),
+                                ),
+                                modifier = Modifier.padding(bottom = 2.dp),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
+                }
             }
             IconButton(
                 onClick = onDismiss,

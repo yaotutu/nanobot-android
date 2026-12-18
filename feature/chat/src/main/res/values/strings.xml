@@ -36,6 +36,7 @@
     <string name="empty_body">Ask a question or add a file to get started.</string>
     <string name="new_topic">New topic</string>
     <string name="load_older">Load older messages</string>
+    <string name="load_older_failed_retry">Could not load older messages. Tap to retry.</string>
     <string name="thinking">Thinking…</string>
     <string name="reasoning">Reasoning</string>
     <string name="copy">Copy</string>
@@ -119,6 +120,7 @@
     <string name="prompt_navigator_open">Open prompt navigator</string>
     <string name="prompt_navigator_title">Prompts</string>
     <string name="prompt_navigator_search">Search prompts</string>
+    <string name="prompt_navigator_clear_search">Clear search</string>
     <string name="prompt_navigator_no_results">No matching prompts.</string>
     <string name="prompt_navigator_jump_to">Jump to prompt: %1$s</string>
     <string name="session_info_title">Session details</string>
@@ -192,6 +194,8 @@
     <string name="file_diff_show_less">Show less</string>
     <string name="file_diff_truncated">Diff truncated by the server.</string>
     <string name="media_image">Image</string>
+    <string name="media_image_zoom_in">Zoom in on image</string>
+    <string name="media_image_zoom_reset">Reset image zoom</string>
     <string name="media_image_load_failed">Could not load image</string>
     <string name="media_video">Video</string>
     <string name="media_audio">Audio</string>
@@ -314,4 +318,8 @@
     <string name="activity_terminal_wait_timeout">Wait timed out</string>
     <string name="connection_status_offline">Device offline</string>
     <string name="connection_open_settings">Open Gateway settings</string>
+    <string name="chat_attachment_rejections_title">Attachments not added</string>
+    <string name="chat_attachment_rejection_detail">%1$s · %2$s</string>
+    <string name="chat_attachment_unreadable">Could not read file</string>
+    <string name="chat_attachments_total_too_large">Combined attachments are too large</string>
 </resources>

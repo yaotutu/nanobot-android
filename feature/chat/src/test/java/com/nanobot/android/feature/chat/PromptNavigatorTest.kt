@@ -3,6 +3,7 @@ package com.nanobot.android.feature.chat
 import com.nanobot.android.feature.chat.timeline.PromptNavigatorItem
 import com.nanobot.android.feature.chat.timeline.extractPromptAnchors
 import com.nanobot.android.feature.chat.timeline.filterPrompts
+import com.nanobot.android.feature.chat.timeline.promptSearchLabel
 import com.nanobot.android.core.model.UiMessage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -207,6 +208,21 @@ class PromptNavigatorTest {
     fun `filter no match returns empty`() {
         val items = listOf(promptItem("a", "hello"))
         assertTrue(filterPrompts(items, "zzz").isEmpty())
+    }
+
+    @Test
+    fun `filter finds a phrase beyond the displayed preview and keeps its anchor`() {
+        // 关键词位于摘要截断之后，并跨越原始换行。结果要保留原消息标识，并展示命中附近的文字。
+        val text = "Introductory context. ".repeat(20) + "Tablet\nsearch phrase"
+        val items = extractPromptAnchors(
+            listOf(userMessage("first", "Unrelated"), userMessage("target", text)),
+        )
+        val query = " tablet   SEARCH phrase "
+        val item = filterPrompts(items, query).single()
+        assertEquals("target", item.messageId)
+        assertEquals(1, item.ordinal)
+        assertTrue(promptSearchLabel(item, query).contains("Tablet search phrase"))
+        assertEquals(item.label, promptSearchLabel(item, ""))
     }
 
     // -----------------------------------------------------------------------

@@ -30,6 +30,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
@@ -110,6 +111,11 @@ class ChatTimelineVisualUiTest {
                     rendered.getPixel(rendered.width / 2, rendered.height / 2) == color
                 }
             }
+            fun performImageAction(labelId: Int) {
+                val label = context.getString(labelId)
+                val actions = fullscreen.fetchSemanticsNode().config[SemanticsActions.CustomActions]
+                composeRule.runOnIdle { assertTrue(actions.single { it.label == label }.action()) }
+            }
 
             assertCenterColor(thumbnail, localColor)
             thumbnail.performClick()
@@ -122,8 +128,11 @@ class ChatTimelineVisualUiTest {
             pressBack()
             thumbnail.performClick()
             assertCenterColor(fullscreen, localColor)
+            // 跟随图片节点提供读屏操作。签名图成功替换本地图时，打开的窗口应保留缩放状态。
+            performImageAction(R.string.media_image_zoom_in)
             composeRule.runOnIdle { source.value = source.value.copy(url = "/api/media/ready/preview.png") }
             assertCenterColor(fullscreen, remoteColor)
+            performImageAction(R.string.media_image_zoom_reset)
             pressBack()
             assertCenterColor(thumbnail, remoteColor)
         } finally {

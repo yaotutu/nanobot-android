@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.Icon
@@ -31,9 +32,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
@@ -102,10 +101,8 @@ fun SettingsScreen(
     val appUpdateState by viewModel.appUpdateState.collectAsStateWithLifecycle()
     val appUpdateDialogVisible by viewModel.appUpdateDialogVisible.collectAsStateWithLifecycle()
     val section = initialSection.takeIf(settingsSections::contains) ?: SETTINGS_SECTION_OVERVIEW
-    val listState = rememberLazyListState()
     val navigationState = rememberLazyListState()
-    // 详情切换时重置会话筛选；旋转等窗口变化仍可继续当前编辑。
-    var shortcutQuery by rememberSaveable(section) { mutableStateOf("") }
+    val detailStates = rememberSaveableStateHolder()
     // 分类与详情共用页面边距；切换显示密度时一起收缩，详情标题与分组边缘保持对齐。
     val spacing = NanobotThemeDefaults.spacing
     // 按可用宽度选择布局，保证左边能扫描入口，右边仍能排下完整表单。
@@ -135,12 +132,6 @@ fun SettingsScreen(
     LaunchedEffect(refreshKey) {
         viewModel.refresh()
         viewModel.autoCheckAppUpdate()
-    }
-    LaunchedEffect(detailSection) {
-        // Settings 首页和详情页复用同一个 LazyColumn。若不在 section 切换时重置位置，
-        // 从已滚动到底部的首页进入详情页会继承旧 offset，首个分组甚至会被 TopAppBar 遮住。
-        // 使用列表原生状态回到顶部，避免为每个页面额外维护一套滚动容器或自定义导航壳。
-        listState.scrollToItem(0)
     }
     LaunchedEffect(viewModel) {
         viewModel.appUpdateEffects.collect { effect ->
@@ -217,72 +208,79 @@ fun SettingsScreen(
                     }
                 }
                 Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.TopCenter) {
-                    // 模型页拥有可无限增长的 Provider 目录，复用当前详情列表的视口和滚动状态。
-                    val modelItems = if (detailSection == SETTINGS_SECTION_MODELS) {
-                        modelSettingsContent(state, viewModel, appearance.showBrandLogos)
-                    } else {
-                        null
-                    }
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier.widthIn(max = SETTINGS_COLUMN_MAX_WIDTH).fillMaxSize(),
-                        contentPadding = PaddingValues(
-                            start = spacing.md,
-                            end = spacing.md,
-                            top = spacing.sm,
-                            bottom = spacing.xl,
-                        ),
-                    ) {
-                        if (twoPane) {
-                            item {
-                                Text(
-                                    text = localizedSettingsSectionTitle(detailSection),
-                                    style = MaterialTheme.typography.headlineMedium,
-                                    modifier = Modifier.padding(bottom = spacing.md).semantics { heading() },
-                                )
-                            }
+                    // 每个详情第一次打开从顶部开始，切回时恢复自己的列表状态。筛选词和对应结果的
+                    // 滚动位置一起保存，避免用筛选后的行号恢复到完整名单中的另一条会话。
+                    detailStates.SaveableStateProvider(detailSection) {
+                        val listState = rememberLazyListState()
+                        val shortcutQuery = rememberTextFieldState()
+                        // 模型页拥有可无限增长的 Provider 目录，复用当前详情列表的视口和滚动状态。
+                        val modelItems = if (detailSection == SETTINGS_SECTION_MODELS) {
+                            modelSettingsContent(state, viewModel, appearance.showBrandLogos)
+                        } else {
+                            null
                         }
-                        if (modelItems != null) {
-                            modelItems()
-                        } else if (detailSection == SETTINGS_SECTION_CONVERSATION_SHORTCUTS && conversationShortcuts != null) {
-                            conversationShortcutSettings(conversationShortcuts, shortcutQuery) { shortcutQuery = it }
-                        } else item(key = detailSection) {
-                            when (detailSection) {
-                                SETTINGS_SECTION_OVERVIEW -> home()
-                                SETTINGS_SECTION_APPEARANCE -> AppearancePage(appearance, viewModel)
-                                SETTINGS_SECTION_IMAGE ->
-                                    ImageGenerationPage(
-                                        state = state,
-                                        showBrandLogos = appearance.showBrandLogos,
-                                        onOpenProviders = { onSectionChange(SETTINGS_SECTION_MODELS) },
-                                        onSave = viewModel::updateImage,
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier.widthIn(max = SETTINGS_COLUMN_MAX_WIDTH).fillMaxSize(),
+                            contentPadding = PaddingValues(
+                                start = spacing.md,
+                                end = spacing.md,
+                                top = spacing.sm,
+                                bottom = spacing.xl,
+                            ),
+                        ) {
+                            // 详情标题在窄窗由顶栏承载，但保留相同的列表索引以兼容旋转后的滚动恢复。
+                            item(key = "settings-detail-heading") {
+                                if (twoPane) {
+                                    Text(
+                                        text = localizedSettingsSectionTitle(detailSection),
+                                        style = MaterialTheme.typography.headlineMedium,
+                                        modifier = Modifier.padding(bottom = spacing.md).semantics { heading() },
                                     )
-                                SETTINGS_SECTION_VOICE ->
-                                    TranscriptionPage(
+                                }
+                            }
+                            if (modelItems != null) {
+                                modelItems()
+                            } else if (detailSection == SETTINGS_SECTION_CONVERSATION_SHORTCUTS && conversationShortcuts != null) {
+                                conversationShortcutSettings(conversationShortcuts, shortcutQuery)
+                            } else item(key = detailSection) {
+                                when (detailSection) {
+                                    SETTINGS_SECTION_OVERVIEW -> home()
+                                    SETTINGS_SECTION_APPEARANCE -> AppearancePage(appearance, viewModel)
+                                    SETTINGS_SECTION_IMAGE ->
+                                        ImageGenerationPage(
+                                            state = state,
+                                            showBrandLogos = appearance.showBrandLogos,
+                                            onOpenProviders = { onSectionChange(SETTINGS_SECTION_MODELS) },
+                                            onSave = viewModel::updateImage,
+                                        )
+                                    SETTINGS_SECTION_VOICE ->
+                                        TranscriptionPage(
+                                            state = state,
+                                            showBrandLogos = appearance.showBrandLogos,
+                                            onOpenProviders = { onSectionChange(SETTINGS_SECTION_MODELS) },
+                                            onSave = viewModel::updateTranscription,
+                                        )
+                                    SETTINGS_SECTION_WEB ->
+                                        WebSearchPage(
+                                            state = state,
+                                            showBrandLogos = appearance.showBrandLogos,
+                                            onSave = viewModel::updateWebSearch,
+                                        )
+                                    SETTINGS_SECTION_SYSTEM -> GatewaySystemPage(
                                         state = state,
-                                        showBrandLogos = appearance.showBrandLogos,
-                                        onOpenProviders = { onSectionChange(SETTINGS_SECTION_MODELS) },
-                                        onSave = viewModel::updateTranscription,
+                                        viewModel = viewModel,
+                                        connectionStatus = connectionStatus,
+                                        networkAvailable = networkAvailable,
+                                        gatewayEndpoint = gatewayEndpoint,
+                                        onReconnect = onReconnect,
+                                        onReconfigureGateway = onReconfigureGateway,
+                                        reconfigurationInProgress = gatewayReconfigurationInProgress,
+                                        reconfigurationError = gatewayReconfigurationError,
+                                        reconfigurationSuccessGeneration = gatewayReconfigurationSuccessGeneration,
                                     )
-                                SETTINGS_SECTION_WEB ->
-                                    WebSearchPage(
-                                        state = state,
-                                        showBrandLogos = appearance.showBrandLogos,
-                                        onSave = viewModel::updateWebSearch,
-                                    )
-                                SETTINGS_SECTION_SYSTEM -> GatewaySystemPage(
-                                    state = state,
-                                    viewModel = viewModel,
-                                    connectionStatus = connectionStatus,
-                                    networkAvailable = networkAvailable,
-                                    gatewayEndpoint = gatewayEndpoint,
-                                    onReconnect = onReconnect,
-                                    onReconfigureGateway = onReconfigureGateway,
-                                    reconfigurationInProgress = gatewayReconfigurationInProgress,
-                                    reconfigurationError = gatewayReconfigurationError,
-                                    reconfigurationSuccessGeneration = gatewayReconfigurationSuccessGeneration,
-                                )
-                                SETTINGS_SECTION_SECURITY -> SecurityPage(state, viewModel)
+                                    SETTINGS_SECTION_SECURITY -> SecurityPage(state, viewModel)
+                                }
                             }
                         }
                     }

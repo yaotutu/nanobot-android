@@ -37,6 +37,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -138,6 +141,7 @@ internal fun MessageList(
     ) {
         if (state.hasMoreBefore) {
             item(key = "load-older") {
+                // 保持顶部单元的稳定键，重试时沿用原来的滚动位置和分页入口。
                 TextButton(
                     onClick = loadOlder,
                     enabled = !state.loadingOlder,
@@ -146,7 +150,11 @@ internal fun MessageList(
                     if (state.loadingOlder) {
                         CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                     } else {
-                        Text(stringResource(R.string.load_older))
+                        val label = if (state.olderPageFailed) R.string.load_older_failed_retry else R.string.load_older
+                        Text(
+                            text = stringResource(label),
+                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        )
                     }
                 }
             }

@@ -2,11 +2,13 @@ package com.nanobot.android.feature.chat.composer
 
 import com.nanobot.android.feature.chat.R
 import com.nanobot.android.feature.chat.media.ComposerAttachment
+import com.nanobot.android.feature.chat.media.FullScreenImagePreview
 import com.nanobot.android.feature.chat.model.NewTopicWorkspaceSelector
 import com.nanobot.android.feature.chat.ui.ChatScreen
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -36,10 +38,10 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FormatQuote
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -61,6 +63,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextOverflow
@@ -448,6 +451,12 @@ private fun ComposerAttachments(
     editable: Boolean,
     onRemove: (Int) -> Unit,
 ) {
+    // 预览跟随草稿中的同一个附件实例。继续编码其他附件时保留大图，切换草稿或移除它时立即关闭。
+    var previewAttachment by remember { mutableStateOf<ComposerAttachment?>(null) }
+    val activePreview = previewAttachment?.takeIf { selected -> attachments.any { it === selected } }
+    LaunchedEffect(previewAttachment, activePreview) {
+        if (activePreview == null) previewAttachment = null
+    }
     // 只统计已进入草稿的附件，仍在编码的文件由独立进度指示，避免把处理失败的文件算作待发送。
     val countLabel = pluralStringResource(R.plurals.composer_attachment_count, attachments.size, attachments.size)
     val foreground = MaterialTheme.colorScheme.onSurfaceVariant
@@ -475,32 +484,57 @@ private fun ComposerAttachments(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 attachments.forEachIndexed { index, attachment ->
-                    // 删除沿用草稿索引，文件名只用于展示。同名附件仍可分别删除，没有被省略的待发送项。
-                    AssistChip(
-                        onClick = { onRemove(index) },
-                        enabled = editable,
-                        label = {
-                            Text(
-                                text = attachment.name,
-                                modifier = Modifier.widthIn(max = 168.dp),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        },
-                        trailingIcon = {
-                            Icon(
-                                Icons.Rounded.Close,
-                                contentDescription = stringResource(R.string.remove_attachment),
-                                modifier = Modifier.size(16.dp),
-                            )
-                        },
-                    )
+                    val canPreview = attachment.outbound.dataUrl.startsWith("data:image/", ignoreCase = true)
+                    val previewAction = if (canPreview) {
+                        Modifier.clickable(role = Role.Button) { previewAttachment = attachment }
+                    } else Modifier
+                    Surface(
+                        shape = MaterialTheme.shapes.small,
+                        color = Color.Transparent,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Row(
+                                modifier = Modifier.heightIn(min = 48.dp)
+                                    .then(previewAction)
+                                    .padding(start = 12.dp, end = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                if (canPreview) {
+                                    Icon(Icons.Rounded.Image, null, Modifier.size(16.dp), tint = foreground)
+                                }
+                                Text(
+                                    text = attachment.name,
+                                    modifier = Modifier.widthIn(max = 168.dp),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.labelLarge,
+                                )
+                            }
+                            // 移除是独立触控区，沿用草稿索引，同名附件也能分别操作。
+                            IconButton(onClick = { onRemove(index) }, enabled = editable) {
+                                Icon(
+                                    Icons.Rounded.Close,
+                                    contentDescription = stringResource(R.string.remove_attachment),
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                        }
+                    }
                 }
             }
             if (encoding) {
                 CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
             }
         }
+    }
+    activePreview?.let { attachment ->
+        FullScreenImagePreview(
+            resolvedUrl = attachment.outbound.dataUrl,
+            name = attachment.name,
+            onDismiss = { previewAttachment = null },
+        )
     }
 }
 

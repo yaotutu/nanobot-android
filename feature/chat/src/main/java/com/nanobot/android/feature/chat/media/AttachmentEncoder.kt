@@ -8,6 +8,7 @@ import android.provider.OpenableColumns
 import android.util.Base64
 import com.nanobot.android.core.model.OutboundMedia
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
@@ -18,12 +19,27 @@ import kotlin.math.max
 
 interface AttachmentEncoding {
     suspend fun encode(uri: Uri, maxFileBytes: Long): ComposerAttachment
+
+    /** 编码失败或名额不足时尽力读取显示名。无法读取就由界面使用本地化的文件占位文案。 */
+    suspend fun displayName(uri: Uri): String? = null
 }
 
 @Singleton
 class AttachmentEncoder @Inject constructor(
     @param:ApplicationContext private val context: Context,
 ) : AttachmentEncoding {
+    override suspend fun displayName(uri: Uri): String? = withContext(Dispatchers.IO) {
+        try {
+            // 只读取系统选择器提供的显示名，错误提示不会回退到 URI、文件路径或内部异常内容。
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0)?.takeIf(String::isNotBlank) else null }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     override suspend fun encode(uri: Uri, maxFileBytes: Long): ComposerAttachment = withContext(Dispatchers.IO) {
         val resolver = context.contentResolver
         val metadata = resolver.query(
