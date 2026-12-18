@@ -40,5 +40,4 @@
         <item quantity="other">%d 個會話執行中</item>
     </plurals>
     <string name="conversation_shortcuts">會話快捷切換</string>
-    <string name="conversation_shortcuts_empty">暫無快捷會話</string>
 </resources>

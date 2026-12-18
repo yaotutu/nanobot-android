@@ -41,5 +41,4 @@
         <item quantity="other">%d conversaciones en curso</item>
     </plurals>
     <string name="conversation_shortcuts">Accesos rápidos a conversaciones</string>
-    <string name="conversation_shortcuts_empty">No hay accesos rápidos a conversaciones</string>
 </resources>

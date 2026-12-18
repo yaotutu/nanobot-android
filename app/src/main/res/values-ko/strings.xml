@@ -39,5 +39,4 @@
         <item quantity="other">실행 중인 대화 %d개</item>
     </plurals>
     <string name="conversation_shortcuts">대화 바로가기</string>
-    <string name="conversation_shortcuts_empty">대화 바로가기가 없습니다</string>
 </resources>

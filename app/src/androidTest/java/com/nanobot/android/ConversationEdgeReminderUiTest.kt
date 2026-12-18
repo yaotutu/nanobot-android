@@ -6,11 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -28,12 +24,13 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * 锁定右侧贴边提醒（形态 A：滑出卡片栈）的交互与视觉契约。
+ * 锁定右侧会话入口的尺寸过渡和交互契约。
  *
  * 测试仅使用本地合成会话条目，不会访问真实凭据、网络或 Gateway 数据：
  * - 单条未读点击把手后应先滑出摘要卡片而非直接抢跳；
@@ -70,7 +67,34 @@ class ConversationEdgeReminderUiTest {
 
         // 已存在的未读直接显示计数，启动时不补播旧预览。
         composeRule.onNodeWithTag("edge_reminder_preview_card").assertDoesNotExist()
-        composeRule.onNodeWithTag("edge_reminder_handle").assertIsDisplayed().performClick()
+        val handle = composeRule.onNodeWithTag("edge_reminder_handle").assertIsDisplayed()
+        val collapsedBounds = handle.fetchSemanticsNode().boundsInRoot
+        val card = composeRule.onNodeWithTag("edge_reminder_card_session-alpha")
+        // 暂停时钟检查展开中段，能捕捉先卸载把手再挂载整张卡片造成的尺寸跳变。
+        composeRule.mainClock.autoAdvance = false
+        try {
+            handle.performClick()
+            composeRule.mainClock.advanceTimeBy(120)
+            val movingBounds = card.fetchSemanticsNode().boundsInRoot
+            composeRule.mainClock.advanceTimeBy(320)
+            val expandedBounds = card.fetchSemanticsNode().boundsInRoot
+            assertEquals(collapsedBounds.height, movingBounds.height, 1f)
+            assertEquals(collapsedBounds.height, expandedBounds.height, 1f)
+            assertEquals(collapsedBounds.right, movingBounds.right, 1f)
+            assertEquals(collapsedBounds.right, expandedBounds.right, 1f)
+            assertTrue(movingBounds.width > collapsedBounds.width && movingBounds.width < expandedBounds.width)
+
+            // 反向收起也保留同一右缘与高度，结束后恢复原来的触控宽度。
+            composeRule.onNodeWithTag("edge_reminder_scrim").performClick()
+            composeRule.mainClock.advanceTimeBy(112)
+            val closingBounds = handle.fetchSemanticsNode().boundsInRoot
+            assertEquals(collapsedBounds.height, closingBounds.height, 1f)
+            assertEquals(collapsedBounds.right, closingBounds.right, 1f)
+            assertTrue(closingBounds.width > collapsedBounds.width && closingBounds.width < expandedBounds.width)
+        } finally {
+            composeRule.mainClock.autoAdvance = true
+        }
+        handle.assertIsDisplayed().performClick()
         composeRule.onNodeWithTag("edge_reminder_stack").assertIsDisplayed()
         composeRule.onNodeWithTag("edge_reminder_card_session-alpha")
             .assertIsDisplayed()
@@ -81,7 +105,7 @@ class ConversationEdgeReminderUiTest {
         assertEquals(0, composeRule.onAllNodesWithText("不应该出现的开场白", substring = true).fetchSemanticsNodes().size)
         assertEquals(0, composeRule.onAllNodesWithText("bypass-router", substring = true).fetchSemanticsNodes().size)
 
-        // 点击单条未读的把手只应滑出卡片栈供预览，不得直接跳离当前对话，也不得出现“收起”按钮。
+        // 展开单条未读只显示可选卡片，保留空白处和系统返回键两种收起路径。
         composeRule.runOnIdle { assertEquals(null, openedKey.get()) }
         composeRule.onAllNodesWithText("收起", substring = true).fetchSemanticsNodes().let {
             assertEquals(0, it.size)
@@ -100,7 +124,9 @@ class ConversationEdgeReminderUiTest {
                 preview = "正在整理改动说明",
                 pinned = false,
                 running = true,
+                unread = true,
                 workspaceName = "nanobot",
+                latestReply = "已整理版本动态",
             ),
             ConversationListItem(
                 key = "run-2",
@@ -125,6 +151,10 @@ class ConversationEdgeReminderUiTest {
         composeRule.onNodeWithTag("edge_reminder_stack").assertIsDisplayed()
         composeRule.onNodeWithText("上游最新提交与版本动态").assertIsDisplayed()
         composeRule.onNodeWithText("NanobotKT QA").assertIsDisplayed()
+        // 多条会话的后续行共享首行尺寸，防止单行和两行内容使用各自的高度。
+        val first = composeRule.onNodeWithTag("edge_reminder_card_run-1").fetchSemanticsNode().boundsInRoot
+        val second = composeRule.onNodeWithTag("edge_reminder_card_run-2").fetchSemanticsNode().boundsInRoot
+        assertEquals(first.height, second.height, 1f)
 
         // 点击卡片栈外空白遮罩区域应立即收起回右侧把手。
         composeRule.onNodeWithTag("edge_reminder_scrim").performClick()
@@ -181,12 +211,10 @@ class ConversationEdgeReminderUiTest {
             composeRule.onAllNodesWithTag("edge_reminder_stack").fetchSemanticsNodes().isEmpty()
         }
 
-        // 清空活动后，右侧入口仍可展开。
-        conversations = emptyList()
-        composeRule.onNodeWithTag("edge_reminder_handle").assertIsDisplayed().performClick()
-        // 展开空名单后没有任何操作按钮。设置入口只存在于独立设置页。
-        val stack = hasTestTag("edge_reminder_stack")
-        composeRule.onAllNodes(hasClickAction() and (stack or hasAnyAncestor(stack))).assertCountEquals(0)
+        // 所有运行状态结束且无其他会话可切换时，入口和旧遮罩一起消失。
+        composeRule.runOnIdle { conversations = emptyList() }
+        composeRule.onNodeWithTag("edge_reminder_handle").assertDoesNotExist()
+        composeRule.onNodeWithTag("edge_reminder_scrim").assertDoesNotExist()
     }
 
     @Test
@@ -213,8 +241,10 @@ class ConversationEdgeReminderUiTest {
             }
         }
 
-        // 观察建立后才追加未读，验证确实是本次抵达而不是首屏已有记录触发的预览。
+        // 空名单首屏只观察未读变化。首条未读到达后同时恢复胶囊和自动预览。
+        composeRule.onNodeWithTag("edge_reminder_handle").assertDoesNotExist()
         composeRule.runOnIdle { conversations = listOf(item) }
+        composeRule.onNodeWithTag("edge_reminder_handle").assertIsDisplayed()
         composeRule.onNodeWithTag("edge_reminder_preview_card")
             .assertIsDisplayed()
             .assertTextContains("NanobotKT QA", substring = true)
@@ -277,6 +307,17 @@ class ConversationEdgeReminderUiTest {
         composeRule.onNodeWithTag("edge_reminder_scrim").performClick()
         composeRule.runOnIdle { allowPreview = true }
         composeRule.onNodeWithTag("edge_reminder_preview_card").assertDoesNotExist()
+
+        // 最后一条未读从已展开名单移除时立即撤掉遮罩，之后重新有固定项也先保持收起。
+        composeRule.onNodeWithTag("edge_reminder_handle").performClick()
+        composeRule.onNodeWithTag("edge_reminder_card_arrival").assertIsDisplayed()
+        composeRule.runOnIdle { reminders = emptyList() }
+        composeRule.onNodeWithTag("edge_reminder_handle").assertDoesNotExist()
+        composeRule.onNodeWithTag("edge_reminder_stack").assertDoesNotExist()
+        composeRule.onNodeWithTag("edge_reminder_scrim").assertDoesNotExist()
+        composeRule.runOnIdle { shortcuts = listOf(fixed) }
+        composeRule.onNodeWithTag("edge_reminder_handle").assertIsDisplayed()
+        composeRule.onNodeWithTag("edge_reminder_stack").assertDoesNotExist()
     }
 
     @Test
