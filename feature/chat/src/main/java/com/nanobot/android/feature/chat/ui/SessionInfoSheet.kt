@@ -31,6 +31,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -47,6 +48,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
@@ -211,8 +213,8 @@ fun SessionInfoSheet(
         ) {
             Surface(
                 shape = MaterialTheme.shapes.extraLarge,
-                color = MaterialTheme.colorScheme.surface,
-                tonalElevation = 1.dp,
+                // 横屏详情和窄屏底部面板使用同一层中性背景，与聊天白色阅读面区分。
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
             ) {
                 Column(
                     Modifier.heightIn(max = 560.dp).padding(NanobotThemeDefaults.spacing.md),
@@ -248,8 +250,8 @@ fun SessionInfoSheet(
             onDismissRequest = onClose,
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             shape = MaterialTheme.shapes.extraLarge,
-            containerColor = MaterialTheme.colorScheme.surface,
-            tonalElevation = 1.dp,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            tonalElevation = 0.dp,
         ) {
             Column(
                 // 窄窗内键盘和大字体都会缩小可见区，滚动容器保留保存按钮和下方详情的访问。
@@ -375,6 +377,8 @@ private fun SessionDetailRow(
     valueDetail: String? = null,
 ) {
     ListItem(
+        // 详情行继承弹层背景，避免默认的列表底色在横屏分栏和竖屏面板内形成白色块。
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         modifier = Modifier
             .fillMaxWidth()
             .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier),

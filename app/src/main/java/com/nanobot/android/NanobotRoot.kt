@@ -41,6 +41,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -67,6 +68,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
@@ -75,6 +77,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -307,6 +310,19 @@ private fun ReadyRoot(
     val conversationQuery = rememberTextFieldState()
     val lifecycleOwner = LocalLifecycleOwner.current
     val sidebarSnackbar = remember { SnackbarHostState() }
+    val conversationNotice: @Composable (Modifier) -> Unit = { placement ->
+        SnackbarHost(hostState = sidebarSnackbar, modifier = placement) { data ->
+            // 保留提示文字和原操作，状态条使用与输入区和会话浮层相近的中性表面。
+            Snackbar(
+                snackbarData = data,
+                shape = MaterialTheme.shapes.large,
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                actionColor = MaterialTheme.colorScheme.primary,
+                dismissActionContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
     val gatewaySnackbar = remember { SnackbarHostState() }
     val gatewayErrorMessage = authState.error?.let { gatewayConfigurationErrorMessage(it) }
         ?: stringResource(R.string.gateway_unreachable)
@@ -484,8 +500,11 @@ private fun ReadyRoot(
                     Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerLow),
                 ) {
                     if (wideChat) {
+                        // 较窄双栏把更多宽度留给正文。标题随字号增宽，仍为四个 48dp 操作留出热区。
+                        val minimumWidth = with(LocalDensity.current) { (34.sp.toDp() + 224.dp).coerceIn(264.dp, 320.dp) }
+                        val paneWidth = (configuration.screenWidthDp.dp * 0.29f).coerceIn(minimumWidth, 320.dp)
                         Surface(
-                            modifier = Modifier.width(320.dp).fillMaxHeight(),
+                            modifier = Modifier.width(paneWidth).fillMaxHeight(),
                             color = conversationPaneColor,
                         ) {
                             // 系统栏边距只约束可交互内容；外层背景覆盖系统栏，避免上下出现断色。
@@ -537,6 +556,7 @@ private fun ReadyRoot(
                             conversationDrawer.dismissKeyboard()
                             appViewModel.openSettings(SETTINGS_SECTION_SYSTEM)
                         },
+                        bottomNotice = { conversationNotice(Modifier.fillMaxWidth()) },
                     )
                 }
                 AppDestination.SETTINGS -> SettingsScreen(
@@ -593,19 +613,19 @@ private fun ReadyRoot(
                     modifier = Modifier.fillMaxSize(),
                 )
             }
-            // 顶部和底部 Snackbar 需分别避开状态栏与导航栏/软键盘区域，避免边缘提示被遮挡。
+            // 连接异常仍可在全局提示。聊天中的会话和更新通知由阅读列承载，切到设置时仍能看到业务反馈。
             SnackbarHost(
                 hostState = gatewaySnackbar,
                 modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(16.dp),
             )
-            SnackbarHost(
-                hostState = sidebarSnackbar,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .imePadding()
-                    .padding(16.dp),
-            )
+            if (destination != AppDestination.CHAT) {
+                conversationNotice(
+                    Modifier.align(Alignment.BottomCenter).widthIn(max = 560.dp).fillMaxWidth()
+                        .navigationBarsPadding()
+                        .imePadding()
+                        .padding(16.dp),
+                )
+            }
         }
     }
 }

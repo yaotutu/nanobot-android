@@ -234,8 +234,9 @@ fun SettingsScreen(
                                 if (twoPane) {
                                     Text(
                                         text = localizedSettingsSectionTitle(detailSection),
-                                        style = MaterialTheme.typography.headlineMedium,
-                                        modifier = Modifier.padding(bottom = spacing.md).semantics { heading() },
+                                        // 详情标题和首个分组共用左边线，字级接近顶栏并缩短进入表单前的留白。
+                                        style = MaterialTheme.typography.headlineSmall,
+                                        modifier = Modifier.padding(bottom = spacing.sm).semantics { heading() },
                                     )
                                 }
                             }
@@ -246,7 +247,7 @@ fun SettingsScreen(
                             } else item(key = detailSection) {
                                 when (detailSection) {
                                     SETTINGS_SECTION_OVERVIEW -> home()
-                                    SETTINGS_SECTION_APPEARANCE -> AppearancePage(appearance, viewModel)
+                                    SETTINGS_SECTION_APPEARANCE -> AppearancePage(appearance, viewModel, valuesOnEnd = twoPane)
                                     SETTINGS_SECTION_IMAGE ->
                                         ImageGenerationPage(
                                             state = state,

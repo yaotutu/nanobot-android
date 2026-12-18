@@ -231,7 +231,7 @@ internal fun currentActivityForRecord(
 /**
  * 计算相邻时间轴单元之间的层级间距。
  *
- * 用户消息开启新回合，轮间留 20dp；同一回合的提问、过程摘要和回答用更紧的间距。
+ * 用户消息开启新回合，轮间留 24dp；同一回合的提问、过程摘要和回答用更紧的间距。
  * 这种规则比全列表统一 16dp 更能表达“一个回合是一个整体”。
  */
 private fun timelineItemTopSpacing(
@@ -243,7 +243,7 @@ private fun timelineItemTopSpacing(
         // 回合间距大于回合内部，让短问题和紧随其后的回复也能被扫读为一组。
         current is ChatTimelineItem.UserMessage -> 24.dp
         current is ChatTimelineItem.Marker || previous is ChatTimelineItem.Marker -> 16.dp
-        previous is ChatTimelineItem.UserMessage -> 4.dp
+        previous is ChatTimelineItem.UserMessage -> 8.dp
         previous is ChatTimelineItem.AgentActivity && current is ChatTimelineItem.AssistantMessage -> 8.dp
         previous is ChatTimelineItem.AssistantMessage && current is ChatTimelineItem.AgentActivity -> 8.dp
         else -> 12.dp

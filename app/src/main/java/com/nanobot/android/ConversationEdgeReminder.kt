@@ -174,7 +174,8 @@ internal fun ConversationEdgeReminder(
         MaterialTheme.colorScheme.surfaceContainerHigh
     }
     val borderColor = MaterialTheme.colorScheme.outlineVariant
-    val shadowElevation = if (isLightSurface) 6.dp else 4.dp
+    // 胶囊和展开名单共用较轻的投影，贴边时保留轮廓，阅读区不出现浓重阴影。
+    val shadowElevation = if (isLightSurface) 4.dp else 3.dp
     val scrimColor = Color.Black.copy(alpha = if (isLightSurface) 0.08f else 0.24f)
 
     val typography = MaterialTheme.typography

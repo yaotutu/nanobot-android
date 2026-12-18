@@ -46,7 +46,11 @@ import com.nanobot.android.core.persistence.UserPreferences
 
 /** 单选项首页显示当前值，说明与全部选项在原生弹窗中呈现，减少常驻控件占用。 */
 @Composable
-internal fun AppearancePage(preferences: UserPreferences, viewModel: SettingsViewModel) {
+internal fun AppearancePage(
+    preferences: UserPreferences,
+    viewModel: SettingsViewModel,
+    valuesOnEnd: Boolean,
+) {
     SettingsGroup(stringResource(R.string.settings_group_interface)) {
         // 直接显示保存的偏好。即使系统当前为深色，「跟随系统」也仍是独立的选项。
         val themeChoices = listOf(ThemePreference.SYSTEM, ThemePreference.LIGHT, ThemePreference.DARK)
@@ -60,6 +64,7 @@ internal fun AppearancePage(preferences: UserPreferences, viewModel: SettingsVie
                 stringResource(R.string.settings_theme_dark),
             ),
             selectedIndex = themeChoices.indexOf(preferences.theme),
+            valueOnEnd = valuesOnEnd,
             onSelect = { viewModel.setTheme(themeChoices[it]) },
         )
         // 旧系统无法生成动态色板，不提供无效开关。支持时可独立于浅色、深色切换。
@@ -74,7 +79,7 @@ internal fun AppearancePage(preferences: UserPreferences, viewModel: SettingsVie
             )
         }
         CardDivider()
-        LanguagePreference(preferences.languageTag, viewModel::setLanguage)
+        LanguagePreference(preferences.languageTag, valuesOnEnd, viewModel::setLanguage)
         CardDivider()
         // 整个应用共用的主题、语言和密度集中在界面分组。
         AppearanceChoice(
@@ -86,6 +91,7 @@ internal fun AppearancePage(preferences: UserPreferences, viewModel: SettingsVie
                 stringResource(R.string.settings_density_compact),
             ),
             selectedIndex = if (preferences.density == DensityPreference.COMPACT) 1 else 0,
+            valueOnEnd = valuesOnEnd,
             onSelect = {
                 viewModel.setDensity(if (it == 0) DensityPreference.COMFORTABLE else DensityPreference.COMPACT)
             },
@@ -113,6 +119,7 @@ internal fun AppearancePage(preferences: UserPreferences, viewModel: SettingsVie
                 stringResource(R.string.settings_activity_expanded),
             ),
             selectedIndex = if (preferences.showActivityDetails) 1 else 0,
+            valueOnEnd = valuesOnEnd,
             onSelect = { viewModel.activity(it == 1) },
         )
         CardDivider()
@@ -127,6 +134,7 @@ internal fun AppearancePage(preferences: UserPreferences, viewModel: SettingsVie
                 stringResource(R.string.settings_file_edit_collapsed_diff),
             ),
             selectedIndex = fileEditModes.indexOf(preferences.fileEditDisplay),
+            valueOnEnd = valuesOnEnd,
             onSelect = { viewModel.fileEdits(fileEditModes[it]) },
         )
         CardDivider()
@@ -141,7 +149,7 @@ internal fun AppearancePage(preferences: UserPreferences, viewModel: SettingsVie
 }
 
 @Composable
-private fun LanguagePreference(languageTag: String?, onChange: (String?) -> Unit) {
+private fun LanguagePreference(languageTag: String?, valueOnEnd: Boolean, onChange: (String?) -> Unit) {
     // null 表示跟随系统；旧版本留下未知语言标签时仍回退到系统语言。
     val languages = listOf(
         null to stringResource(R.string.settings_language_system_default),
@@ -162,6 +170,7 @@ private fun LanguagePreference(languageTag: String?, onChange: (String?) -> Unit
         description = stringResource(R.string.settings_language_summary),
         choices = languages.map { it.second },
         selectedIndex = languages.indexOfFirst { it.first == languageTag }.coerceAtLeast(0),
+        valueOnEnd = valueOnEnd,
         onSelect = { onChange(languages[it].first) },
     )
 }
@@ -173,10 +182,19 @@ private fun AppearanceChoice(
     description: String,
     choices: List<String>,
     selectedIndex: Int,
+    valueOnEnd: Boolean,
     onSelect: (Int) -> Unit,
 ) {
     var open by rememberSaveable { mutableStateOf(false) }
-    SettingsRow(icon = icon, title = title, subtitle = choices[selectedIndex], onClick = { open = true })
+    val selectedValue = choices[selectedIndex]
+    // 双栏把当前值与箭头放在同一条线，单栏把值放在标题下，为窄窗和长文案留出完整行宽。
+    SettingsRow(
+        icon = icon,
+        title = title,
+        subtitle = selectedValue.takeUnless { valueOnEnd },
+        value = selectedValue.takeIf { valueOnEnd },
+        onClick = { open = true },
+    )
     if (open) {
         AlertDialog(
             onDismissRequest = { open = false },

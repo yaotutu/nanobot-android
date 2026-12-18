@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -122,6 +123,7 @@ fun ChatScreen(
     onLatestSessionRevealed: () -> Unit = {},
     networkAvailable: Boolean = true,
     onOpenConnectionSettings: (() -> Unit)? = null,
+    bottomNotice: @Composable () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val composer by viewModel.composer.collectAsStateWithLifecycle()
@@ -545,6 +547,17 @@ fun ChatScreen(
                     }
                 },
             )
+        }
+
+        // 提示属于阅读列的底部布局，与输入区各自占位。输入区负责避让键盘；仅加载期间由提示补系统栏间距。
+        Box(
+            Modifier.align(Alignment.CenterHorizontally)
+                .widthIn(max = if (hero) NEW_TOPIC_COMPOSER_MAX_WIDTH else CHAT_COLUMN_MAX_WIDTH)
+                .fillMaxWidth()
+                .padding(horizontal = spacing.md)
+                .then(if (state.loading) Modifier.navigationBarsPadding() else Modifier),
+        ) {
+            bottomNotice()
         }
 
         if (!state.loading) {

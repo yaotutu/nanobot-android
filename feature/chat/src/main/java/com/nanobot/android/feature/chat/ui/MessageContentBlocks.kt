@@ -164,11 +164,11 @@ internal fun UserTimelineMessage(
                                             shape = UserBubbleShape,
                                         )
                                     } else {
-                                        // 常态使用清透中性 1dp 细描边，对齐 WebUI .user-message-surface 轮廓感。
+                                        // 常态的边界由中性色面和浅描边共同表达，避免与底部的投影叠成双层轮廓。
                                         Modifier.border(
                                             width = 1.dp,
                                             color = MaterialTheme.colorScheme.outlineVariant.copy(
-                                                alpha = if (isLightSurface) 0.80f else 0.60f,
+                                                alpha = if (isLightSurface) 0.48f else 0.45f,
                                             ),
                                             shape = UserBubbleShape,
                                         )
@@ -177,11 +177,7 @@ internal fun UserTimelineMessage(
                         shape = UserBubbleShape,
                         color = bubbleColor,
                         tonalElevation = 0.dp,
-                        shadowElevation = when {
-                            highlighted -> 2.dp
-                            isLightSurface -> 1.dp
-                            else -> 0.dp
-                        },
+                        shadowElevation = if (highlighted) 2.dp else 0.dp,
                     ) {
                         Column(
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),

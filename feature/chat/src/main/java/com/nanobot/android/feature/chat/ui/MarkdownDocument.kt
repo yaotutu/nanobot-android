@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -52,7 +53,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -598,12 +598,18 @@ private fun MarkdownImage(block: MarkdownBlock.Image, resolvedUrl: String) {
     // 正文图片的备用描述与附件一致，缺少 alt 时仍可用读屏找到预览入口。
     val description = block.alt.ifBlank { stringResource(R.string.media_image) }
     Surface(
-        modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp).clip(MaterialTheme.shapes.medium),
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        onClick = { if (!failed) previewOpen = true },
+        // 缩略图保留原始比例和完整画面，不随宽屏阅读列无限放大；小图仍保留 48dp 点击区域。
+        modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp, maxWidth = 340.dp, maxHeight = 224.dp),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        enabled = !failed,
+        onClick = { previewOpen = true },
     ) {
         if (failed) {
-            Box(modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp), contentAlignment = Alignment.Center) {
+            Box(
+                modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(12.dp),
+                contentAlignment = Alignment.Center,
+            ) {
                 Text(
                     text = block.alt.ifBlank { stringResource(R.string.media_image_load_failed) },
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -613,8 +619,7 @@ private fun MarkdownImage(block: MarkdownBlock.Image, resolvedUrl: String) {
             AsyncImage(
                 model = resolvedUrl,
                 contentDescription = description,
-                modifier = Modifier.fillMaxWidth(),
-                contentScale = ContentScale.FillWidth,
+                contentScale = ContentScale.Fit,
                 onError = { failed = true },
             )
         }

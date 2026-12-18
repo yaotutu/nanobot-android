@@ -233,8 +233,9 @@ internal fun AttachmentMenuButton(
                 Surface(
                     shape = MaterialTheme.shapes.large,
                     color = MaterialTheme.colorScheme.surfaceContainer,
-                    tonalElevation = 3.dp,
-                    shadowElevation = 6.dp,
+                    // 贴近输入区的小菜单沿用轻量浮层的高度，避免重阴影压过正在阅读的消息。
+                    tonalElevation = 1.dp,
+                    shadowElevation = 4.dp,
                 ) {
                     Column(
                         // 菜单项会填满父容器；先限定弹层宽度再按内容测量，避免 Popup 继承整屏宽度。

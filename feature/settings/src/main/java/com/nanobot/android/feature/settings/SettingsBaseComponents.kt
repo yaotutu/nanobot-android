@@ -116,7 +116,8 @@ internal fun SettingsRow(
             { NanobotStatusLabel(label = label, tone = tone, showContainer = false) }
         },
         selected = selected,
-        selectedSurfaceColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        // 选中导航行与会话侧栏共用次级容器色，页面卡片继续使用低阶表面。
+        selectedSurfaceColor = MaterialTheme.colorScheme.secondaryContainer,
         onClick = onClick,
         leadingContent = {
             if (!leadingProvider.isNullOrBlank()) {
