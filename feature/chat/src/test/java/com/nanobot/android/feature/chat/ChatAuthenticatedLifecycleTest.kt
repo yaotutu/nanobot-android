@@ -1,6 +1,6 @@
 package com.nanobot.android.feature.chat
 
-import com.nanobot.android.core.model.BootstrapResponse
+import com.nanobot.android.feature.chat.data.DefaultChatRepository
 import com.nanobot.android.core.model.GatewayRuntimeSnapshot
 import com.nanobot.android.core.model.GatewayRuntimeSnapshotProvider
 import com.nanobot.android.core.model.IngressLimitsProvider
@@ -14,6 +14,9 @@ import com.nanobot.android.core.workspace.WorkspaceAccessProvider
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -118,6 +121,19 @@ class ChatAuthenticatedLifecycleTest {
     }
 
     @Test
+    fun `first catalog snapshot includes the model from the same load`() = runBlocking {
+        server.dispatcher = catalogDispatcher(skillName = "android")
+        // 在加载前订阅，并在第一次 StateFlow 更新时立即读取，避免合流掩盖分两次发布的中间态。
+        val firstCatalog = async(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
+            repository.state.first { it.skills.isNotEmpty() }
+        }
+
+        repository.onAuthenticated(sessionEpoch = 7)
+
+        assertEquals("qa-preset", withTimeout(5_000) { firstCatalog.await() }.model.activePreset)
+    }
+
+    @Test
     fun `reset invalidates late catalog response and relogin reloads catalogs`() = runBlocking {
         val firstRequestStarted = CountDownLatch(1)
         val releaseFirstResponse = CountDownLatch(1)
@@ -166,7 +182,7 @@ class ChatAuthenticatedLifecycleTest {
                 jsonResponse("""{"skills":[{"name":"$skillName","available":true}]}""")
             "/api/settings/cli-apps" -> jsonResponse("""{"apps":[]}""")
             "/api/settings/mcp-presets" -> jsonResponse("""{"presets":[]}""")
-            "/api/settings" -> jsonResponse("{}")
+            "/api/settings" -> jsonResponse("""{"agent":{"model_preset":"qa-preset"}}""")
             else -> MockResponse().setResponseCode(404)
         }
 

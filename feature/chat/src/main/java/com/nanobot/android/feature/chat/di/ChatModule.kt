@@ -1,7 +1,7 @@
 package com.nanobot.android.feature.chat.di
 
 import com.nanobot.android.feature.chat.ChatRepository
-import com.nanobot.android.feature.chat.DefaultChatRepository
+import com.nanobot.android.feature.chat.data.DefaultChatRepository
 import com.nanobot.android.feature.chat.media.AttachmentEncoder
 import com.nanobot.android.feature.chat.media.AttachmentEncoding
 import com.nanobot.android.feature.chat.media.NativeVoiceRecorder

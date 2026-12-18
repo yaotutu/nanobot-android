@@ -9,6 +9,19 @@ import org.junit.Test
 
 class SidebarSortingTest {
     @Test
+    fun archivedSessionsAreSelectableOnlyWhenTheSidebarAllowsThem() {
+        val active = chat("active")
+        val archived = chat("archived").copy(archived = true)
+        val hidden = state(SidebarSortMode.UPDATED_DESC)
+        val shown = hidden.copy(sidebar = hidden.sidebar.copy(view = hidden.sidebar.view.copy(showArchived = true)))
+        val sessions = listOf(archived, active)
+
+        // 导航回退与当前会话标题都应跳过隐藏的归档项，恢复显示后才重新允许选中。
+        assertEquals(listOf(active), sessions.filter(hidden::isSelectableSession))
+        assertEquals(sessions, sessions.filter(shown::isSelectableSession))
+    }
+
+    @Test
     fun updatedDescendingUsesCreatedAtFallbackAndKeepsMissingTimesLast() {
         val sessions = listOf(
             chat("missing"),

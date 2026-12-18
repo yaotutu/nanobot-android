@@ -1,8 +1,17 @@
 package com.nanobot.android
 
+import com.nanobot.android.navigation.AppDestination
+import com.nanobot.android.navigation.RootUiState
+import com.nanobot.android.navigation.SessionSelection
+import com.nanobot.android.navigation.clearGatewayScopedSelection
+import com.nanobot.android.navigation.navigateBackState
+import com.nanobot.android.navigation.readRootUiState
+import com.nanobot.android.navigation.reconcileSessionSelection
+import com.nanobot.android.navigation.writeRootUiState
 import com.nanobot.android.widget.resolveWidgetConversation
 import com.nanobot.android.widget.WidgetOpenResult
 import com.nanobot.android.feature.sidebar.sortSidebarSessions
+import com.nanobot.android.feature.sidebar.isSelectableSession
 import com.nanobot.android.feature.sidebar.SidebarUiState
 import com.nanobot.android.feature.chat.ChatViewModel
 import com.nanobot.android.core.model.ChatSummary
@@ -46,39 +55,6 @@ import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 
-internal data class SessionSelection(
-    val selectedKey: String?,
-    val draftingNewTopic: Boolean,
-)
-
-internal fun reconcileSessionSelection(
-    visibleKeys: List<String>,
-    selectedKey: String?,
-    draftingNewTopic: Boolean,
-    sidebarLoaded: Boolean = false,
-): SessionSelection {
-    if (draftingNewTopic) {
-        val createdSessionVisible = selectedKey != null && selectedKey in visibleKeys
-        return SessionSelection(
-            selectedKey = selectedKey,
-            draftingNewTopic = !createdSessionVisible,
-        )
-    }
-
-    // 远端或缓存尚未提供列表时保留上次选择，等第一份快照再判断该会话是否存在。
-    if (!sidebarLoaded && visibleKeys.isEmpty() && selectedKey != null) {
-        return SessionSelection(selectedKey = selectedKey, draftingNewTopic = false)
-    }
-
-    val validSelection = selectedKey?.takeIf { it in visibleKeys }
-    return SessionSelection(
-        selectedKey = validSelection ?: visibleKeys.firstOrNull(),
-        draftingNewTopic = false,
-    )
-}
-
-internal enum class AppDestination { CHAT, SETTINGS }
-
 /** 根界面只消费连接提示所需的两个值，聊天增量和传输内部错误不会驱动页面刷新。 */
 internal data class GatewayConnectionUiState(val status: TransportStatus, val networkAvailable: Boolean)
 
@@ -107,79 +83,6 @@ internal fun GatewayReconfigurationUiState.afterGatewayReconfiguration(
         submitting = false,
         error = result.error,
     )
-}
-
-internal data class RootUiState(
-    val selectedKey: String? = null,
-    val destination: AppDestination = AppDestination.CHAT,
-    val draftingNewTopic: Boolean = false,
-    val settingsSection: String = SETTINGS_SECTION_OVERVIEW,
-    /**
-     * 当前非聊天页面的返回目标。
-     *
-     * Settings Home 打开的独立 feature 页面需要回到 Settings，而聊天页的模型快捷入口
-     * 需要直接回到 Chat。把来源写入 SavedStateHandle，保证系统回收进程后返回行为不漂移。
-     */
-    val returnDestination: AppDestination = AppDestination.CHAT,
-)
-
-/** Gateway 切换只清除服务端作用域的会话选择，保留用户所在 Settings 页面。 */
-internal fun RootUiState.clearGatewayScopedSelection(): RootUiState = copy(
-    selectedKey = null,
-    draftingNewTopic = false,
-)
-
-private const val ROOT_SELECTED_KEY = "root.selectedKey"
-private const val ROOT_DESTINATION = "root.destination"
-private const val ROOT_DRAFTING_NEW_TOPIC = "root.draftingNewTopic"
-private const val ROOT_SETTINGS_SECTION = "root.settingsSection"
-private const val ROOT_RETURN_DESTINATION = "root.returnDestination"
-
-internal fun SavedStateHandle.readRootUiState(): RootUiState {
-    val savedDestination = get<String>(ROOT_DESTINATION)
-    val retiredSettingsChild =
-        savedDestination in setOf("WORKSPACES", "APPS", "SKILLS", "AUTOMATIONS", "CHANNELS", "SECURITY")
-    // 升级后仍可能恢复旧任务栈。管理页面回到设置首页；旧会话列表回到保有原选择的聊天。
-    val destination = if (retiredSettingsChild || savedDestination == AppDestination.SETTINGS.name) {
-        AppDestination.SETTINGS
-    } else {
-        AppDestination.CHAT
-    }
-    val settingsSection = if (retiredSettingsChild) SETTINGS_SECTION_OVERVIEW else
-        get<String>(ROOT_SETTINGS_SECTION)?.takeIf(String::isNotBlank) ?: SETTINGS_SECTION_OVERVIEW
-    val returnDestination = if (!retiredSettingsChild && get<String>(ROOT_RETURN_DESTINATION) == AppDestination.SETTINGS.name) {
-        AppDestination.SETTINGS
-    } else {
-        AppDestination.CHAT
-    }
-
-    return RootUiState(
-        selectedKey = get(ROOT_SELECTED_KEY),
-        destination = destination,
-        draftingNewTopic = get<Boolean>(ROOT_DRAFTING_NEW_TOPIC) ?: false,
-        settingsSection = settingsSection,
-        returnDestination = returnDestination,
-    )
-}
-
-/**
- * 计算根页面返回状态，保持实现为纯函数，便于锁定进程恢复后的导航语义。
- *
- * - Settings 内部详情以 Settings 自身作为 returnDestination，第一次返回只回首页；
- * - 从 Chat 直接打开的设置详情以 Chat 为来源，不额外经过 Settings Home。
- */
-internal fun RootUiState.navigateBackState(skipSettingsOverview: Boolean = false): RootUiState = when {
-    destination == AppDestination.CHAT -> this
-    !skipSettingsOverview && returnDestination == AppDestination.SETTINGS ->
-        copy(
-            settingsSection = SETTINGS_SECTION_OVERVIEW,
-            returnDestination = AppDestination.CHAT,
-        )
-    else ->
-        copy(
-            destination = AppDestination.CHAT,
-            returnDestination = AppDestination.CHAT,
-        )
 }
 
 /**
@@ -231,14 +134,6 @@ internal fun RootUiState.restorePersistedSelectionIfCurrent(
 /** profileId 与 sessionEpoch 共同定义一次可恢复的本地身份边界。 */
 private fun AuthState.matchesReadySession(expected: AuthState.Ready): Boolean =
     this is AuthState.Ready && sessionEpoch == expected.sessionEpoch && profileId == expected.profileId
-
-private fun SavedStateHandle.writeRootUiState(value: RootUiState) {
-    this[ROOT_SELECTED_KEY] = value.selectedKey
-    this[ROOT_DESTINATION] = value.destination.name
-    this[ROOT_DRAFTING_NEW_TOPIC] = value.draftingNewTopic
-    this[ROOT_SETTINGS_SECTION] = value.settingsSection
-    this[ROOT_RETURN_DESTINATION] = value.returnDestination.name
-}
 
 @HiltViewModel
 class AppViewModel @Inject constructor(
@@ -549,7 +444,7 @@ class AppViewModel @Inject constructor(
             combine(authState, gatewayLifecycle.sidebarState, restoredSidebarEpoch) { auth, sidebar, restored ->
                 Triple(auth, sidebar, restored)
             },
-            rootUiState.map { SessionSelection(it.selectedKey, it.draftingNewTopic) }.distinctUntilChanged(),
+            rootUiState.map { it.sessionSelection }.distinctUntilChanged(),
             pendingWidgetConversation,
             created,
         ) { context, _, _, creation -> context to creation }.collect { (context, creation) ->
@@ -592,9 +487,8 @@ class AppViewModel @Inject constructor(
             null -> Unit
         }
 
-        val visible = sortSidebarSessions(sidebar.sessions, sidebar).filter {
-            sidebar.sidebar.view.showArchived || !it.archived
-        }
+        // 和根界面采用同一归档规则，避免恢复或回退时绑定到聊天页不会显示的会话。
+        val visible = sortSidebarSessions(sidebar.sessions, sidebar).filter(sidebar::isSelectableSession)
         val current = rootUiState.value
         val selection = reconcileSessionSelection(
             visible.map(ChatSummary::key), current.selectedKey, current.draftingNewTopic, sidebar.loaded,
@@ -660,27 +554,28 @@ class AppViewModel @Inject constructor(
         persistSelection: Boolean = true,
         transform: RootUiState.() -> RootUiState,
     ) {
-        val updated = mutableRootUiState.value.transform()
-        if (updated == mutableRootUiState.value) return
+        val previous = mutableRootUiState.value
+        val updated = previous.transform()
+        if (updated == previous) return
         mutableRootUiState.value = updated
         savedStateHandle.writeRootUiState(updated)
-        val profileId = (authState.value as? AuthState.Ready)?.profileId
-        if (persistSelection && profileId != null && !updated.draftingNewTopic) {
-            val expectedGeneration = selectionPersistenceGeneration.get()
-            viewModelScope.launch {
-                selectionPersistenceMutex.withLock {
-                    val currentProfileId = (authState.value as? AuthState.Ready)?.profileId
-                    if (
-                        selectionPersistenceGeneration.get() == expectedGeneration &&
-                        currentProfileId == profileId
-                    ) {
-                        try {
-                            gatewayLifecycle.saveSessionSelection(profileId, updated.selectedKey)
-                        } catch (error: CancellationException) {
-                            throw error
-                        } catch (_: Exception) {
-                            // 最近选择只是启动加速元数据；写入失败不能影响当前会话，但协程取消必须透传。
-                        }
+        // SavedStateHandle 保存完整任务栈；Room 只记录稳定会话选择，作用域清理和恢复由调用方另行处理。
+        if (!persistSelection || !updated.sessionSelection.shouldPersistAfter(previous.sessionSelection)) return
+        val profileId = (authState.value as? AuthState.Ready)?.profileId ?: return
+        val expectedGeneration = selectionPersistenceGeneration.get()
+        viewModelScope.launch {
+            selectionPersistenceMutex.withLock {
+                val currentProfileId = (authState.value as? AuthState.Ready)?.profileId
+                if (
+                    selectionPersistenceGeneration.get() == expectedGeneration &&
+                    currentProfileId == profileId
+                ) {
+                    try {
+                        gatewayLifecycle.saveSessionSelection(profileId, updated.selectedKey)
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (_: Exception) {
+                        // 最近选择只是启动加速元数据；写入失败不能影响当前会话，但协程取消必须透传。
                     }
                 }
             }

@@ -24,6 +24,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.nanobot.android.core.designsystem.NanobotRowDivider
 
+/** Gateway 指定受影响的分区时，只在对应设置页提示重启。 */
+internal fun SettingsUiState.restartPendingFor(vararg sections: String): Boolean {
+    val settings = payload ?: return false
+    if (!settings.requiresRestart) return false
+    val required = settings.restartRequiredSections.orEmpty().map(String::lowercase)
+    return required.isEmpty() || sections.any { it.lowercase() in required }
+}
+
 /** 保存状态、分段选择、开关与通用间距组件。 */
 @Composable
 internal fun SettingsSaveFooter(
@@ -147,4 +155,15 @@ internal fun shortPath(
     if (path.isNullOrBlank()) return emptyLabel
     if (path.length <= 30) return path
     return "…${path.takeLast(28)}"
+}
+
+/** Gateway 未提供某项能力时，使用各设置页共用的不可用说明。 */
+@Composable
+internal fun UnavailableSettingsPage(title: String) {
+    SettingsGroup(title) {
+        PreferenceBlock(
+            title = "Unavailable",
+            description = "This gateway did not expose this settings section.",
+        )
+    }
 }

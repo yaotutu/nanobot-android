@@ -1,5 +1,6 @@
 package com.nanobot.android
 
+import com.nanobot.android.navigation.AppDestination
 import com.nanobot.android.core.designsystem.supportsNanobotPanes
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
@@ -32,6 +33,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Button
+import androidx.compose.material3.DrawerState
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
@@ -97,6 +99,7 @@ import com.nanobot.android.feature.sidebar.ConversationListDrawerContent
 import com.nanobot.android.feature.sidebar.sidebarItems
 import com.nanobot.android.feature.sidebar.sortSidebarSessions
 import com.nanobot.android.feature.sidebar.displayTitle
+import com.nanobot.android.feature.sidebar.isSelectableSession
 import com.nanobot.android.feature.settings.SETTINGS_SECTION_MODELS
 import com.nanobot.android.feature.settings.SETTINGS_SECTION_SYSTEM
 import com.nanobot.android.feature.settings.AppUpdateStatus
@@ -106,6 +109,7 @@ import com.nanobot.android.feature.settings.SettingsScreen
 import com.nanobot.android.feature.settings.SettingsViewModel
 import com.nanobot.android.widget.WidgetOpenResult
 import com.nanobot.android.feature.sidebar.SidebarViewModel
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import com.nanobot.android.core.designsystem.R as DesignR
@@ -341,78 +345,9 @@ private fun ReadyRoot(
     }
 
     val canUseDrawer = destination == AppDestination.CHAT && !wideChat
-    // 抽屉只属于窄屏聊天。离开该布局时丢弃旧锚点与展开状态，返回时重新从关闭状态开始。
-    val drawerState = key(canUseDrawer) { rememberDrawerState(DrawerValue.Closed) }
-    val drawerScope = rememberCoroutineScope()
-    val focusManager = LocalFocusManager.current
-    val keyboard = LocalSoftwareKeyboardController.current
-    val drawerView = LocalView.current
-    val activity = LocalActivity.current
-    val dismissIme: () -> Unit = {
-        // Drawer 与聊天共用同一个窗口。打开面板本身不会让 Compose 结束输入连接，
-        // 显式释放原焦点并请求收起键盘，之后侧栏搜索仍可通过自己的输入框重新打开 IME。
-        focusManager.clearFocus()
-        val window = (drawerView.context as? android.app.Activity)?.window
-        if (window != null) {
-            // IME 尚在展开时，直接更新窗口的 inset 可见性请求，避免旧输入连接的 show 覆盖收起。
-            WindowCompat.getInsetsController(window, drawerView).hide(WindowInsetsCompat.Type.ime())
-        } else {
-            keyboard?.hide()
-        }
-    }
-    val openDrawer: () -> Unit = {
-        dismissIme()
-        drawerScope.launch { drawerState.open() }
-    }
-    val closeDrawer: () -> Unit = {
-        dismissIme()
-        drawerScope.launch { drawerState.close() }
-    }
-    LaunchedEffect(drawerState) {
-        // 抽屉自带遮罩点击和滑动关闭，不走页面的 closeDrawer 回调。只处理后续关闭目标，
-        // 避免初次渲染或布局切换时把仍在编辑的输入框清焦点。
-        snapshotFlow { drawerState.targetValue }.drop(1).collect { target ->
-            if (target == DrawerValue.Closed) dismissIme()
-        }
-    }
-    BackHandler(enabled = canUseDrawer && drawerState.isOpen, onBack = closeDrawer)
-
-    DisposableEffect(activity, authState.sessionEpoch, chatViewModel) {
-        onDispose {
-            // 折叠、展开或旋转会重建 Activity，但会复用 ChatViewModel。保留同一身份的草稿和
-            // 队列绑定，避免新界面拿到已清空的会话；真正离开已认证界面时仍按原流程清理。
-            if (activity?.isChangingConfigurations != true) chatViewModel.clearChatScope()
-        }
-    }
-
-    DisposableEffect(lifecycleOwner, chatViewModel, destination) {
-        // 设置页与后台暂停新的自动出队；已经提交的发送仍由队列等待回执。
-        fun updateChatVisibility() {
-            chatViewModel.setChatVisible(
-                destination == AppDestination.CHAT &&
-                    lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED),
-            )
-        }
-        val observer = LifecycleEventObserver { _, _ -> updateChatVisibility() }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        updateChatVisibility()
-        onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
-            chatViewModel.setChatVisible(false)
-        }
-    }
-
-    DisposableEffect(lifecycleOwner, chatViewModel) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) {
-                // ReadyRoot 不会因锁屏自动离开 Composition，Activity-scoped ChatViewModel 也不会
-                // onCleared；必须把 STOP 明确传入 Chat，确保后台不继续持有麦克风。
-                chatViewModel.onAppBackgrounded()
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
+    val conversationDrawer = rememberConversationDrawer(canUseDrawer)
+    val drawerState = conversationDrawer.state
+    ObserveChatLifecycle(chatViewModel, authState.sessionEpoch, isChatPage = destination == AppDestination.CHAT)
 
     LaunchedEffect(authState.connection, gatewayErrorMessage, retryLabel) {
         // 离线只影响云端同步能力，不替换 Root 或清空缓存。使用独立 SnackbarHost 提供明确
@@ -438,10 +373,10 @@ private fun ReadyRoot(
     }
     val context = LocalContext.current
     LaunchedEffect(appViewModel, chatViewModel) { appViewModel.coordinateChat(chatViewModel) }
-    LaunchedEffect(appViewModel, canUseDrawer) {
+    LaunchedEffect(appViewModel, conversationDrawer) {
         appViewModel.widgetEffects.collect { result ->
             when (result) {
-                WidgetOpenResult.OPEN -> if (canUseDrawer) closeDrawer() else dismissIme()
+                WidgetOpenResult.OPEN -> conversationDrawer.close()
                 WidgetOpenResult.UNAVAILABLE ->
                     android.widget.Toast.makeText(context, R.string.widget_unavailable, android.widget.Toast.LENGTH_SHORT).show()
                 WidgetOpenResult.WAIT -> Unit
@@ -449,7 +384,7 @@ private fun ReadyRoot(
         }
     }
     val selected = sortedSessions.firstOrNull {
-        it.key == selectedKey && (sidebar.sidebar.view.showArchived || !it.archived)
+        it.key == selectedKey && sidebar.isSelectableSession(it)
     }
     // 新会话的候选 Workspace 只来自用户已经拥有的会话元数据；同一路径在多个会话中出现时
     // 只保留一个选项，避免把会话数量误当成 Workspace 数量。
@@ -509,26 +444,15 @@ private fun ReadyRoot(
             queryState = conversationQuery,
             containerColor = conversationPaneColor,
             onSelect = { item ->
-                if (wideChat) dismissIme() else closeDrawer()
+                conversationDrawer.close()
                 revealLatestSessionKey = null
                 appViewModel.selectSession(item.key)
             },
             onNewTopic = {
-                if (wideChat) dismissIme() else closeDrawer()
+                conversationDrawer.close()
                 requestNewConversation()
             },
-            onOpenSettings = {
-                dismissIme()
-                if (wideChat) {
-                    appViewModel.openSettings()
-                } else {
-                    // 等抽屉合上再切页。切页会移除 Drawer 的布局锚点，提前切换会让返回时恢复打开状态。
-                    drawerScope.launch {
-                        drawerState.close()
-                        appViewModel.openSettings()
-                    }
-                }
-            },
+            onOpenSettings = { conversationDrawer.close { appViewModel.openSettings() } },
             onTogglePinned = sidebarViewModel::togglePinned,
             onRename = { item, title -> sidebarViewModel.rename(item.key, title) },
             onArchive = sidebarViewModel::toggleArchived,
@@ -588,7 +512,7 @@ private fun ReadyRoot(
                         revealLatestSessionKey = revealLatestSessionKey,
                         onLatestSessionRevealed = { revealLatestSessionKey = null },
                         title = selected?.displayTitle(sidebar) ?: stringResource(R.string.new_topic),
-                        onOpenDrawer = openDrawer.takeIf { canUseDrawer },
+                        onOpenDrawer = if (canUseDrawer) conversationDrawer::open else null,
                         conversationRenamePending = selected?.key in sidebar.pendingKeys,
                         onRenameConversation = { key, title ->
                             if (sidebar.sessions.any { it.key == key }) sidebarViewModel.rename(key, title)
@@ -606,7 +530,7 @@ private fun ReadyRoot(
                         networkAvailable = gatewayConnection.networkAvailable,
                         onOpenConnectionSettings = {
                             // 沿用从聊天直达设置详情的返回来源，排障返回后仍保留当前会话和草稿。
-                            dismissIme()
+                            conversationDrawer.dismissKeyboard()
                             appViewModel.openSettings(SETTINGS_SECTION_SYSTEM)
                         },
                     )
@@ -654,7 +578,7 @@ private fun ReadyRoot(
                         drawerTarget = drawerState.targetValue,
                     ),
                     onOpen = { key ->
-                        dismissIme()
+                        conversationDrawer.dismissKeyboard()
                         // 普通快捷项按既有会话选择恢复阅读位置；原提醒项仍定位到对应的新活动。
                         revealLatestSessionKey = key.takeIf { target -> reminderItems.any { it.key == target } }
                         appViewModel.selectSession(key)
@@ -675,6 +599,96 @@ private fun ReadyRoot(
                     .imePadding()
                     .padding(16.dp),
             )
+        }
+    }
+}
+
+/**
+ * 抽屉的动画与焦点都属于当前窗口。根页面通过打开、关闭和关闭后跳转来调用它，
+ * 宽屏常驻会话栏沿用同一套收键盘规则。
+ */
+private class ConversationDrawer(
+    val state: DrawerState,
+    private val available: Boolean,
+    private val scope: CoroutineScope,
+    val dismissKeyboard: () -> Unit,
+) {
+    fun open() {
+        dismissKeyboard()
+        scope.launch { state.open() }
+    }
+
+    fun close(onClosed: () -> Unit = {}) {
+        dismissKeyboard()
+        if (available) {
+            // 抽屉合上后才切换设置页，避免切页先移除布局锚点导致返回时抽屉仍然打开。
+            scope.launch {
+                state.close()
+                onClosed()
+            }
+        } else {
+            onClosed()
+        }
+    }
+}
+
+@Composable
+private fun rememberConversationDrawer(available: Boolean): ConversationDrawer {
+    // 离开窄屏聊天布局时丢弃旧锚点与展开状态，回到该布局时从关闭开始。
+    val state = key(available) { rememberDrawerState(DrawerValue.Closed) }
+    val scope = rememberCoroutineScope()
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val view = LocalView.current
+    val drawer = remember(state, available, scope, focusManager, keyboard, view) {
+        ConversationDrawer(state, available, scope) {
+            // 抽屉与聊天共用窗口，先释放输入连接。直接请求隐藏当前窗口的 IME，
+            // 避免旧输入连接在动画过程中再次打开键盘；侧栏搜索仍可自行取得焦点。
+            focusManager.clearFocus()
+            val window = (view.context as? android.app.Activity)?.window
+            if (window != null) {
+                WindowCompat.getInsetsController(window, view).hide(WindowInsetsCompat.Type.ime())
+            } else {
+                keyboard?.hide()
+            }
+        }
+    }
+    LaunchedEffect(drawer) {
+        // 遮罩点击与滑动关闭由 Material 处理。跳过初始目标值，避免初次布局误清聊天输入焦点。
+        snapshotFlow { state.targetValue }.drop(1).collect { target ->
+            if (target == DrawerValue.Closed) drawer.dismissKeyboard()
+        }
+    }
+    BackHandler(enabled = available && state.isOpen) { drawer.close() }
+    return drawer
+}
+
+/** 同一处绑定聊天前后台、自动出队和录音，保留 Activity 配置变化时的会话草稿。 */
+@Composable
+private fun ObserveChatLifecycle(chat: ChatViewModel, sessionEpoch: Long, isChatPage: Boolean) {
+    val activity = LocalActivity.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(activity, sessionEpoch, chat) {
+        onDispose {
+            // 旋转会复用 ChatViewModel，只有真正离开当前认证界面时才清理草稿与队列绑定。
+            if (activity?.isChangingConfigurations != true) chat.clearChatScope()
+        }
+    }
+    DisposableEffect(lifecycle, chat, isChatPage) {
+        fun updateVisibility() {
+            // 设置页与后台暂停新的自动出队，在途发送仍由队列核对回执。
+            chat.setChatVisible(isChatPage && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+        }
+        val observer = LifecycleEventObserver { _, event ->
+            updateVisibility()
+            // 进入后台不会卸载聊天界面，显式释放录音资源以免继续持有麦克风。
+            if (event == Lifecycle.Event.ON_STOP) chat.onAppBackgrounded()
+        }
+        lifecycle.addObserver(observer)
+        updateVisibility()
+        onDispose {
+            lifecycle.removeObserver(observer)
+            chat.setChatVisible(false)
         }
     }
 }

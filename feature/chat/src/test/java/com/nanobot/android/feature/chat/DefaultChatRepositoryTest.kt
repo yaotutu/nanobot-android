@@ -1,5 +1,6 @@
 package com.nanobot.android.feature.chat
 
+import com.nanobot.android.feature.chat.data.DefaultChatRepository
 import com.nanobot.android.feature.chat.timeline.ChatTimelineItem
 import com.nanobot.android.feature.chat.timeline.buildChatTimelineItems
 import com.nanobot.android.core.model.GatewayProfileProvider
@@ -30,13 +31,17 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.OkHttpClient
@@ -61,6 +66,8 @@ class DefaultChatRepositoryTest {
     private lateinit var httpClient: OkHttpClient
     private lateinit var transport: NanobotTransport
     private lateinit var currentRepository: DefaultChatRepository
+    private val modelCommands = Channel<JsonObject>(Channel.UNLIMITED)
+    private val modelCommandSocket = CompletableDeferred<WebSocket>()
     private val json = Json {
         ignoreUnknownKeys = true
         explicitNulls = false
@@ -423,6 +430,66 @@ class DefaultChatRepositoryTest {
         delay(100)
         assertTrue(repository.state.value.messages.isEmpty())
         assertNull(cache.threads["profile-a" to sessionKey])
+    }
+
+    @Test
+    fun `model command targets the session that started it and ignores failure after switching away`() = runBlocking {
+        val socket = connectModelCommandSocket()
+        val repository = newRepository()
+        repository.openSession("websocket:a", "a", modelPreset = "original-a")
+        val switchSession = async(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
+            // 在 pending 首次发布时立即切会话，稳定复现展示状态写入与读取命令目标之间的交错。
+            repository.state.first { it.model.pendingPreset == "fast" }
+            repository.openSession("websocket:b", "b", modelPreset = "original-b")
+        }
+        val change = async { runCatching { repository.changeModelPreset("fast") } }
+        val frame = receiveModelCommand()
+
+        switchSession.await()
+        assertEquals("a", frame.getValue("chat_id").jsonPrimitive.content)
+        assertEquals("/model fast", frame.getValue("content").jsonPrimitive.content)
+        assertNull(repository.state.value.model.pendingPreset)
+        replyToModelCommand(socket, frame, failed = true)
+        assertTrue(withTimeout(ASYNC_STATE_TIMEOUT_MS) { change.await() }.isFailure)
+        assertEquals("original-b", repository.state.value.model.activePreset)
+        assertNull(repository.state.value.model.error)
+    }
+
+    @Test
+    fun `late model failure cannot clear a new request after reopening the same session`() = runBlocking {
+        val socket = connectModelCommandSocket()
+        val repository = newRepository()
+        repository.openSession("websocket:a", "a", modelPreset = "original-a")
+        val old = async { runCatching { repository.changeModelPreset("old") } }
+        val oldFrame = receiveModelCommand()
+
+        // A → B → A 时 key/chatId 恢复原值，只有打开代次能区分两次请求。
+        repository.openSession("websocket:b", "b", modelPreset = "original-b")
+        repository.openSession("websocket:a", "a", modelPreset = "original-a")
+        val current = async { repository.changeModelPreset("current") }
+        val currentFrame = receiveModelCommand()
+        replyToModelCommand(socket, oldFrame, failed = true)
+        assertTrue(withTimeout(ASYNC_STATE_TIMEOUT_MS) { old.await() }.isFailure)
+        assertEquals("current", repository.state.value.model.pendingPreset)
+        assertNull(repository.state.value.model.error)
+
+        replyToModelCommand(socket, currentFrame, failed = false)
+        withTimeout(ASYNC_STATE_TIMEOUT_MS) { current.await() }
+        assertEquals("current", repository.state.value.model.activePreset)
+        assertNull(repository.state.value.model.pendingPreset)
+    }
+
+    @Test
+    fun `new topic preset stays local until there is a chat id`() = runBlocking {
+        val repository = newRepository()
+        repository.startNewTopic()
+
+        // 无远端会话时直接记录草稿选择，不会等待 Socket 或注册在途命令。
+        repository.changeModelPreset("draft-preset")
+        assertEquals("draft-preset", repository.state.value.model.activePreset)
+        assertNull(repository.state.value.model.pendingPreset)
+        repository.openSession("websocket:a", "a", modelPreset = "session-preset")
+        assertEquals("session-preset", repository.state.value.model.activePreset)
     }
 
     @Test
@@ -1603,6 +1670,56 @@ class DefaultChatRepositoryTest {
         // 全模块测试同时编译/执行时，宿主机线程调度偶尔会超过原来的 3 秒；这里放宽的是测试夹具上限，
         // 断言仍然等待同一个精确状态，不通过 delay 或重试掩盖生产状态机错误。
         withTimeout(ASYNC_STATE_TIMEOUT_MS) { currentRepository.state.first(predicate) }
+
+    /** 测试按真实 Socket 帧分开接收和回复，由各用例控制回执与会话切换的顺序。 */
+    private suspend fun connectModelCommandSocket(): WebSocket {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.requestUrl?.encodedPath == "/ws" -> MockResponse().withWebSocketUpgrade(
+                    object : WebSocketListener() {
+                        override fun onOpen(webSocket: WebSocket, response: okhttp3.Response) {
+                            modelCommandSocket.complete(webSocket)
+                        }
+
+                        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                            // MockWebServer 回应关闭握手，避免测试结束时仍等待这个 Socket。
+                            webSocket.close(code, reason)
+                        }
+
+                        override fun onMessage(webSocket: WebSocket, text: String) {
+                            val frame = json.parseToJsonElement(text).jsonObject
+                            if (frame["type"]?.jsonPrimitive?.content == "message") {
+                                modelCommands.trySend(frame)
+                            }
+                        }
+                    },
+                )
+                request.requestUrl?.encodedPath?.endsWith("/webui-thread") == true ->
+                    jsonResponse("""{"schemaVersion":1,"messages":[]}""")
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        transport.connect()
+        return withTimeout(ASYNC_STATE_TIMEOUT_MS) {
+            transport.state.first { it.status == TransportStatus.OPEN }
+            modelCommandSocket.await()
+        }
+    }
+
+    private suspend fun receiveModelCommand(): JsonObject =
+        withTimeout(ASYNC_STATE_TIMEOUT_MS) { modelCommands.receive() }
+
+    private fun replyToModelCommand(socket: WebSocket, frame: JsonObject, failed: Boolean) {
+        // 回执沿用发送帧的会话与回合标识，避免测试把别的请求意外认成这一笔。
+        val chatId = frame.getValue("chat_id")
+        val turnId = frame.getValue("turn_id")
+        val reply = if (failed) {
+            """{"event":"error","chat_id":$chatId,"turn_id":$turnId,"detail":"test_rejection"}"""
+        } else {
+            """{"event":"message","chat_id":$chatId,"turn_id":$turnId,"text":"ok"}"""
+        }
+        assertTrue(socket.send(reply))
+    }
 
     private fun threadDispatcher(response: (RecordedRequest) -> MockResponse): Dispatcher =
         object : Dispatcher() {

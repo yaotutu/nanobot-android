@@ -1,0 +1,92 @@
+package com.nanobot.android.navigation
+
+import androidx.lifecycle.SavedStateHandle
+import com.nanobot.android.feature.settings.SETTINGS_SECTION_OVERVIEW
+
+/** 根页面标识也写入已保存的任务栈，旧标识由读取逻辑兼容。 */
+internal enum class AppDestination { CHAT, SETTINGS }
+
+/** 根导航负责页面返回和任务栈恢复；认证范围与 Room 写入顺序由 AppViewModel 协调。 */
+internal data class RootUiState(
+    val selectedKey: String? = null,
+    val destination: AppDestination = AppDestination.CHAT,
+    val draftingNewTopic: Boolean = false,
+    val settingsSection: String = SETTINGS_SECTION_OVERVIEW,
+    /**
+     * 当前非聊天页面的返回目标。
+     *
+     * Settings Home 打开的独立 feature 页面需要回到 Settings，而聊天页的模型快捷入口
+     * 需要直接回到 Chat。把来源写入 SavedStateHandle，保证系统回收进程后返回行为不漂移。
+     */
+    val returnDestination: AppDestination = AppDestination.CHAT,
+) {
+    val sessionSelection: SessionSelection
+        get() = SessionSelection(selectedKey, draftingNewTopic)
+}
+
+/** Gateway 切换只清除服务端作用域的会话选择，保留用户所在 Settings 页面。 */
+internal fun RootUiState.clearGatewayScopedSelection(): RootUiState = copy(
+    selectedKey = null,
+    draftingNewTopic = false,
+)
+
+private const val ROOT_SELECTED_KEY = "root.selectedKey"
+private const val ROOT_DESTINATION = "root.destination"
+private const val ROOT_DRAFTING_NEW_TOPIC = "root.draftingNewTopic"
+private const val ROOT_SETTINGS_SECTION = "root.settingsSection"
+private const val ROOT_RETURN_DESTINATION = "root.returnDestination"
+
+internal fun SavedStateHandle.readRootUiState(): RootUiState {
+    val savedDestination = get<String>(ROOT_DESTINATION)
+    val retiredSettingsChild =
+        savedDestination in setOf("WORKSPACES", "APPS", "SKILLS", "AUTOMATIONS", "CHANNELS", "SECURITY")
+    // 升级后仍可能恢复旧任务栈。管理页面回到设置首页；旧会话列表回到保有原选择的聊天。
+    val destination = if (retiredSettingsChild || savedDestination == AppDestination.SETTINGS.name) {
+        AppDestination.SETTINGS
+    } else {
+        AppDestination.CHAT
+    }
+    val settingsSection = if (retiredSettingsChild) SETTINGS_SECTION_OVERVIEW else
+        get<String>(ROOT_SETTINGS_SECTION)?.takeIf(String::isNotBlank) ?: SETTINGS_SECTION_OVERVIEW
+    val returnDestination = if (!retiredSettingsChild && get<String>(ROOT_RETURN_DESTINATION) == AppDestination.SETTINGS.name) {
+        AppDestination.SETTINGS
+    } else {
+        AppDestination.CHAT
+    }
+
+    return RootUiState(
+        selectedKey = get(ROOT_SELECTED_KEY),
+        destination = destination,
+        draftingNewTopic = get<Boolean>(ROOT_DRAFTING_NEW_TOPIC) ?: false,
+        settingsSection = settingsSection,
+        returnDestination = returnDestination,
+    )
+}
+
+/**
+ * 计算根页面返回状态，保持实现为纯函数，便于锁定进程恢复后的导航语义。
+ *
+ * - Settings 内部详情以 Settings 自身作为 returnDestination，第一次返回只回首页；
+ * - 从 Chat 直接打开的设置详情以 Chat 为来源，不额外经过 Settings Home。
+ */
+internal fun RootUiState.navigateBackState(skipSettingsOverview: Boolean = false): RootUiState = when {
+    destination == AppDestination.CHAT -> this
+    !skipSettingsOverview && returnDestination == AppDestination.SETTINGS ->
+        copy(
+            settingsSection = SETTINGS_SECTION_OVERVIEW,
+            returnDestination = AppDestination.CHAT,
+        )
+    else ->
+        copy(
+            destination = AppDestination.CHAT,
+            returnDestination = AppDestination.CHAT,
+        )
+}
+
+internal fun SavedStateHandle.writeRootUiState(value: RootUiState) {
+    this[ROOT_SELECTED_KEY] = value.selectedKey
+    this[ROOT_DESTINATION] = value.destination.name
+    this[ROOT_DRAFTING_NEW_TOPIC] = value.draftingNewTopic
+    this[ROOT_SETTINGS_SECTION] = value.settingsSection
+    this[ROOT_RETURN_DESTINATION] = value.returnDestination.name
+}

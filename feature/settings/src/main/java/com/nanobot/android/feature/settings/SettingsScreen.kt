@@ -73,22 +73,6 @@ internal val settingsSections =
     )
 
 /**
- * Gateway 当前接受的图片宽高比和尺寸枚举。
- *
- * 这些值属于 ImageGenerationPage 的接口边界而不是首页导航状态；统一设置页重构只移动入口，
- * 不能删除原有表单依赖的合法值集合，否则已保存值将无法继续编辑。
- */
-internal val IMAGE_ASPECT_RATIOS = listOf("1:1", "3:4", "9:16", "4:3", "16:9", "3:2", "2:3", "21:9")
-internal val IMAGE_SIZES = listOf("1K", "2K", "4K", "1024x1024", "1536x1024", "1024x1536")
-
-internal fun SettingsUiState.restartPendingFor(vararg sections: String): Boolean {
-    val settings = payload ?: return false
-    if (!settings.requiresRestart) return false
-    val required = settings.restartRequiredSections.orEmpty().map(String::lowercase)
-    return required.isEmpty() || sections.any { it.lowercase() in required }
-}
-
-/**
  * Settings 统一控制中心。
  *
  * Settings feature 只渲染首页和自身拥有的配置页面；Apps、Skills、Automations 等兄弟
@@ -286,7 +270,7 @@ fun SettingsScreen(
                                         showBrandLogos = appearance.showBrandLogos,
                                         onSave = viewModel::updateWebSearch,
                                     )
-                                SETTINGS_SECTION_SYSTEM -> SystemPage(
+                                SETTINGS_SECTION_SYSTEM -> GatewaySystemPage(
                                     state = state,
                                     viewModel = viewModel,
                                     connectionStatus = connectionStatus,

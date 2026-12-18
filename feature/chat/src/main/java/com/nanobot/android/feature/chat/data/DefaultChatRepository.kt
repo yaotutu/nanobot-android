@@ -1,7 +1,16 @@
-package com.nanobot.android.feature.chat
+package com.nanobot.android.feature.chat.data
 
+import com.nanobot.android.feature.chat.ChatCreation
+import com.nanobot.android.feature.chat.ChatRepository
+import com.nanobot.android.feature.chat.ChatSendOptions
+import com.nanobot.android.feature.chat.ChatSendOutcome
+import com.nanobot.android.feature.chat.ChatSessionGuard
+import com.nanobot.android.feature.chat.ChatUiState
+import com.nanobot.android.feature.chat.QueueInspection
+import com.nanobot.android.feature.chat.StopTurnRequest
+import com.nanobot.android.feature.chat.isChannelHistory
+import com.nanobot.android.feature.chat.matchesSession
 import com.nanobot.android.feature.chat.composer.Composer
-import com.nanobot.android.feature.chat.data.ComposerCatalogLoader
 import com.nanobot.android.feature.chat.media.ChatFilePreviewLoader
 import com.nanobot.android.feature.chat.model.ChatModelSelection
 import com.nanobot.android.feature.chat.model.LocalModelSelection
@@ -13,7 +22,6 @@ import com.nanobot.android.feature.chat.timeline.ChatSessionLoader
 import com.nanobot.android.feature.chat.timeline.ChatTimelineState
 import com.nanobot.android.feature.chat.timeline.ThreadRefreshCoordinator
 import com.nanobot.android.feature.chat.timeline.CanonicalRefreshResult
-import com.nanobot.android.feature.chat.data.OutgoingChatMessage
 import com.nanobot.android.feature.chat.timeline.LocalOutgoingMessage
 import com.nanobot.android.feature.chat.timeline.LocalDeliveryState
 import com.nanobot.android.feature.chat.timeline.ChatTimelineMetadata
@@ -53,7 +61,6 @@ import com.nanobot.android.core.transport.TransportState
 import com.nanobot.android.core.transport.TransportStatus
 import com.nanobot.android.core.workspace.WorkspaceAccessProvider
 import java.util.UUID
-import java.util.concurrent.atomic.AtomicLong
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.jsonObject
@@ -82,6 +89,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 private const val MAX_HANDLED_ACCEPTANCE_FAILURES = 64
 
+/** 聊天数据入口负责把 Gateway、缓存和实时事件写入当前会话；上层只依赖 ChatRepository。 */
 @Singleton
 class DefaultChatRepository @Inject constructor(
     private val api: GatewayApiClient,
@@ -116,7 +124,7 @@ class DefaultChatRepository @Inject constructor(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutableState = MutableStateFlow(ChatUiState())
     /**
-     * canonical、optimistic、stream fold 与其 StateFlow 投影必须作为一个事务串行修改。
+     * 规范历史、乐观消息、实时片段与其 StateFlow 投影必须串行修改；认证目录的提交与清理也共享此锁。
      *
      * Repository 同时接收主线程操作、HTTP 回调和 WebSocket 事件；只依赖 session guard 不能阻止
      * 同一会话内的 read-copy-write 交错。使用一把窄范围 JVM 锁即可建立单写入者，不引入 Actor 框架，
@@ -146,14 +154,10 @@ class DefaultChatRepository @Inject constructor(
     private var turnModelName: String? = null
     override val state: StateFlow<ChatUiState> = mutableState.asStateFlow()
     /**
-     * 认证生命周期只保护 Composer 目录请求，不取代聊天会话自身的 sessionKey/chatId guard。
-     *
-     * AppViewModel、logout 清理和 IO 回调可能位于不同线程，因此这里用锁协调 Job 引用与加载结果，
-     * 再用原子代次阻止已经无法及时取消的 HTTP 响应写回新账号状态。
+     * Composer 目录的代次、Job 和加载结果由 timelineWriterLock 一并保护。先在锁外执行 HTTP，
+     * 再在持锁时核对代次并提交，避免退出登录刚清空状态就被旧响应写回。
      */
-    private val authenticatedLifecycleLock = Any()
-    private val composerCatalogGeneration = AtomicLong(0L)
-    @Volatile
+    private var composerCatalogGeneration = 0L
     private var authenticatedSessionEpoch: Long? = null
     private var composerCatalogLoaded = false
     private var composerCatalogJob: Job? = null
@@ -222,7 +226,7 @@ class DefaultChatRepository @Inject constructor(
         if (sessionAtActivation != null) scope.launch { refreshCanonical() }
         val generation: Long
         val job: Job
-        synchronized(authenticatedLifecycleLock) {
+        synchronized(timelineWriterLock) {
             val sameSession = authenticatedSessionEpoch == sessionEpoch
             if (sameSession && (composerCatalogLoaded || composerCatalogJob?.isActive == true)) return
 
@@ -231,14 +235,14 @@ class DefaultChatRepository @Inject constructor(
             authenticatedSessionEpoch = sessionEpoch
             composerCatalogLoaded = false
             composerCatalogJob?.cancel()
-            generation = composerCatalogGeneration.incrementAndGet()
+            generation = ++composerCatalogGeneration
             job = scope.launch(start = CoroutineStart.LAZY) {
                 var completed = false
                 try {
                     completed = refreshComposerCatalogs(sessionEpoch, generation)
                 } finally {
-                    synchronized(authenticatedLifecycleLock) {
-                        if (isCurrentAuthenticatedSession(sessionEpoch, generation)) {
+                    synchronized(timelineWriterLock) {
+                        if (isCurrentAuthenticatedSessionLocked(sessionEpoch, generation)) {
                             composerCatalogLoaded = completed
                             composerCatalogJob = null
                         }
@@ -263,20 +267,18 @@ class DefaultChatRepository @Inject constructor(
         synchronized(networkActivationLock) {
             networkReady = false
         }
-        synchronized(authenticatedLifecycleLock) {
+        synchronized(timelineWriterLock) {
+            // 提升认证代次和清空界面状态必须一起完成，旧目录只能在 reset 之前发布或在之后被拒绝。
             authenticatedSessionEpoch = null
             composerCatalogLoaded = false
-            composerCatalogGeneration.incrementAndGet()
+            composerCatalogGeneration++
             composerCatalogJob?.cancel()
             composerCatalogJob = null
-        }
-        // 否则下一次登录可能短暂复用上一个账号的聊天内容。
-        activeSessionModelPreset = null
-        localModelSelection = null
-        runtimeModelName = null
-        turnModelName = null
-        modelSettings = null
-        synchronized(timelineWriterLock) {
+            activeSessionModelPreset = null
+            localModelSelection = null
+            runtimeModelName = null
+            turnModelName = null
+            modelSettings = null
             clearTimelineLocked()
             mutableState.value = ChatUiState()
         }
@@ -284,10 +286,11 @@ class DefaultChatRepository @Inject constructor(
 
     override fun startNewTopic(workspaceScope: WorkspaceScope?) {
         filePreviewLoader.invalidate()
-        val catalogs = mutableState.value
-        activeSessionModelPreset = null
-        turnModelName = null
         synchronized(timelineWriterLock) {
+            // 切换新主题时沿用锁内最新的目录，避免刚加载成功的命令被旧会话快照覆盖。
+            val catalogs = mutableState.value
+            activeSessionModelPreset = null
+            turnModelName = null
             clearTimelineLocked()
             mutableState.value = ChatUiState(
                 limits = limitsProvider.currentIngressLimits(),
@@ -441,26 +444,40 @@ class DefaultChatRepository @Inject constructor(
 
     override suspend fun changeModelPreset(name: String) {
         val preset = name.trim()
-        if (preset.isEmpty() || preset == mutableState.value.model.activePreset) return
-        val previous = localModelSelection
-        val scopeKey = mutableState.value.sessionKey ?: NEW_TOPIC_MODEL_SCOPE
-        localModelSelection = LocalModelSelection(scopeKey, preset)
-        publishModelSelection(pendingPreset = preset, error = null)
-        try {
-            mutableState.value.chatId?.let { chatId ->
-                transport.sendSystemCommand(chatId, "/model $preset", timeoutMs = 5_000)
+        val (chatId, generation) = synchronized(timelineWriterLock) {
+            val current = mutableState.value
+            // 每次打开的会话只允许一笔模型切换。没有远端会话时，只更新新话题的本地选择。
+            if (preset.isEmpty() || preset == current.model.activePreset || current.model.pendingPreset != null) return
+            val target = current.chatId
+            if (target == null) {
+                localModelSelection = LocalModelSelection(NEW_TOPIC_MODEL_SCOPE, preset)
+                publishModelSelection { it.copy(pendingPreset = null, error = null) }
+                return
             }
-            publishModelSelection(pendingPreset = null, error = null)
-        } catch (error: CancellationException) {
-            localModelSelection = previous
-            publishModelSelection(pendingPreset = null, error = null)
-            throw error
+
+            // 先捕获目标与打开代次，再发布 pending。状态订阅者即使立即切会话也不能改写命令去向。
+            val requestGeneration = cacheRestoreGeneration
+            publishModelSelection { it.copy(pendingPreset = preset, error = null) }
+            target to requestGeneration
+        }
+        try {
+            transport.sendSystemCommand(chatId, "/model $preset", timeoutMs = 5_000)
+            synchronized(timelineWriterLock) {
+                // 即使 A → B → A 后 ID 相同，回执仍属于旧的一次打开，交由会话目录更新元数据。
+                if (cacheRestoreGeneration != generation) return
+                val scopeKey = mutableState.value.sessionKey ?: NEW_TOPIC_MODEL_SCOPE
+                localModelSelection = LocalModelSelection(scopeKey, preset)
+                publishModelSelection { it.copy(pendingPreset = null, error = null) }
+            }
         } catch (error: Exception) {
-            localModelSelection = previous
-            publishModelSelection(
-                pendingPreset = null,
-                error = error.message ?: "model_preset_change_failed",
-            )
+            synchronized(timelineWriterLock) {
+                if (cacheRestoreGeneration == generation) {
+                    // 确认前沿用原模型，所以失败只结束本次等待。协程取消不产生界面错误。
+                    val message = if (error is CancellationException) null
+                    else error.message ?: "model_preset_change_failed"
+                    publishModelSelection { it.copy(pendingPreset = null, error = message) }
+                }
+            }
             throw error
         }
     }
@@ -912,16 +929,13 @@ class DefaultChatRepository @Inject constructor(
     override fun resolveMediaUrl(url: String): String = api.resolveUrl(url)
 
     override fun clearError() {
-        mutableState.value = mutableState.value.copy(
-            error = null,
-            model = mutableState.value.model.copy(error = null),
-        )
+        // 清掉错误时保留刚发布的模型等待状态和会话身份。
+        mutableState.update { current -> current.copy(error = null, model = current.model.copy(error = null)) }
     }
 
     private fun buildModelSelection(
-        scopeKey: String = mutableState.value.sessionKey ?: NEW_TOPIC_MODEL_SCOPE,
-        pendingPreset: String? = mutableState.value.model.pendingPreset,
-        error: String? = mutableState.value.model.error,
+        scopeKey: String,
+        previousModel: ChatModelSelection = ChatModelSelection(),
     ): ChatModelSelection {
         val settings = modelSettings
         val presets = orderedModelPresets(
@@ -934,7 +948,7 @@ class DefaultChatRepository @Inject constructor(
             sessionModelPreset = activeSessionModelPreset,
             settingsModelPreset = settings?.agent?.modelPreset,
         )
-        return ChatModelSelection(
+        return previousModel.copy(
             activePreset = activePreset,
             displayLabel = resolveModelDisplayLabel(
                 activePreset = activePreset,
@@ -944,24 +958,20 @@ class DefaultChatRepository @Inject constructor(
                 bootstrapModelName = runtimeSnapshotProvider.currentRuntimeSnapshot()?.modelName,
             ),
             presets = presets,
-            pendingPreset = pendingPreset,
-            error = error,
             enabled = transport.state.value.status == TransportStatus.OPEN,
         )
     }
 
     private fun publishModelSelection(
-        pendingPreset: String? = mutableState.value.model.pendingPreset,
-        error: String? = mutableState.value.model.error,
+        updateRequest: (ChatModelSelection) -> ChatModelSelection = { it },
     ) {
-        // Transport 状态由后台线程持续发布；模型投影计算期间 openSession 可能已经替换整个会话状态。
-        // MutableStateFlow.update 会在 CAS 冲突时基于最新会话重算，只更新 model 字段，不回灌旧 sessionKey/chatId。
+        // 后台刷新在 CAS 冲突后重新读取当前会话与 pending/error，避免用旧模型字段覆盖同帧操作。
+        // 需要变更请求状态的调用方先持有时间线写锁并确认打开代次。
         mutableState.update { current ->
             current.copy(
                 model = buildModelSelection(
                     scopeKey = current.sessionKey ?: NEW_TOPIC_MODEL_SCOPE,
-                    pendingPreset = pendingPreset,
-                    error = error,
+                    previousModel = updateRequest(current.model),
                 ),
             )
         }
@@ -1189,43 +1199,49 @@ class DefaultChatRepository @Inject constructor(
 
     private suspend fun refreshComposerCatalogs(sessionEpoch: Long, generation: Long): Boolean {
         val result = composerCatalogLoader.load()
-        if (!isCurrentAuthenticatedSession(sessionEpoch, generation)) return false
+        return synchronized(timelineWriterLock) {
+            if (!isCurrentAuthenticatedSessionLocked(sessionEpoch, generation)) return false
 
-        // 目录允许部分成功：失败分区保留上一轮可用值，避免一个非关键接口抖动清空整个 Composer。
-        mutableState.update { current ->
-            current.copy(
-                slashCommands = result.slashCommands ?: current.slashCommands,
-                skills = result.skills ?: current.skills,
-                cliApps = result.cliApps ?: current.cliApps,
-                mcpPresets = result.mcpPresets ?: current.mcpPresets,
-            )
+            // 目录允许部分成功，失败的分区沿用原值。一次发布目录和模型，避免界面读到混合快照。
+            result.settings?.let { modelSettings = it }
+            mutableState.update { current ->
+                current.copy(
+                    slashCommands = result.slashCommands ?: current.slashCommands,
+                    skills = result.skills ?: current.skills,
+                    cliApps = result.cliApps ?: current.cliApps,
+                    mcpPresets = result.mcpPresets ?: current.mcpPresets,
+                    model = if (result.settings == null) current.model else buildModelSelection(
+                        scopeKey = current.sessionKey ?: NEW_TOPIC_MODEL_SCOPE,
+                        previousModel = current.model,
+                    ),
+                )
+            }
+            result.complete
         }
-        result.settings?.let { settings ->
-            modelSettings = settings
-            publishModelSelection()
-        }
-        return result.complete && isCurrentAuthenticatedSession(sessionEpoch, generation)
     }
 
     private suspend fun refreshModelSettings(sessionEpoch: Long, generation: Long): Boolean {
         val payload = composerCatalogLoader.loadModelSettings() ?: return false
-        if (!isCurrentAuthenticatedSession(sessionEpoch, generation)) return false
-        modelSettings = payload
-        publishModelSelection()
-        return true
+        synchronized(timelineWriterLock) {
+            // 实时模型通知触发的 HTTP 结果遵守同一认证边界，不能跨账号更新模型设置。
+            if (!isCurrentAuthenticatedSessionLocked(sessionEpoch, generation)) return false
+            modelSettings = payload
+            publishModelSelection()
+            return true
+        }
     }
 
     /**
-     * 同时核对认证 epoch 与请求代次：epoch 防止账号间串写，generation 防止同一账号的
+     * 调用方持有 timelineWriterLock。epoch 防止账号间串写，generation 防止同一账号的
      * 失败重试或显式 reset 后旧响应覆盖更新的一轮目录结果。
      */
-    private fun isCurrentAuthenticatedSession(sessionEpoch: Long, generation: Long): Boolean =
-        authenticatedSessionEpoch == sessionEpoch && composerCatalogGeneration.get() == generation
+    private fun isCurrentAuthenticatedSessionLocked(sessionEpoch: Long, generation: Long): Boolean =
+        authenticatedSessionEpoch == sessionEpoch && composerCatalogGeneration == generation
 
     /** Runtime 模型变化后只允许在当前认证代次内重读 Settings，未登录时不发起请求。 */
     private fun refreshModelSettingsForCurrentSession() {
-        val session = synchronized(authenticatedLifecycleLock) {
-            authenticatedSessionEpoch?.let { epoch -> epoch to composerCatalogGeneration.get() }
+        val session = synchronized(timelineWriterLock) {
+            authenticatedSessionEpoch?.let { epoch -> epoch to composerCatalogGeneration }
         } ?: return
         scope.launch { refreshModelSettings(session.first, session.second) }
     }
@@ -1551,20 +1567,12 @@ private data class OlderPageRequest(
 /**
  * 同一会话重开时只同步明确提供的 workspace 范围；缺省参数必须保留当前值。
  */
-internal fun ChatUiState.syncReopenedWorkspaceScope(workspaceScope: WorkspaceScope?): ChatUiState =
+private fun ChatUiState.syncReopenedWorkspaceScope(workspaceScope: WorkspaceScope?): ChatUiState =
     workspaceScope
         ?.normalized()
         ?.takeIf { normalizedScope -> normalizedScope != this.workspaceScope }
         ?.let { normalizedScope -> copy(workspaceScope = normalizedScope) }
         ?: this
-
-/**
- * 网络响应只能写回发起请求时对应的完整会话身份；sessionKey 相同但 chatId 不同
- * 仍然代表两个独立的远程聊天，不能让旧响应覆盖当前会话。
- */
-internal fun ChatUiState.matchesSession(sessionKey: String?, chatId: String?): Boolean =
-    this.sessionKey == sessionKey && this.chatId == chatId
-
 
 private data class PendingLocalSend(
     val result: MessageSendResult,

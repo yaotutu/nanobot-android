@@ -176,3 +176,10 @@ class StopTurnRequest internal constructor(
 /** Gateway 为外部渠道历史分配 channel. 别名，这类会话继承服务端权限，不接受 WebUI 权限写入。 */
 internal val ChatUiState.isChannelHistory: Boolean
     get() = chatId?.startsWith("channel.") == true
+
+/**
+ * 网络响应只能写回发起请求时对应的完整会话身份；sessionKey 相同但 chatId 不同
+ * 仍然代表两个独立的远程聊天，不能让旧响应覆盖当前会话。
+ */
+internal fun ChatUiState.matchesSession(sessionKey: String?, chatId: String?): Boolean =
+    this.sessionKey == sessionKey && this.chatId == chatId

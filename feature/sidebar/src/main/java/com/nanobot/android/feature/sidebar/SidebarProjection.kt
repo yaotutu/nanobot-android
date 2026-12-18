@@ -5,6 +5,10 @@ import com.nanobot.android.core.model.SidebarSortMode
 import com.nanobot.android.core.model.displayName
 import java.util.Locale
 
+/** 根界面显示当前会话、选择回退目标时使用同一归档规则；归档列表仍能独立展示管理项。 */
+fun SidebarUiState.isSelectableSession(session: ChatSummary): Boolean =
+    !session.archived || sidebar.view.showArchived
+
 /** 正常列表与归档列表使用同一份会话快照，归档状态直接来自会话条目。 */
 fun sidebarItems(sessions: List<ChatSummary>, state: SidebarUiState): List<ConversationListItem> =
     sessions.map { session ->

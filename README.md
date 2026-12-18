@@ -102,6 +102,7 @@ Gradle 缓存、构建输出、机器专属配置和本地签名文件均由 Git
 
 ```text
 app/                     应用组合根、导航、Root 状态和 Hilt 组装
+  navigation/            根页面返回、任务栈恢复与会话选择规则
 core/model/              共享数据模型与序列化模型
 core/network/            Gateway HTTP/API 客户端
 core/transport/          Gateway WebSocket/实时传输
@@ -111,7 +112,8 @@ core/workspace-contract/ 跨 Feature 的 Workspace 最小能力契约
 feature/auth/            登录与认证
 feature/chat/            聊天状态与对外入口
   composer/              输入、草稿、语音交互与发送队列
-  data/                  发送载荷和输入目录读取
+  data/                  聊天仓库实现、发送载荷和输入目录读取
+  model/                 聊天所用的模型与工作区选择
   media/                 附件、录音和文件预览
   timeline/              历史读取、重连补读、流式折叠与投影
   ui/                    聊天界面、消息展示和会话详情
