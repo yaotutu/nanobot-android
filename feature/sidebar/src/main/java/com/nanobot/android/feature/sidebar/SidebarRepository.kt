@@ -52,7 +52,7 @@ interface SidebarRepository {
     suspend fun setShowArchived(show: Boolean)
     suspend fun toggleGroup(groupId: String)
     suspend fun deleteSession(key: String, deleteAutomations: Boolean = false): Boolean
-    /** 更新当前正在阅读的会话；选中会话必须立即清除未读标记。 */
+    /** 更新当前正在阅读的会话；支持共享会话状态时，通过 Gateway 同步已读。 */
     fun markRead(chatId: String?)
     fun clearError()
     fun reset()
@@ -70,7 +70,7 @@ data class SidebarUiState(
     val pendingKeys: Set<String> = emptySet(),
     /** 当前正在执行 agent turn 的 chatId，用于列表展示运行中 spinner。 */
     val runningChatIds: Set<String> = emptySet(),
-    /** 非当前会话在 turn 结束后留下的活动标记；进入该会话后立即清除。 */
+    /** 会话未读取自 Gateway；旧版本未提供共享会话状态时才使用本机事件。 */
     val unreadChatIds: Set<String> = emptySet(),
     /** 各未读会话按需拉取的最新一条可读消息摘要（key 为 sessionKey），用于右侧边缘卡片预览。 */
     val latestMessagePreviews: Map<String, String> = emptyMap(),
@@ -88,7 +88,7 @@ class DefaultSidebarRepository private constructor(
     private val shortcutStore: ConversationShortcutStore?,
     activityEvents: Flow<InboundEvent>,
     recoveryGenerations: Flow<Long>,
-    @Suppress("UNUSED_PARAMETER") collectorMarker: Unit,
+    private val updateDialogueUnread: (String, Boolean) -> Boolean,
 ) : SidebarRepository {
     @Inject
     constructor(
@@ -104,7 +104,7 @@ class DefaultSidebarRepository private constructor(
         transport.state.map { state ->
             state.canonicalRefreshGeneration.takeIf { it > 0 && state.status == TransportStatus.OPEN }
         }.filterNotNull().distinctUntilChanged(),
-        Unit,
+        transport::updateDialogueUnread,
     )
 
     /** 测试可注入可控 Flow；缓存依赖为空时保持原有纯 HTTP 契约测试无需构造 Room。 */
@@ -114,7 +114,8 @@ class DefaultSidebarRepository private constructor(
         startupCacheStore: StartupCacheStore? = null,
         profileProvider: GatewayProfileProvider? = null,
         recoveryGenerations: Flow<Long> = emptyFlow(),
-    ) : this(api, startupCacheStore, profileProvider, null, null, activityEvents, recoveryGenerations, Unit)
+        updateDialogueUnread: (String, Boolean) -> Boolean = { _, _ -> false },
+    ) : this(api, startupCacheStore, profileProvider, null, null, activityEvents, recoveryGenerations, updateDialogueUnread)
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutationMutex = Mutex()
@@ -141,6 +142,13 @@ class DefaultSidebarRepository private constructor(
     override val state: StateFlow<SidebarUiState> = mutableState.asStateFlow()
     /** 仅在 [stateLock] 内读写，确保“会话变为可见并清未读”与 turn_end 判定不可交错。 */
     private var visibleChatId: String? = null
+    /** 完整快照以会话 key 为准；null 表示尚未收到支持共享未读的 Gateway 响应。 */
+    private var sharedUnreadKeys: Set<String>? = null
+    // 首条回复可能早于会话目录到达；等取得远端 key 后才能上报未读。
+    private val pendingUnreadReports = mutableSetOf<String>()
+    // 只跟踪等待服务端回显的请求。用户抢在回显之前进入会话时，也要能顺序提交已读。
+    private val sentUnreadReports = mutableSetOf<String>()
+    private var sentReadReport: String? = null
     // 只记录重连前已经观察过的远端活动；请求失败后保留基线，后续刷新可继续对账。
     // 读写都在 stateLock 内，避免用户打开会话后被在途 HTTP 响应重新标成未读。
     private val recoveryActivityBaseline = mutableMapOf<String, Long>()
@@ -172,7 +180,7 @@ class DefaultSidebarRepository private constructor(
                 // 冷启动恢复缓存不把积累的旧历史集中标成未读。
                 val generation = synchronized(stateLock) {
                     val current = mutableState.value
-                    if (current.source == SidebarSnapshotSource.REMOTE) {
+                    if (sharedUnreadKeys == null && current.source == SidebarSnapshotSource.REMOTE) {
                         current.sessions.forEach { session ->
                             val activity = session.conversationActivityMs
                             if (activity != null && session.chatId != visibleChatId) {
@@ -302,7 +310,8 @@ class DefaultSidebarRepository private constructor(
                         sidebar
                     },
                     runningChatIds = runningChatIds,
-                    unreadChatIds = current.unreadChatIds + recoveredUnreadIds,
+                    unreadChatIds = sharedUnreadKeys?.let { unreadChatIds(summaries, it) }
+                        ?: (current.unreadChatIds + recoveredUnreadIds),
                     loaded = true,
                     loading = false,
                     refreshing = false,
@@ -322,7 +331,12 @@ class DefaultSidebarRepository private constructor(
                 }
             }
             if (committed) {
-                syncUnreadLatestPreviews(expectedSessionGeneration)
+                synchronized(stateLock) {
+                    if (isCurrentSession(expectedSessionGeneration)) {
+                        syncSharedUnreadLocked()
+                        syncUnreadLatestPreviewsLocked(expectedSessionGeneration)
+                    }
+                }
             }
         } catch (error: CancellationException) {
             updateStateIfCurrent(
@@ -413,7 +427,9 @@ class DefaultSidebarRepository private constructor(
                 if (chatId != null) {
                     pendingActivityOverrides.remove(chatId)
                     unreadActivityVersions.remove(chatId)
+                    pendingUnreadReports.remove(chatId)
                 }
+                sentUnreadReports.remove(key)
                 previewJobs.remove(key)?.cancel()
                 fetchedPreviewStamps.remove(key)
                 val sessions = current.sessions.filterNot { it.key == key }
@@ -481,6 +497,10 @@ class DefaultSidebarRepository private constructor(
             activityGeneration.incrementAndGet()
             activityRefreshes.tryReceive()
             visibleChatId = null
+            sharedUnreadKeys = null
+            pendingUnreadReports.clear()
+            sentUnreadReports.clear()
+            sentReadReport = null
             recoveryActivityBaseline.clear()
             pendingActivityOverrides.clear()
             unreadActivityVersions.clear()
@@ -630,10 +650,16 @@ class DefaultSidebarRepository private constructor(
 
     override fun markRead(chatId: String?) {
         synchronized(stateLock) {
+            if (visibleChatId != chatId) sentReadReport = null
             visibleChatId = chatId
             if (chatId != null) {
                 // 用户已进入会话，即使对账尚未完成，也不能在离开后把这批历史再点亮。
                 recoveryActivityBaseline.remove(chatId)
+                pendingUnreadReports.remove(chatId)
+                if (sharedUnreadKeys != null) {
+                    syncSharedUnreadLocked()
+                    return
+                }
                 unreadActivityVersions.remove(chatId)
                 val current = mutableState.value
                 val keysToClear = current.sessions
@@ -654,6 +680,27 @@ class DefaultSidebarRepository private constructor(
     /** 实时事件只维护列表级活动，不读取 Chat feature 的时间线状态。 */
     private fun handleActivityEvent(event: InboundEvent) {
         when (event) {
+            is InboundEvent.Ready -> synchronized(stateLock) {
+                // 新连接等完整快照，丢弃上一条连接上未确认的提交，避免重新点亮已读。
+                pendingUnreadReports.clear()
+                sentUnreadReports.clear()
+                sentReadReport = null
+            }
+            is InboundEvent.ActiveDialogues -> {
+                val needsCatalog = synchronized(stateLock) {
+                    val keys = event.rows.filter { it.unread }.mapTo(mutableSetOf()) { it.key }
+                    sharedUnreadKeys = keys
+                    recoveryActivityBaseline.clear()
+                    sentUnreadReports.removeAll(keys)
+                    if (sentReadReport !in keys) sentReadReport = null
+                    val current = mutableState.value
+                    mutableState.value = current.copy(unreadChatIds = unreadChatIds(current.sessions, keys))
+                    syncSharedUnreadLocked()
+                    syncUnreadLatestPreviewsLocked(sessionGeneration.get())
+                    keys.any { key -> current.sessions.none { it.key == key } }
+                }
+                if (needsCatalog) scheduleActivityRefresh()
+            }
             InboundEvent.SessionsChanged,
             InboundEvent.SidebarStateUpdated -> scheduleActivityRefresh()
             is InboundEvent.MessageAccepted -> {
@@ -675,7 +722,7 @@ class DefaultSidebarRepository private constructor(
                 // thread 表示消息时间线已落盘，等价于一次终态活动；metadata 仅刷新标题/配置，
                 // 不能错误地点亮未读或清除可能仍在运行的 spinner。
                 if (event.scope.equals("thread", ignoreCase = true)) {
-                    updateActivity(event.chatId, running = false, completed = true)
+                    updateActivity(event.chatId, running = false, completed = true, reportReply = true)
                 }
                 scheduleActivityRefresh()
             }
@@ -684,16 +731,18 @@ class DefaultSidebarRepository private constructor(
     }
 
     /** running 与 unread 在同一锁内转换，避免用户选中和 turn_end 同时到达时留下幽灵未读点。 */
-    private fun updateActivity(chatId: String, running: Boolean, completed: Boolean) {
+    private fun updateActivity(chatId: String, running: Boolean, completed: Boolean, reportReply: Boolean = false) {
         synchronized(stateLock) {
             activityGeneration.incrementAndGet()
             pendingActivityOverrides[chatId] = running
             val current = mutableState.value
             val runningIds = if (running) current.runningChatIds + chatId else current.runningChatIds - chatId
             val unreadIds = when {
-                completed && visibleChatId != chatId -> {
+                completed && visibleChatId != chatId && (sharedUnreadKeys == null || reportReply) -> {
                     unreadActivityVersions[chatId] = (unreadActivityVersions[chatId] ?: 0L) + 1L
-                    current.unreadChatIds + chatId
+                    // 公共 thread 广播只负责上报变化；胶囊等 Gateway 回显，避免两套未读状态。
+                    if (reportReply) pendingUnreadReports.add(chatId)
+                    if (sharedUnreadKeys == null) current.unreadChatIds + chatId else current.unreadChatIds
                 }
                 // 新一轮开始时保留之前未读的结果，只有真正打开会话才消除提示。
                 else -> current.unreadChatIds
@@ -702,15 +751,36 @@ class DefaultSidebarRepository private constructor(
                 runningChatIds = runningIds,
                 unreadChatIds = unreadIds,
             )
+            syncSharedUnreadLocked()
             syncUnreadLatestPreviewsLocked(sessionGeneration.get())
         }
     }
 
-    private fun syncUnreadLatestPreviews(expectedSessionGeneration: Long) {
-        synchronized(stateLock) {
-            syncUnreadLatestPreviewsLocked(expectedSessionGeneration)
+    /** 调用者持有 stateLock；只向已确认存在的会话上报，绝不重放已在本机读过的未读事件。 */
+    private fun syncSharedUnreadLocked() {
+        val shared = sharedUnreadKeys ?: return
+        val state = mutableState.value
+        if (state.source != SidebarSnapshotSource.REMOTE) return
+        val visible = state.sessions.firstOrNull { it.chatId == visibleChatId && !it.archived }
+        if (visible != null && visible.key != sentReadReport &&
+            (visible.key in shared || visible.key in sentUnreadReports) && updateDialogueUnread(visible.key, false)
+        ) {
+            sentReadReport = visible.key
+        }
+        if (pendingUnreadReports.isEmpty()) return
+        state.sessions.forEach { session ->
+            if (session.chatId !in pendingUnreadReports) return@forEach
+            if (session.archived || session.chatId == visibleChatId) {
+                pendingUnreadReports.remove(session.chatId)
+            } else if (updateDialogueUnread(session.key, true)) {
+                pendingUnreadReports.remove(session.chatId)
+                if (session.key !in shared) sentUnreadReports.add(session.key)
+            }
         }
     }
+
+    private fun unreadChatIds(sessions: List<ChatSummary>, unreadKeys: Set<String>): Set<String> =
+        sessions.filter { it.key in unreadKeys }.mapTo(mutableSetOf(), ChatSummary::chatId)
 
     /**
      * 按当前未读集合增量同步每个未读会话的末条消息预览（必须在 [stateLock] 内调用）。

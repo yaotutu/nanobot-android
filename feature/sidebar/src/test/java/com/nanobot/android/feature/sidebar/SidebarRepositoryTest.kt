@@ -16,6 +16,7 @@ import com.nanobot.android.core.persistence.StoredSidebarStartupSnapshot
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.first
@@ -485,6 +486,48 @@ class SidebarRepositoryTest {
     }
 
     @Test
+    fun threadUpdateReportsUnreadAndSidebarFollowsGatewaySnapshots() = runBlocking {
+        val key = "websocket:scheduled-chat"
+        val chatId = "scheduled-chat"
+        val events = MutableSharedFlow<InboundEvent>(extraBufferCapacity = 8)
+        val reports = Channel<Pair<String, Boolean>>(Channel.UNLIMITED)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                "/api/sessions" -> jsonResponse("""{"sessions":[{"key":"$key","chat_id":"$chatId"}]}""")
+                "/api/webui/sidebar-state" -> jsonResponse("""{"schema_version":1}""")
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        val repository = newRepository(events, updateDialogueUnread = { session, unread ->
+            reports.trySend(session to unread).isSuccess
+        })
+        withTimeout(2_000) { events.subscriptionCount.first { it > 0 } }
+        events.emit(InboundEvent.ActiveDialogues(emptyList()))
+        events.emit(InboundEvent.SessionUpdated(chatId, scope = "thread"))
+
+        // 回复广播可以比会话目录先到。只有 Gateway 确认对应会话后才显示未读。
+        assertEquals(key to true, withTimeout(2_000) { reports.receive() })
+        assertTrue(repository.state.value.unreadChatIds.isEmpty())
+        val unreadSnapshot = InboundEvent.ActiveDialogues(listOf(InboundEvent.ActiveDialogueRow(key, unread = true)))
+        events.emit(unreadSnapshot)
+        awaitSidebarState(repository) { chatId in it.unreadChatIds }
+
+        repository.markRead(chatId)
+        assertEquals(key to false, withTimeout(2_000) { reports.receive() })
+        assertTrue(chatId in repository.state.value.unreadChatIds)
+        events.emit(InboundEvent.ActiveDialogues(emptyList()))
+        awaitSidebarState(repository) { it.unreadChatIds.isEmpty() }
+
+        // 其他设备上报的新未读同样可见，本机无需先收到该聊天的回复事件。
+        repository.markRead(null)
+        events.emit(unreadSnapshot)
+        awaitSidebarState(repository) { chatId in it.unreadChatIds }
+        events.emit(InboundEvent.ActiveDialogues(emptyList()))
+        awaitSidebarState(repository) { it.unreadChatIds.isEmpty() }
+        assertTrue(reports.tryReceive().isFailure)
+    }
+
+    @Test
     fun broadcastSessionUpdatedRefreshesOtherChatsAndMarksThreadActivityUnread() = runBlocking {
         val events = MutableSharedFlow<InboundEvent>(extraBufferCapacity = 8)
         server.dispatcher = object : Dispatcher() {
@@ -719,6 +762,7 @@ class SidebarRepositoryTest {
         startupCacheStore: StartupCacheStore? = null,
         profileProvider: GatewayProfileProvider? = null,
         recoveryGenerations: Flow<Long> = kotlinx.coroutines.flow.emptyFlow(),
+        updateDialogueUnread: (String, Boolean) -> Boolean = { _, _ -> false },
         mutationRequest: suspend (String, JsonObject) -> JsonElement = { action, _ ->
             error("unexpected action $action")
         },
@@ -739,6 +783,7 @@ class SidebarRepositoryTest {
         startupCacheStore,
         profileProvider,
         recoveryGenerations,
+        updateDialogueUnread,
     )
 
     private class FixedProfileProvider(private val profileId: String) : GatewayProfileProvider {

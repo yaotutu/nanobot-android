@@ -168,19 +168,13 @@ class ConversationEdgeReminderUiTest {
     fun tappingCardOpensConversationAndCollapsesStack() {
         val openedKey = AtomicReference<String?>(null)
         val openCount = AtomicInteger(0)
+        val incoming = ConversationListItem("second-unread", "Background task B", "New reply", false, unread = true)
         var conversations by mutableStateOf(
             listOf(
                 ConversationListItem(
                     key = "first-running",
                     title = "Background task A",
                     preview = "Step 1 running",
-                    pinned = false,
-                    running = true,
-                ),
-                ConversationListItem(
-                    key = "second-running",
-                    title = "Background task B",
-                    preview = "Step 2 running",
                     pinned = false,
                     running = true,
                 ),
@@ -201,10 +195,12 @@ class ConversationEdgeReminderUiTest {
         }
 
         composeRule.onNodeWithTag("edge_reminder_handle").performClick()
-        composeRule.onNodeWithTag("edge_reminder_card_second-running").performClick()
+        // 保持胶囊展开时收到新未读，当前名单应直接追加，并且可以点击进入对应会话。
+        composeRule.runOnIdle { conversations = conversations + incoming }
+        composeRule.onNodeWithTag("edge_reminder_card_second-unread").performClick()
 
         composeRule.runOnIdle {
-            assertEquals("second-running", openedKey.get())
+            assertEquals("second-unread", openedKey.get())
             assertEquals(1, openCount.get())
         }
         composeRule.waitUntil(timeoutMillis = 2_000) {

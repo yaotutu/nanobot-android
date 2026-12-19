@@ -320,6 +320,11 @@ class NanobotTransport @Inject constructor(
         }
     }
 
+    /** 断线期间不上报旧阅读动作，重连后以 Gateway 的完整会话状态重新核对。 */
+    @Synchronized
+    fun updateDialogueUnread(sessionKey: String, unread: Boolean): Boolean =
+        state.value.status == TransportStatus.OPEN && sendIfOpen(OutboundFrame.UpdateDialogueUnread(sessionKey, unread))
+
     suspend fun newChat(scope: WorkspaceScope? = null, timeoutMs: Long = 20_000): String {
         check(networkAvailable) { "network_unavailable" }
         val request = CompletableDeferred<String>()
@@ -659,6 +664,8 @@ class NanobotTransport @Inject constructor(
                 uploadGrant.value = event.upload?.let { grant -> socket?.let { it to grant } }
                 // 能力令牌只用于二进制 HTTP 上传，不进入应用层事件或日志。
                 publishEvent(event.copy(upload = null))
+                // 已认证连接订阅会话目录，哪怕当前还没有 attach 任何聊天。
+                sendIfOpen(OutboundFrame.GetActiveDialogues)
             }
             is InboundEvent.Attached -> {
                 event.liveTurnIds?.let { turns ->

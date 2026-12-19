@@ -72,6 +72,8 @@ class NanobotTransportWorkspaceScopeTest {
         assertWorkspaceScope(receiveFrame("new_chat").getValue("workspace_scope").jsonObject, scope)
         // 握手 ready 携带的是默认会话，不能提前完成 new_chat 请求。
         serverSocket.get()!!.send("""{"event":"ready","chat_id":"default-chat","client_id":"server"}""")
+        // 会话目录订阅随认证握手发出，与 new_chat 的确认独立。
+        receiveFrame("get_active_dialogues")
         assertNull(withTimeoutOrNull(100) { newChat.await() })
 
         serverSocket.get()!!.send("""{"event":"attached","chat_id":"chat-1"}""")

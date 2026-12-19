@@ -115,8 +115,10 @@ internal fun ConversationEdgeReminder(
     var previewKey by remember { mutableStateOf<String?>(null) }
     var expansionRequested by remember { mutableStateOf(false) }
     var expandedKeys by remember { mutableStateOf(emptyList<String>()) }
-    // 展开时锁定顺序。运行和未读标记仍取最新快照，失效或已删除的会话立即从手动名单移除。
-    val orderedItems = expandedKeys.mapNotNull(available.associateBy { it.key }::get)
+    // 展开期间保持已有项的顺序，新到的未读会话直接追加，已读或移除的项目仍随快照更新。
+    val availableByKey = available.associateBy { it.key }
+    val orderedKeys = if (expansionRequested) (expandedKeys + availableByKey.keys).distinct() else expandedKeys
+    val orderedItems = orderedKeys.mapNotNull(availableByKey::get)
     val firstItem = orderedItems.firstOrNull()
     val expanded = expansionRequested && firstItem != null
 

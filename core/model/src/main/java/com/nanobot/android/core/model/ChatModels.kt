@@ -198,6 +198,14 @@ sealed interface InboundEvent {
     @SerialName("sidebar_state_updated")
     data object SidebarStateUpdated : InboundEvent
 
+    /** Gateway 广播的是完整会话状态；列表中没有的会话也要清除之前的服务端未读。 */
+    @Serializable
+    @SerialName("active_dialogues")
+    data class ActiveDialogues(val rows: List<ActiveDialogueRow>) : InboundEvent
+
+    @Serializable
+    data class ActiveDialogueRow(val key: String, val unread: Boolean = false)
+
     /** 认证 WebUI 操作的点对点响应，Transport 按请求编号消费。 */
     @Serializable
     @SerialName("webui_response")
@@ -424,6 +432,16 @@ sealed interface OutboundFrame {
     @Serializable
     @SerialName("attach")
     data class Attach(@SerialName("chat_id") val chatId: String) : OutboundFrame
+
+    /** 订阅 Gateway 的会话状态；重连时重新订阅以接收其他设备的已读变更。 */
+    @Serializable
+    @SerialName("get_active_dialogues")
+    data object GetActiveDialogues : OutboundFrame
+
+    /** 只上报真实的会话阅读或新回复，不覆盖 Gateway 保存的置顶、队列等其他状态。 */
+    @Serializable
+    @SerialName("update_active_dialogue")
+    data class UpdateDialogueUnread(val key: String, val unread: Boolean) : OutboundFrame
 
     @Serializable
     @SerialName("set_workspace_scope")
