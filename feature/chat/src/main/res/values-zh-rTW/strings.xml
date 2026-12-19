@@ -173,5 +173,9 @@
     <string name="workspace_restriction_unknown">Gateway 尚未回報限制的執行方式。</string>
     <string name="workspace_access_default_scope_description">此會話使用 Gateway 的工作區限制。</string>
     <string name="connection_status_offline">裝置離線</string>
+    <string name="chat_top_status_connecting">連線中</string>
+    <string name="chat_top_status_reconnecting">重新連線中</string>
+    <string name="chat_top_status_disconnected">連線異常</string>
+    <string name="chat_top_status_offline">離線</string>
     <string name="connection_open_settings">開啟 Gateway 設定</string>
 </resources>

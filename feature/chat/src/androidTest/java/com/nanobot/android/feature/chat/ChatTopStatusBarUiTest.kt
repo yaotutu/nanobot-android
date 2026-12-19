@@ -4,6 +4,17 @@ import com.nanobot.android.feature.chat.ui.ChatTopStatusBar
 import com.nanobot.android.feature.chat.ui.SESSION_INFO_TABLET_TAG
 import com.nanobot.android.feature.chat.ui.SessionInfoSheet
 import com.nanobot.android.feature.chat.ui.usesExpandedSessionInfo
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHasNoClickAction
@@ -18,12 +29,15 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.nanobot.android.core.designsystem.NanobotTheme
+import com.nanobot.android.core.designsystem.NanobotThemeDefaults
 import com.nanobot.android.core.transport.TransportStatus
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
@@ -32,7 +46,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** 验证只读标题、独立详情入口以及连接状态角标的布局和无障碍语义。 */
+/** 验证只读标题、独立详情入口以及连接状态提示的布局和无障碍语义。 */
 @RunWith(AndroidJUnit4::class)
 class ChatTopStatusBarUiTest {
     @get:Rule val composeRule = createComposeRule()
@@ -42,6 +56,9 @@ class ChatTopStatusBarUiTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val closeCount = AtomicInteger(0)
         val renameCount = AtomicInteger(0)
+        val recoveryCount = AtomicInteger(0)
+        val networkAvailable = mutableStateOf(true)
+        val transportStatus = mutableStateOf(TransportStatus.OPEN)
         composeRule.setContent {
             NanobotTheme(darkTheme = false, dynamicColor = false) {
                 SessionInfoSheet(
@@ -49,7 +66,8 @@ class ChatTopStatusBarUiTest {
                     sessionKey = "websocket:fixture",
                     workspaceName = "Test workspace",
                     modelName = "Test model",
-                    transportStatus = TransportStatus.OPEN,
+                    transportStatus = transportStatus.value,
+                    networkAvailable = networkAvailable.value,
                     hasPromptNavigator = false,
                     hasWorkspaceAccess = true,
                     renamePending = false,
@@ -62,6 +80,7 @@ class ChatTopStatusBarUiTest {
                     onOpenModel = {},
                     onOpenWorkspaceAccess = {},
                     onClose = { closeCount.incrementAndGet() },
+                    onOpenConnectionSettings = { recoveryCount.incrementAndGet() },
                 )
             }
         }
@@ -79,6 +98,22 @@ class ChatTopStatusBarUiTest {
         } else {
             tablet.assertDoesNotExist()
             assertTrue(jobs.top > model.bottom)
+        }
+        // 状态行仅在需要排障时可点。设备离线与传输错误重叠时，仍显示设备离线。
+        val connection = composeRule.onNodeWithText(context.getString(R.string.session_info_connection))
+        connection.assertHasNoClickAction()
+        composeRule.runOnIdle { transportStatus.value = TransportStatus.RECONNECTING }
+        connection.assertHasNoClickAction()
+        composeRule.runOnIdle { transportStatus.value = TransportStatus.CLOSED }
+        connection.assertHasClickAction()
+        composeRule.runOnIdle { networkAvailable.value = false }
+        composeRule.onNodeWithText(context.getString(R.string.connection_status_offline)).assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.connection_status_disconnected)).assertDoesNotExist()
+        connection.performClick()
+        composeRule.runOnIdle {
+            assertEquals(1, recoveryCount.get())
+            networkAvailable.value = true
+            transportStatus.value = TransportStatus.OPEN
         }
         // 清空必须留在同一个编辑框，且不能发起重命名；重新输入后保存才恢复可用。
         composeRule.onNodeWithContentDescription(context.getString(R.string.close)).assertDoesNotExist()
@@ -126,75 +161,82 @@ class ChatTopStatusBarUiTest {
             assertEquals(1, drawerOpenCount.get())
         }
 
-        // 正常连接属于无需用户处理的成功状态，顶部既不显示绿色标记，也不占据 actions 宽度。
-        composeRule
-            .onAllNodesWithContentDescription(context.getString(R.string.connection_status_connected))
-            .assertCountEquals(0)
+        // 正常连接时收起短提示，独立的详情入口仍可查看完整状态。
+        composeRule.onNodeWithText(context.getString(R.string.connection_status_connected)).assertDoesNotExist()
         // 顶部不应再把会话标题下面撑出 Workspace 或状态文字第二行。
         composeRule.onAllNodesWithText(context.getString(R.string.session_info_workspace))
             .assertCountEquals(0)
     }
 
     @Test
-    fun connectingUsesReadableStatusAndLongTitleKeepsActionsReachable() {
+    fun connectionLabelsKeepTopBarHeightAndActionsInPlace() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val longTitle = "这是一个用于验证顶部栏在窄屏中仍然稳定显示操作入口的超长会话标题"
-
+        val connection = mutableStateOf(TransportStatus.OPEN to true)
+        val detailsCount = AtomicInteger(0)
+        var warningColor = Color.Unspecified
+        var errorColor = Color.Unspecified
         composeRule.setContent {
             NanobotTheme(darkTheme = false, dynamicColor = false) {
+                warningColor = NanobotThemeDefaults.statusColors.warning
+                errorColor = MaterialTheme.colorScheme.error
                 ChatTopStatusBar(
                     title = longTitle,
-                    transportStatus = TransportStatus.RECONNECTING,
-                    onOpenDrawer = {},
-                    onOpenSessionInfo = {},
-                )
-            }
-        }
-
-        val titleNode = composeRule.onNodeWithText(longTitle)
-        val menuNode = composeRule.onNodeWithContentDescription(context.getString(R.string.open_navigation))
-        val connectionNode =
-            composeRule.onNodeWithText(context.getString(R.string.chat_status_reconnecting))
-
-        titleNode.assertIsDisplayed()
-        connectionNode.assertIsDisplayed()
-        menuNode.assertIsDisplayed().assertHasClickAction()
-
-        val titleBounds = titleNode.fetchSemanticsNode().boundsInRoot
-        val connectionBounds = connectionNode.fetchSemanticsNode().boundsInRoot
-        val menuBounds = menuNode.fetchSemanticsNode().boundsInRoot
-        val rootBounds = composeRule.onRoot().fetchSemanticsNode().boundsInRoot
-        // 连接文字位于标题下方，并保留左侧菜单的触控空间。
-        check(connectionBounds.top >= titleBounds.bottom)
-        check(connectionBounds.left >= menuBounds.right)
-        check(menuBounds.right < rootBounds.center.x)
-        check(titleBounds.left >= rootBounds.left && titleBounds.right <= rootBounds.right)
-    }
-
-    @Test
-    fun offlineStatusOpensGatewaySettingsWithoutOpeningSessionInfo() {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val recoveryCount = AtomicInteger(0)
-        val detailsCount = AtomicInteger(0)
-        composeRule.setContent {
-            NanobotTheme {
-                ChatTopStatusBar(
-                    title = "Test conversation",
-                    transportStatus = TransportStatus.CLOSED,
-                    networkAvailable = false,
+                    transportStatus = connection.value.first,
+                    networkAvailable = connection.value.second,
                     onOpenDrawer = {},
                     onOpenSessionInfo = { detailsCount.incrementAndGet() },
-                    onOpenConnectionSettings = { recoveryCount.incrementAndGet() },
+                    modifier = Modifier.width(320.dp).testTag("chat_test_top_bar"),
                 )
             }
         }
-        // 离线提示整行可点击，与右侧会话详情独立；连接错误标签不会同时出现。
-        composeRule.onNodeWithText(context.getString(R.string.connection_status_disconnected)).assertDoesNotExist()
-        composeRule.onNodeWithText(context.getString(R.string.connection_status_offline))
-            .assertIsDisplayed().assertHasClickAction().performClick()
-        composeRule.runOnIdle {
-            assertEquals(1, recoveryCount.get())
-            assertEquals(0, detailsCount.get())
+
+        val title = composeRule.onNodeWithText(longTitle).assertIsDisplayed()
+        val menu = composeRule.onNodeWithContentDescription(context.getString(R.string.open_navigation))
+            .assertIsDisplayed().assertHasClickAction()
+        val details = composeRule.onNodeWithContentDescription(context.getString(R.string.session_info_title))
+            .assertIsDisplayed().assertHasClickAction()
+        val titleBounds = title.fetchSemanticsNode().boundsInRoot
+        val detailsBounds = details.fetchSemanticsNode().boundsInRoot
+        val bar = composeRule.onNodeWithTag("chat_test_top_bar")
+        val barBounds = bar.fetchSemanticsNode().boundsInRoot
+
+        // 用窄窗和长标题验证同一行中的空间分配。提示只影响标题可用宽度，按钮和栏高保持不变。
+        val cases = listOf(
+            Triple(TransportStatus.CONNECTING, true, R.string.chat_top_status_connecting),
+            Triple(TransportStatus.RECONNECTING, true, R.string.chat_top_status_reconnecting),
+            Triple(TransportStatus.CLOSED, true, R.string.chat_top_status_disconnected),
+            Triple(TransportStatus.RECONNECTING, false, R.string.chat_top_status_offline),
+        )
+        for ((status, online, labelRes) in cases) {
+            composeRule.runOnIdle { connection.value = status to online }
+            val statusText = composeRule.onNodeWithText(context.getString(labelRes))
+                .assertIsDisplayed().assertHasNoClickAction()
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+            // 读取实际应用的字色，覆盖重连遇到设备离线时优先显示红色的情况。
+            val layouts = mutableListOf<TextLayoutResult>()
+            statusText.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { action ->
+                assertTrue(action(layouts))
+            }
+            val expectedColor = if (online && status != TransportStatus.CLOSED) warningColor else errorColor
+            assertEquals(expectedColor, layouts.single().layoutInput.style.color)
+            val statusBounds = statusText.fetchSemanticsNode().boundsInRoot
+            val currentTitleBounds = title.fetchSemanticsNode().boundsInRoot
+            assertTrue(currentTitleBounds.right <= statusBounds.left)
+            assertTrue(statusBounds.right <= detailsBounds.left)
+            assertTrue(statusBounds.center.y in titleBounds.top..titleBounds.bottom)
+            assertEquals(titleBounds.top, currentTitleBounds.top)
+            assertEquals(detailsBounds, details.fetchSemanticsNode().boundsInRoot)
+            assertEquals(barBounds, bar.fetchSemanticsNode().boundsInRoot)
+            menu.assertIsDisplayed()
         }
+        details.performClick()
+        composeRule.runOnIdle {
+            assertEquals(1, detailsCount.get())
+            connection.value = TransportStatus.OPEN to true
+        }
+        // 恢复连接后让出提示占用的横向空间，标题恢复原来的测量宽度。
+        composeRule.onNodeWithText(context.getString(R.string.chat_top_status_offline)).assertDoesNotExist()
+        assertEquals(titleBounds, title.fetchSemanticsNode().boundsInRoot)
     }
 }

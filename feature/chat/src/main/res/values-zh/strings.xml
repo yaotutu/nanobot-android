@@ -277,6 +277,10 @@
     <string name="activity_terminal_idle_timeout">空闲超时</string>
     <string name="activity_terminal_wait_timeout">等待超时</string>
     <string name="connection_status_offline">设备离线</string>
+    <string name="chat_top_status_connecting">连接中</string>
+    <string name="chat_top_status_reconnecting">重连中</string>
+    <string name="chat_top_status_disconnected">连接异常</string>
+    <string name="chat_top_status_offline">离线</string>
     <string name="connection_open_settings">打开 Gateway 设置</string>
     <string name="chat_attachment_rejections_title">附件未添加</string>
     <string name="chat_attachment_rejection_detail">%1$s · %2$s</string>

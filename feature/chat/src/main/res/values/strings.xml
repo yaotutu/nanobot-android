@@ -317,6 +317,10 @@
     <string name="activity_terminal_idle_timeout">Idle timeout</string>
     <string name="activity_terminal_wait_timeout">Wait timed out</string>
     <string name="connection_status_offline">Device offline</string>
+    <string name="chat_top_status_connecting">Connecting</string>
+    <string name="chat_top_status_reconnecting">Reconnecting</string>
+    <string name="chat_top_status_disconnected">Link error</string>
+    <string name="chat_top_status_offline">Offline</string>
     <string name="connection_open_settings">Open Gateway settings</string>
     <string name="chat_attachment_rejections_title">Attachments not added</string>
     <string name="chat_attachment_rejection_detail">%1$s · %2$s</string>

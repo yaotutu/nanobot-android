@@ -452,7 +452,6 @@ fun ChatScreen(
             title = title,
             transportStatus = transportStatus,
             networkAvailable = networkAvailable,
-            onOpenConnectionSettings = onOpenConnectionSettings,
             onOpenDrawer = onOpenDrawer,
             onOpenSessionInfo = { sessionInfoOpen = true },
             modifier = Modifier.dismissImeAfterTouch(),
@@ -641,6 +640,13 @@ fun ChatScreen(
         onOpenWorkspaceAccess = {
             sessionInfoOpen = false
             accessDialogOpen = true
+        },
+        onOpenConnectionSettings = onOpenConnectionSettings?.let { openSettings ->
+            {
+                // 先关闭详情，排障返回后直接回到原会话，并沿用根导航的草稿和阅读位置恢复。
+                sessionInfoOpen = false
+                openSettings()
+            }
         },
         onClose = { sessionInfoOpen = false },
     )

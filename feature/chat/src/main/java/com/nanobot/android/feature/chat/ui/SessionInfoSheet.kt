@@ -89,6 +89,7 @@ fun SessionInfoSheet(
     onClose: () -> Unit,
     workspaceAccessLabel: String? = null,
     networkAvailable: Boolean = true,
+    onOpenConnectionSettings: (() -> Unit)? = null,
 ) {
     if (!visible) return
 
@@ -167,6 +168,10 @@ fun SessionInfoSheet(
             TextButton(onClick = onClose) { Text(stringResource(R.string.close)) }
         }
     }
+    // 沿用原来的排障条件：设备离线或 Gateway 已断开时提供入口，自动重连期间只显示进度。
+    val connectionRecovery = onOpenConnectionSettings.takeIf {
+        !networkAvailable || resolveConnectionStatus(transportStatus) == ChatConnectionStatus.DISCONNECTED
+    }
     val detailRows: @Composable () -> Unit = {
         SessionDetailRow(
             icon = Icons.Rounded.Folder,
@@ -189,6 +194,9 @@ fun SessionInfoSheet(
             label = stringResource(R.string.session_info_connection),
             // 详情复用顶栏的离线优先级，避免同一时刻显示两种连接原因。
             value = connectionStatusLabel(transportStatus, networkAvailable),
+            enabled = connectionRecovery != null,
+            onClick = connectionRecovery ?: {},
+            onClickLabel = if (connectionRecovery != null) stringResource(R.string.connection_open_settings) else null,
         )
         if (hasPromptNavigator) {
             SessionDetailRow(
@@ -375,13 +383,14 @@ private fun SessionDetailRow(
     enabled: Boolean = false,
     onClick: () -> Unit = {},
     valueDetail: String? = null,
+    onClickLabel: String? = null,
 ) {
     ListItem(
         // 详情行继承弹层背景，避免默认的列表底色在横屏分栏和竖屏面板内形成白色块。
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         modifier = Modifier
             .fillMaxWidth()
-            .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier),
+            .then(if (enabled) Modifier.clickable(onClickLabel = onClickLabel, onClick = onClick) else Modifier),
         headlineContent = { Text(label) },
         supportingContent = {
             Column {
