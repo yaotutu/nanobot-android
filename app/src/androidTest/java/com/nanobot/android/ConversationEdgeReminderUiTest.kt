@@ -21,6 +21,7 @@ import com.nanobot.android.feature.sidebar.ConversationListItem
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -216,6 +217,7 @@ class ConversationEdgeReminderUiTest {
     @Test
     fun autoPreviewShowsNewUnreadAndCanOpenDirectly() {
         val openedKey = AtomicReference<String?>(null)
+        val reminders = MutableSharedFlow<String>(extraBufferCapacity = 1)
         var conversations by mutableStateOf(emptyList<ConversationListItem>())
         val item = ConversationListItem(
             key = "new-unread",
@@ -233,14 +235,17 @@ class ConversationEdgeReminderUiTest {
                     conversations = conversations,
                     onOpen = { openedKey.set(it) },
                     modifier = Modifier.fillMaxSize(),
+                    replyReminders = reminders,
                 )
             }
         }
 
-        // 空名单首屏只观察未读变化。首条未读到达后同时恢复胶囊和自动预览。
+        // 异步恢复的未读只恢复胶囊。同一会话之后新增回复，即使未读集合没变也可以预览。
         composeRule.onNodeWithTag("edge_reminder_handle").assertDoesNotExist()
         composeRule.runOnIdle { conversations = listOf(item) }
         composeRule.onNodeWithTag("edge_reminder_handle").assertIsDisplayed()
+        composeRule.onNodeWithTag("edge_reminder_preview_card").assertDoesNotExist()
+        composeRule.runOnIdle { assertTrue(reminders.tryEmit(item.key)) }
         composeRule.onNodeWithTag("edge_reminder_preview_card")
             .assertIsDisplayed()
             .assertTextContains("NanobotKT QA", substring = true)
@@ -253,14 +258,77 @@ class ConversationEdgeReminderUiTest {
     }
 
     @Test
+    fun autoPreviewWidensAndRetractsTheSameEdgeSurface() {
+        val shortcut = ConversationListItem("fixed", "Fixed shortcut", "", pinned = false)
+        val incoming = ConversationListItem("incoming", "Upcoming reply", "", pinned = false, unread = true)
+        val reminders = MutableSharedFlow<String>(extraBufferCapacity = 1)
+        var conversations by mutableStateOf(emptyList<ConversationListItem>())
+        composeRule.setContent {
+            NanobotTheme {
+                ConversationEdgeReminder(
+                    conversations = conversations,
+                    shortcuts = listOf(shortcut),
+                    modifier = Modifier.fillMaxSize(),
+                    onOpen = {},
+                    replyReminders = reminders,
+                )
+            }
+        }
+
+        val surface = composeRule.onNodeWithTag("edge_reminder_surface", useUnmergedTree = true)
+        val handle = composeRule.onNodeWithTag("edge_reminder_handle")
+        val collapsed = surface.fetchSemanticsNode().boundsInRoot
+        composeRule.mainClock.autoAdvance = false
+        try {
+            composeRule.runOnIdle {
+                conversations = listOf(incoming)
+                assertTrue(reminders.tryEmit(incoming.key))
+            }
+            composeRule.mainClock.advanceTimeBy(96)
+            val opening = surface.fetchSemanticsNode().boundsInRoot
+            composeRule.mainClock.advanceTimeBy(320)
+            val opened = surface.fetchSemanticsNode().boundsInRoot
+
+            // 在动效中段验证同一个轮廓连续变宽，并且预览与计数的触控区域相接。
+            assertTrue(opening.width > collapsed.width && opening.width < opened.width)
+            val preview = composeRule.onNodeWithTag("edge_reminder_preview_card").fetchSemanticsNode().boundsInRoot
+            assertEquals(handle.fetchSemanticsNode().boundsInRoot.left, preview.right, 1f)
+            composeRule.onNodeWithTag("edge_reminder_scrim").assertDoesNotExist()
+
+            // 预览到期后保持锚点与行高，从当前宽度缩回计数胶囊。
+            composeRule.mainClock.advanceTimeBy(3_216)
+            val closing = surface.fetchSemanticsNode().boundsInRoot
+            assertTrue(closing.width > collapsed.width && closing.width < opened.width)
+            composeRule.mainClock.advanceTimeBy(320)
+            val closed = surface.fetchSemanticsNode().boundsInRoot
+            for (bounds in listOf(opening, opened, closing, closed)) {
+                assertEquals(collapsed.right, bounds.right, 1f)
+                assertEquals(collapsed.top, bounds.top, 1f)
+                assertEquals(collapsed.height, bounds.height, 1f)
+            }
+            assertEquals(collapsed.width, closed.width, 1f)
+            composeRule.onNodeWithTag("edge_reminder_preview_card").assertDoesNotExist()
+        } finally {
+            composeRule.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
     fun hidingForDrawerClosesStackAndDoesNotReplayUnreadOnReturn() {
         val original = ConversationListItem("original", "Existing unread", "", false, unread = true)
         val incoming = original.copy(key = "incoming", title = "Arrived while hidden")
         var conversations by mutableStateOf(listOf(original))
         var visible by mutableStateOf(true)
+        val reminders = MutableSharedFlow<String>(extraBufferCapacity = 1)
         composeRule.setContent {
             NanobotTheme {
-                ConversationEdgeReminder(conversations, onOpen = {}, modifier = Modifier.fillMaxSize(), visible = visible)
+                ConversationEdgeReminder(
+                    conversations,
+                    onOpen = {},
+                    modifier = Modifier.fillMaxSize(),
+                    visible = visible,
+                    replyReminders = reminders,
+                )
             }
         }
         composeRule.onNodeWithTag("edge_reminder_handle").performClick()
@@ -270,7 +338,10 @@ class ConversationEdgeReminderUiTest {
         composeRule.runOnIdle { visible = false }
         composeRule.onNodeWithTag("edge_reminder_scrim").assertDoesNotExist()
         composeRule.onNodeWithTag("edge_reminder_handle").assertDoesNotExist()
-        composeRule.runOnIdle { conversations = listOf(original, incoming) }
+        composeRule.runOnIdle {
+            conversations = listOf(original, incoming)
+            reminders.tryEmit(incoming.key)
+        }
         composeRule.waitForIdle()
         composeRule.runOnIdle { visible = true }
         composeRule.onNodeWithTag("edge_reminder_preview_card").assertDoesNotExist()

@@ -366,6 +366,28 @@ private fun ReadyRoot(
     val canUseDrawer = destination == AppDestination.CHAT && !wideChat
     val conversationDrawer = rememberConversationDrawer(canUseDrawer)
     val drawerState = conversationDrawer.state
+    val reminderVisible = showsConversationReminder(
+        destination = destination,
+        drawerAvailable = canUseDrawer,
+        drawerCurrent = drawerState.currentValue,
+        drawerTarget = drawerState.targetValue,
+    )
+    val canPreviewReplies = reminderVisible && !WindowInsets.isImeVisible && gatewayConnection.status == TransportStatus.OPEN
+    var previewReplies by remember(lifecycleOwner) { mutableStateOf(false) }
+    DisposableEffect(lifecycleOwner, sidebarViewModel, authState.sessionEpoch, canPreviewReplies) {
+        // 离开前台、断开连接或进入输入场景时立即取消候选，避免在途历史读取回来后补弹。
+        fun syncReminderEligibility() {
+            previewReplies = canPreviewReplies && lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+            sidebarViewModel.setReplyRemindersEnabled(previewReplies)
+        }
+        val observer = LifecycleEventObserver { _, _ -> syncReminderEligibility() }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        syncReminderEligibility()
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            sidebarViewModel.setReplyRemindersEnabled(false)
+        }
+    }
     ObserveChatLifecycle(chatViewModel, authState.sessionEpoch, isChatPage = destination == AppDestination.CHAT)
 
     LaunchedEffect(authState.connection, gatewayErrorMessage, retryLabel) {
@@ -590,20 +612,16 @@ private fun ReadyRoot(
                     viewModel = settingsViewModel,
                 )
             }
-            // 侧栏快照先到时只建立未读基线。软键盘只暂停自动预览，手动切换入口继续可用。
-            key(sidebar.loaded) {
+            // 会话目录决定入口内容；只有未读回复信号能打开预览，并按认证代次丢掉上一身份的界面状态。
+            key(authState.sessionEpoch) {
                 val reminderItems = conversationItems.filter { (it.unread || it.running) && it.key != selectedKey }
                 ConversationEdgeReminder(
                     conversations = reminderItems,
                     shortcuts = shortcutItems,
                     selectedKey = selectedKey,
-                    allowAutomaticPreview = !WindowInsets.isImeVisible,
-                    visible = showsConversationReminder(
-                        destination = destination,
-                        drawerAvailable = canUseDrawer,
-                        drawerCurrent = drawerState.currentValue,
-                        drawerTarget = drawerState.targetValue,
-                    ),
+                    allowAutomaticPreview = canPreviewReplies && previewReplies,
+                    visible = reminderVisible,
+                    replyReminders = sidebarViewModel.replyReminders,
                     onOpen = { key ->
                         conversationDrawer.dismissKeyboard()
                         // 普通快捷项按既有会话选择恢复阅读位置；原提醒项仍定位到对应的新活动。

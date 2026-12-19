@@ -14,14 +14,17 @@ import com.nanobot.android.core.persistence.StartupCacheStore
 import com.nanobot.android.core.persistence.StoredChatThreadSnapshot
 import com.nanobot.android.core.persistence.StoredSidebarStartupSnapshot
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -42,6 +45,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 class SidebarRepositoryTest {
     private lateinit var server: MockWebServer
@@ -525,6 +529,79 @@ class SidebarRepositoryTest {
         events.emit(InboundEvent.ActiveDialogues(emptyList()))
         awaitSidebarState(repository) { it.unreadChatIds.isEmpty() }
         assertTrue(reports.tryReceive().isFailure)
+    }
+
+    @Test
+    fun onlyNewPersistedRepliesProduceForegroundReminders() = runBlocking {
+        val key = "webui:reply-chat"
+        val chatId = "reply-chat"
+        val events = MutableSharedFlow<InboundEvent>(extraBufferCapacity = 8)
+        val replyTime = AtomicLong(1_000L)
+        val snapshot = InboundEvent.ActiveDialogues(listOf(InboundEvent.ActiveDialogueRow(key, unread = true)))
+        val threadUpdated = InboundEvent.SessionUpdated(chatId, scope = "thread")
+        val reminders = Channel<String>(Channel.UNLIMITED)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                "/api/sessions" -> jsonResponse(
+                    """{"sessions":[{"key":"$key","chat_id":"$chatId","conversation_activity_ms":1000}]}""",
+                )
+                "/api/webui/sidebar-state" -> jsonResponse("""{"schema_version":1}""")
+                "/api/sessions/webui%3Areply-chat/webui-thread?limit=24&direction=latest" -> {
+                    val revision = replyTime.get()
+                    jsonResponse(
+                        """{"schemaVersion":2,"projection":"events","events":[
+                            {"event":"message","turn_id":"reply-$revision","created_at_ms":$revision,"text":"Reply $revision"}
+                        ]}""".trimIndent(),
+                    )
+                }
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        val repository = newRepository(events, updateDialogueUnread = { _, _ -> true })
+        val collector = launch(start = CoroutineStart.UNDISPATCHED) {
+            repository.replyReminders.collect { reminders.send(it) }
+        }
+        try {
+            withTimeout(2_000) { events.subscriptionCount.first { it > 0 } }
+            repository.refresh()
+            repository.setReplyRemindersEnabled(true)
+            events.emit(InboundEvent.Ready("default", "test-client"))
+            events.emit(snapshot)
+            awaitSidebarState(repository) { it.latestMessagePreviews[key] == "Reply 1000" }
+            assertTrue(reminders.tryReceive().isFailure)
+
+            // 已确认的未读回复保持未读；仅历史失效广播或重复广播不能作为新回复提醒。
+            events.emit(threadUpdated)
+            assertEquals(null, withTimeoutOrNull(450) { reminders.receive() })
+            replyTime.set(2_000L)
+            events.emit(threadUpdated)
+            assertEquals(key, withTimeout(2_000) { reminders.receive() })
+            assertEquals(setOf(chatId), repository.state.value.unreadChatIds)
+
+            // 背景刷新仍更新摘要与未读状态，重新进入阅读场景时没有提醒可重放。
+            repository.setReplyRemindersEnabled(false)
+            replyTime.set(3_000L)
+            events.emit(threadUpdated)
+            awaitSidebarState(repository) { it.latestMessagePreviews[key] == "Reply 3000" }
+            repository.setReplyRemindersEnabled(true)
+            events.emit(InboundEvent.Ready("new-default", "test-client"))
+            events.emit(snapshot)
+            assertEquals(null, withTimeoutOrNull(450) { reminders.receive() })
+            replyTime.set(4_000L)
+            events.emit(threadUpdated)
+            assertEquals(key, withTimeout(2_000) { reminders.receive() })
+
+            // 重新读过的会话必须先得到 Gateway 的未读回显，客户端不能抢先弹出。
+            events.emit(InboundEvent.ActiveDialogues(emptyList()))
+            awaitSidebarState(repository) { it.unreadChatIds.isEmpty() }
+            replyTime.set(5_000L)
+            events.emit(threadUpdated)
+            assertEquals(null, withTimeoutOrNull(450) { reminders.receive() })
+            events.emit(snapshot)
+            assertEquals(key, withTimeout(2_000) { reminders.receive() })
+        } finally {
+            collector.cancel()
+        }
     }
 
     @Test

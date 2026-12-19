@@ -12,6 +12,9 @@ class SidebarViewModel @Inject constructor(
     private val repository: SidebarRepository,
 ) : ViewModel() {
     val state: StateFlow<SidebarUiState> = repository.state
+    // 一次性提醒和会话目录分开传给界面，重新订阅状态时不会复播旧提醒。
+    val replyReminders = repository.replyReminders
+    fun setReplyRemindersEnabled(enabled: Boolean) = repository.setReplyRemindersEnabled(enabled)
 
     fun refresh() = viewModelScope.launch { repository.refresh() }
     fun togglePinned(key: String) = viewModelScope.launch { repository.togglePinned(key) }

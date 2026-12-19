@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDp
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
@@ -11,8 +12,6 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -23,6 +22,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -47,13 +48,17 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -75,10 +80,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.lerp
 import com.nanobot.android.core.designsystem.NanobotThemeDefaults
 import com.nanobot.android.feature.sidebar.ConversationListItem
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Material 3 Emphasized 减速曲线：滑出到位干脆顺滑且零过冲，防止右侧平直边从屏幕边缘弹出缝隙。 */
 private val EdgeEmphasizedDecelerate = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1.0f)
@@ -91,7 +99,9 @@ private val EdgeCardWidth = 252.dp
 private const val EdgeOpenMillis = 280
 private const val EdgeCloseMillis = 220
 
-/** 右侧会话入口与首张卡片共用贴边轮廓，其余会话从同一过渡中展开。 */
+private enum class EdgeReminderMode { Handle, Preview, Expanded }
+
+/** 右侧入口、自动预览和名单首行共用一个贴边轮廓，其余会话从首行下方展开。 */
 @Composable
 internal fun ConversationEdgeReminder(
     conversations: List<ConversationListItem>,
@@ -101,6 +111,7 @@ internal fun ConversationEdgeReminder(
     shortcuts: List<ConversationListItem> = emptyList(),
     selectedKey: String? = null,
     allowAutomaticPreview: Boolean = true,
+    replyReminders: Flow<String> = emptyFlow(),
 ) {
     val unread = conversations.filter { it.unread }
     val running = conversations.filter { it.running }
@@ -109,9 +120,6 @@ internal fun ConversationEdgeReminder(
     val available = (shortcuts + unread + runningOnly).distinctBy { it.key }
     val showReminder = visible && available.isNotEmpty()
 
-    val keys = unread.map { it.key }.toSet()
-    // 创建时已有的未读只反映当前计数；必须在已经观察过的快照上出现新增才可以自动预览。
-    var previousKeys by remember { mutableStateOf(keys) }
     var previewKey by remember { mutableStateOf<String?>(null) }
     var expansionRequested by remember { mutableStateOf(false) }
     var expandedKeys by remember { mutableStateOf(emptyList<String>()) }
@@ -122,30 +130,29 @@ internal fun ConversationEdgeReminder(
     val firstItem = orderedItems.firstOrNull()
     val expanded = expansionRequested && firstItem != null
 
-    LaunchedEffect(keys, showReminder, allowAutomaticPreview, firstItem != null) {
-        // 隐藏期间仍消费这批未读变化，恢复时只显示计数，不补播历史预览或重新打开旧遮罩。
-        val newKey = unread.firstOrNull { it.key !in previousKeys }?.key
-        previousKeys = keys
+    LaunchedEffect(showReminder, firstItem != null) {
         // 名单耗尽时解除打开请求。后续新会话只恢复入口，不继承上一次的遮罩。
         if (!showReminder || firstItem == null) expansionRequested = false
-        if (!showReminder || !allowAutomaticPreview) {
-            previewKey = null
-        } else if (newKey != null && !expanded) {
-            previewKey = newKey
-        }
-        if (previewKey !in keys) {
+    }
+
+    val latestUnread by rememberUpdatedState(unread)
+    LaunchedEffect(replyReminders, visible, allowAutomaticPreview, expanded) {
+        previewKey = null
+        if (!visible || !allowAutomaticPreview || expanded) return@LaunchedEffect
+        // 状态快照只更新计数和名单；只有新的回复信号能开始预览。近邻信号取消上一次计时。
+        replyReminders.collectLatest { sessionKey ->
+            previewKey = sessionKey
+            withTimeoutOrNull(3_500L) {
+                // 目录的重组可能略晚于提醒信号；首次显示后，读过或移除会话就立即收回预览。
+                val unreadForPreview = snapshotFlow { latestUnread.any { it.key == sessionKey } }
+                unreadForPreview.first { it }
+                unreadForPreview.first { !it }
+            }
             previewKey = null
         }
     }
 
-    LaunchedEffect(previewKey) {
-        if (previewKey != null) {
-            delay(3_500L)
-            previewKey = null
-        }
-    }
-
-    // 空名单不占用聊天空间。保留上面的未读观察，第一条可展示会话到达后可以立即恢复入口。
+    // 空名单不占用聊天空间。仍订阅一次性信号，以便先后到达的活动和目录可以在同一帧汇合。
     if (!showReminder) return
 
     val previewItem = if (!expanded && allowAutomaticPreview) {
@@ -153,6 +160,12 @@ internal fun ConversationEdgeReminder(
     } else {
         null
     }
+    // 离场时保留最后一份已绘制的摘要，让文字跟着胶囊收回。点击和无障碍语义仍只跟随当前预览。
+    var lastPreviewItem by remember { mutableStateOf<ConversationListItem?>(null) }
+    SideEffect {
+        if (previewItem != null) lastPreviewItem = previewItem
+    }
+    val renderedPreviewItem = previewItem ?: lastPreviewItem
 
     // 展开态下系统返回键优先收起卡片栈，避免直接退出页面。
     BackHandler(enabled = expanded) {
@@ -195,16 +208,43 @@ internal fun ConversationEdgeReminder(
         val lineHeight = maxOf(typography.bodyMedium.lineHeight.toDp(), countStyle.lineHeight.toDp())
         maxOf(52.dp, lineHeight * 2 + 10.dp)
     }
+    // 预览与手动展开共用宽度，点击计数切换到名单时直接交接内容。
+    val previewContentWidth = (EdgeCardWidth - handleWidth).coerceAtLeast(0.dp)
 
-    // 遮罩、胶囊宽度和内容淡入淡出跟随同一个进度。中途反向时从当前形状继续。
-    val expandTransition = updateTransition(targetState = expanded, label = "edge-reminder-expand")
-    val progress by expandTransition.animateFloat(
+    val mode = when {
+        expanded -> EdgeReminderMode.Expanded
+        previewItem != null -> EdgeReminderMode.Preview
+        else -> EdgeReminderMode.Handle
+    }
+    // 三种状态只改变同一个 Surface 的宽度。右边缘是固定基准，从预览点开名单时也从当前宽度续动。
+    val transition = updateTransition(targetState = mode, label = "edge-reminder")
+    val surfaceWidth by transition.animateDp(
         transitionSpec = {
-            tween(durationMillis = if (targetState) EdgeOpenMillis else EdgeCloseMillis, easing = FastOutSlowInEasing)
+            when {
+                targetState == EdgeReminderMode.Preview -> tween(EdgeOpenMillis, easing = EdgeEmphasizedDecelerate)
+                initialState == EdgeReminderMode.Preview && targetState == EdgeReminderMode.Handle ->
+                    tween(EdgeCloseMillis, easing = EdgeEmphasizedAccelerate)
+                else -> tween(
+                    durationMillis = if (targetState == EdgeReminderMode.Expanded) EdgeOpenMillis else EdgeCloseMillis,
+                    easing = FastOutSlowInEasing,
+                )
+            }
         },
-        label = "edge-reminder-progress",
-    ) { targetExpanded -> if (targetExpanded) 1f else 0f }
-    val showExpandedOverlay = expanded || expandTransition.currentState || expandTransition.isRunning
+        label = "edge-reminder-width",
+    ) { target ->
+        if (target == EdgeReminderMode.Handle) handleWidth else EdgeCardWidth
+    }
+    // 只有手动名单使用遮罩与首行的内容交接，自动预览期间计数保持在右端。
+    val progress by transition.animateFloat(
+        transitionSpec = {
+            tween(
+                durationMillis = if (targetState == EdgeReminderMode.Expanded) EdgeOpenMillis else EdgeCloseMillis,
+                easing = FastOutSlowInEasing,
+            )
+        },
+        label = "edge-reminder-list-progress",
+    ) { target -> if (target == EdgeReminderMode.Expanded) 1f else 0f }
+    val showExpandedOverlay = expanded || transition.currentState == EdgeReminderMode.Expanded || progress > 0f
 
     Box(modifier = modifier) {
         // 仅在手动展开动画进行中或已展开时挂载全屏轻遮罩：
@@ -239,47 +279,12 @@ internal fun ConversationEdgeReminder(
                 .imePadding(),
             contentAlignment = Alignment.CenterEnd,
         ) {
-            // 自动预览仍提供直达入口，随计数字宽避开常驻胶囊。
-            AnimatedVisibility(
-                visible = !showExpandedOverlay && previewItem != null,
-                enter = slideInHorizontally(
-                    animationSpec = tween(durationMillis = 280, easing = EdgeEmphasizedDecelerate),
-                ) { it } + fadeIn(animationSpec = tween(durationMillis = 180)),
-                exit = slideOutHorizontally(
-                    animationSpec = tween(durationMillis = 200, easing = EdgeEmphasizedAccelerate),
-                ) { it } + fadeOut(animationSpec = tween(durationMillis = 160)),
-            ) {
-                previewItem?.let { item ->
-                    Box(
-                        modifier = Modifier
-                            .padding(end = handleWidth + 16.dp)
-                            .width(EdgeCardWidth + 16.dp)
-                            .padding(start = 16.dp, top = 12.dp, bottom = 12.dp),
-                    ) {
-                        EdgeReminderCard(
-                            item = item,
-                            rowHeight = rowHeight,
-                            surfaceColor = surfaceColor,
-                            borderColor = borderColor,
-                            shadowElevation = shadowElevation,
-                            onClick = {
-                                previewKey = null
-                                onOpen(item.key)
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("edge_reminder_preview_card"),
-                        )
-                    }
-                }
-            }
-
             val openAction: (ConversationListItem) -> Unit = { item ->
                 expansionRequested = false
                 previewKey = null
                 if (item.key != selectedKey) onOpen(item.key)
             }
-            val firstAction = if (expanded && firstItem != null) {
+            val firstAction = if (expanded) {
                 Modifier
                     .testTag("edge_reminder_card_${firstItem.key}")
                     .semantics { selected = firstItem.key == selectedKey }
@@ -302,13 +307,13 @@ internal fun ConversationEdgeReminder(
                 modifier = Modifier
                     .heightIn(max = 432.dp)
                     .padding(start = 16.dp, top = 12.dp, bottom = 12.dp)
-                    .width(lerp(handleWidth, EdgeCardWidth, progress))
+                    .width(surfaceWidth)
                     .then(if (expanded) Modifier.testTag("edge_reminder_stack") else Modifier),
                 horizontalAlignment = Alignment.End,
             ) {
-                // 第一行一直由同一个 Surface 绘制。两种内容只交接显示和语义，右边缘、描边和高度连续。
+                // 第一行的描边和投影始终连成一体，预览内容只在当前胶囊轮廓内显露。
                 Surface(
-                    modifier = Modifier.fillMaxWidth().height(rowHeight),
+                    modifier = Modifier.fillMaxWidth().height(rowHeight).testTag("edge_reminder_surface"),
                     shape = EdgeCardShape,
                     color = if (firstItem != null && firstItem.key == selectedKey) {
                         lerp(surfaceColor, MaterialTheme.colorScheme.secondaryContainer, progress)
@@ -318,33 +323,67 @@ internal fun ConversationEdgeReminder(
                     border = BorderStroke(1.dp, borderColor),
                     shadowElevation = shadowElevation,
                 ) {
-                    Box(modifier = firstAction.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        if (!expanded || !expandTransition.currentState || expandTransition.isRunning) {
-                            Column(
-                                modifier = Modifier
-                                    .padding(horizontal = 9.dp)
-                                    .graphicsLayer { alpha = (1f - progress * 2f).coerceIn(0f, 1f) }
-                                    .then(if (expanded) Modifier.clearAndSetSemantics {} else Modifier),
-                                verticalArrangement = Arrangement.spacedBy(2.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                            ) {
-                                if (unread.isEmpty() && running.isEmpty()) {
-                                    Icon(Icons.AutoMirrored.Rounded.Chat, contentDescription = null, modifier = Modifier.size(18.dp))
-                                }
-                                if (unread.isNotEmpty()) {
-                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                        Box(Modifier.size(7.dp).background(NanobotThemeDefaults.brandAccent, CircleShape))
-                                        Text(unread.size.toString(), style = countStyle, maxLines = 1, softWrap = false)
+                    Box(modifier = Modifier.fillMaxSize().then(if (expanded) firstAction else Modifier)) {
+                        transition.AnimatedVisibility(
+                            visible = { it == EdgeReminderMode.Preview },
+                            enter = fadeIn(tween(192, delayMillis = 48)),
+                            exit = fadeOut(tween(140)),
+                            modifier = Modifier.fillMaxSize().padding(end = handleWidth).clipToBounds(),
+                        ) {
+                            if (renderedPreviewItem != null) {
+                                // 摘要以固定列宽测量并从计数旁裁切显露，逐帧变宽时不会反复截断标题和正文。
+                                Box(
+                                    modifier = if (previewItem != null && !showExpandedOverlay) {
+                                        Modifier.fillMaxSize().testTag("edge_reminder_preview_card")
+                                            .clickable(role = Role.Button) { openAction(previewItem) }
+                                    } else {
+                                        Modifier.fillMaxSize().clearAndSetSemantics {}
+                                    },
+                                    contentAlignment = Alignment.CenterEnd,
+                                ) {
+                                    Box(
+                                        Modifier.wrapContentWidth(Alignment.End, unbounded = true)
+                                            .width(previewContentWidth),
+                                    ) {
+                                        EdgeReminderCardContent(renderedPreviewItem)
                                     }
                                 }
-                                if (running.isNotEmpty()) {
-                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(14.dp),
-                                            strokeWidth = 1.75.dp,
-                                            color = NanobotThemeDefaults.statusColors.warning,
-                                        )
-                                        Text(running.size.toString(), style = countStyle, maxLines = 1, softWrap = false)
+                            }
+                        }
+                        if (!expanded || transition.isRunning) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.CenterEnd)
+                                    .then(if (showExpandedOverlay) Modifier.fillMaxWidth() else Modifier.width(handleWidth))
+                                    .fillMaxHeight()
+                                    .then(if (expanded) Modifier.clearAndSetSemantics {} else firstAction),
+                                contentAlignment = Alignment.CenterEnd,
+                            ) {
+                                // 计数的可见位置与自动预览的宽度解耦，触控范围仍保留手动收起时的整行行为。
+                                Column(
+                                    modifier = Modifier.width(handleWidth).padding(horizontal = 9.dp)
+                                        .graphicsLayer { alpha = (1f - progress * 2f).coerceIn(0f, 1f) },
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                ) {
+                                    if (unread.isEmpty() && running.isEmpty()) {
+                                        Icon(Icons.AutoMirrored.Rounded.Chat, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    }
+                                    if (unread.isNotEmpty()) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                            Box(Modifier.size(7.dp).background(NanobotThemeDefaults.brandAccent, CircleShape))
+                                            Text(unread.size.toString(), style = countStyle, maxLines = 1, softWrap = false)
+                                        }
+                                    }
+                                    if (running.isNotEmpty()) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(14.dp),
+                                                strokeWidth = 1.75.dp,
+                                                color = NanobotThemeDefaults.statusColors.warning,
+                                            )
+                                            Text(running.size.toString(), style = countStyle, maxLines = 1, softWrap = false)
+                                        }
                                     }
                                 }
                             }
@@ -352,6 +391,7 @@ internal fun ConversationEdgeReminder(
                         if (showExpandedOverlay && firstItem != null) {
                             Box(
                                 modifier = Modifier
+                                    .align(Alignment.CenterStart)
                                     .fillMaxWidth()
                                     .graphicsLayer { alpha = (progress * 2f - 1f).coerceIn(0f, 1f) }
                                     .then(if (!expanded) Modifier.clearAndSetSemantics {} else Modifier),
@@ -365,8 +405,8 @@ internal fun ConversationEdgeReminder(
 
                 if (orderedItems.size > 1) {
                     // 其余卡片作为一个区域展开，列表滚动限制在首行以下。关闭时首行仍可连续收回。
-                    expandTransition.AnimatedVisibility(
-                        visible = { it },
+                    transition.AnimatedVisibility(
+                        visible = { it == EdgeReminderMode.Expanded },
                         enter = expandVertically(
                             animationSpec = tween(EdgeOpenMillis, easing = FastOutSlowInEasing),
                             expandFrom = Alignment.Top,
@@ -407,7 +447,7 @@ internal fun ConversationEdgeReminder(
     }
 }
 
-/** 普通卡片和自动预览沿用入口的轮廓与行高，点击沿用对应会话的打开行为。 */
+/** 名单后续卡片沿用首行的轮廓与行高，点击打开对应会话。 */
 @Composable
 private fun EdgeReminderCard(
     item: ConversationListItem,

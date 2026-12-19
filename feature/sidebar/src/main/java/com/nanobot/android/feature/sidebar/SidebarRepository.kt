@@ -7,6 +7,7 @@ import com.nanobot.android.core.model.ChatSummary
 import com.nanobot.android.core.model.extractLatestReplyPreview
 import com.nanobot.android.core.model.GatewayProfileProvider
 import com.nanobot.android.core.model.InboundEvent
+import com.nanobot.android.core.model.latestPersistedReplyTime
 import com.nanobot.android.core.model.SessionRow
 import com.nanobot.android.core.model.SessionsPayload
 import com.nanobot.android.core.model.SidebarStatePayload
@@ -20,13 +21,17 @@ import com.nanobot.android.core.transport.TransportStatus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.emptyFlow
@@ -42,6 +47,9 @@ import javax.inject.Singleton
 
 interface SidebarRepository {
     val state: StateFlow<SidebarUiState>
+    /** 一次性前台预览信号，包含已确认未读的会话 key；首屏、重连和恢复前台均不重放。 */
+    val replyReminders: SharedFlow<String>
+    fun setReplyRemindersEnabled(enabled: Boolean)
     /** 按 profileId 读取本地快照；该入口绝不发起网络请求。 */
     suspend fun restoreCached(profileId: String)
     suspend fun refresh()
@@ -140,6 +148,17 @@ class DefaultSidebarRepository private constructor(
     private val stateLock = Any()
     private val mutableState = MutableStateFlow(SidebarUiState())
     override val state: StateFlow<SidebarUiState> = mutableState.asStateFlow()
+    private val mutableReplyReminders = MutableSharedFlow<String>(
+        extraBufferCapacity = 1,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
+    override val replyReminders = mutableReplyReminders.asSharedFlow()
+    private data class PendingReplyReminder(val chatId: String, val baselineMs: Long)
+
+    // 提醒候选和未读回显共用 stateLock。短时间多次更新只保留最后一个候选，不在后台积攒提醒。
+    private var replyRemindersEnabled = false
+    private var pendingReplyReminder: PendingReplyReminder? = null
+    private val latestReplyTimes = mutableMapOf<String, Long>()
     /** 仅在 [stateLock] 内读写，确保“会话变为可见并清未读”与 turn_end 判定不可交错。 */
     private var visibleChatId: String? = null
     /** 完整快照以会话 key 为准；null 表示尚未收到支持共享未读的 Gateway 响应。 */
@@ -501,6 +520,9 @@ class DefaultSidebarRepository private constructor(
             pendingUnreadReports.clear()
             sentUnreadReports.clear()
             sentReadReport = null
+            replyRemindersEnabled = false
+            pendingReplyReminder = null
+            latestReplyTimes.clear()
             recoveryActivityBaseline.clear()
             pendingActivityOverrides.clear()
             unreadActivityVersions.clear()
@@ -653,6 +675,7 @@ class DefaultSidebarRepository private constructor(
             if (visibleChatId != chatId) sentReadReport = null
             visibleChatId = chatId
             if (chatId != null) {
+                if (pendingReplyReminder?.chatId == chatId) pendingReplyReminder = null
                 // 用户已进入会话，即使对账尚未完成，也不能在离开后把这批历史再点亮。
                 recoveryActivityBaseline.remove(chatId)
                 pendingUnreadReports.remove(chatId)
@@ -677,6 +700,14 @@ class DefaultSidebarRepository private constructor(
         }
     }
 
+    override fun setReplyRemindersEnabled(enabled: Boolean) {
+        synchronized(stateLock) {
+            replyRemindersEnabled = enabled
+            // 离开阅读场景后丢弃尚未验证的候选；在途历史读取仍可填充未读列表的摘要。
+            if (!enabled) pendingReplyReminder = null
+        }
+    }
+
     /** 实时事件只维护列表级活动，不读取 Chat feature 的时间线状态。 */
     private fun handleActivityEvent(event: InboundEvent) {
         when (event) {
@@ -685,6 +716,7 @@ class DefaultSidebarRepository private constructor(
                 pendingUnreadReports.clear()
                 sentUnreadReports.clear()
                 sentReadReport = null
+                pendingReplyReminder = null
             }
             is InboundEvent.ActiveDialogues -> {
                 val needsCatalog = synchronized(stateLock) {
@@ -739,6 +771,11 @@ class DefaultSidebarRepository private constructor(
             val runningIds = if (running) current.runningChatIds + chatId else current.runningChatIds - chatId
             val unreadIds = when {
                 completed && visibleChatId != chatId && (sharedUnreadKeys == null || reportReply) -> {
+                    if (replyRemindersEnabled && pendingReplyReminder?.chatId != chatId) {
+                        // 在实时广播到达时取基线，后续目录刷新可能已包含这条回复，不能再拿刷新结果作基线。
+                        val activity = current.sessions.firstOrNull { it.chatId == chatId }?.conversationActivityMs
+                        pendingReplyReminder = PendingReplyReminder(chatId, latestReplyTimes[chatId] ?: activity ?: 0L)
+                    }
                     unreadActivityVersions[chatId] = (unreadActivityVersions[chatId] ?: 0L) + 1L
                     // 公共 thread 广播只负责上报变化；胶囊等 Gateway 回显，避免两套未读状态。
                     if (reportReply) pendingUnreadReports.add(chatId)
@@ -795,6 +832,7 @@ class DefaultSidebarRepository private constructor(
         val unreadKeys = unreadSessions.mapTo(mutableSetOf(), ChatSummary::key)
 
         unreadActivityVersions.keys.retainAll(unreadChatIds)
+        latestReplyTimes.keys.retainAll(unreadChatIds)
         val staleKeys = previewJobs.keys.filter { it !in unreadKeys } +
             fetchedPreviewStamps.keys.filter { it !in unreadKeys }
         staleKeys.forEach { staleKey ->
@@ -817,6 +855,7 @@ class DefaultSidebarRepository private constructor(
                 try {
                     val payload = api.readThreadTail(session.key, limit = 24)
                     val preview = extractLatestReplyPreview(payload)
+                    val replyTime = latestPersistedReplyTime(payload)
                     synchronized(stateLock) {
                         if (sessionGeneration.get() == expectedSessionGeneration &&
                             fetchedPreviewStamps[session.key] == stamp
@@ -833,6 +872,20 @@ class DefaultSidebarRepository private constructor(
                                 }
                                 if (nextPreviews != latestState.latestMessagePreviews) {
                                     mutableState.value = latestState.copy(latestMessagePreviews = nextPreviews)
+                                }
+                                // 既有未读会话收到新回复时，未读集合不变也能提醒；只广播已落盘且比基线更新的回复。
+                                val previousReplyTime = latestReplyTimes[session.chatId] ?: 0L
+                                if (replyTime != null && replyTime > previousReplyTime) {
+                                    latestReplyTimes[session.chatId] = replyTime
+                                }
+                                val candidate = pendingReplyReminder
+                                if (candidate?.chatId == session.chatId) {
+                                    pendingReplyReminder = null
+                                    if (replyRemindersEnabled && !session.archived && visibleChatId != session.chatId &&
+                                        replyTime != null && replyTime > maxOf(candidate.baselineMs, previousReplyTime)
+                                    ) {
+                                        mutableReplyReminders.tryEmit(session.key)
+                                    }
                                 }
                             }
                         }
