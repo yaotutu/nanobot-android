@@ -58,19 +58,12 @@ class GatewaySessionLifecycle @Inject constructor(
     }
 
     /**
-     * 删除与当前认证主体绑定的持久化 Composer Draft。
+     * 删除与当前认证主体绑定的持久化草稿和启动缓存。
      *
      * 该操作必须在认证仓库真正 logout 前完成：数据库中的消息正文、引用和附件 data URL 都属于
      * 当前账号的本地私有数据，若保留到下一账号会造成跨账号内容泄漏。方法保持 suspend，避免在
      * 主线程使用 runBlocking；调用方通过 finally 保证即使数据库清理失败也仍会完成认证注销。
      */
-    suspend fun loadSessionSelection(profileId: String): String? =
-        startupCacheStore.loadSelection(profileId)
-
-    suspend fun saveSessionSelection(profileId: String, selectedSessionKey: String?) {
-        startupCacheStore.saveSelection(profileId, selectedSessionKey)
-    }
-
     suspend fun clearPersistedSession(profileId: String?) {
         if (profileId == null) return
         // 重新配置后新身份可能已经开始保存，清理只允许触及离开身份的命名空间。

@@ -2,8 +2,10 @@ package com.nanobot.android
 
 import com.nanobot.android.navigation.AppDestination
 import com.nanobot.android.navigation.RootUiState
+import com.nanobot.android.navigation.initializeRootUiState
 import com.nanobot.android.navigation.navigateBackState
 import com.nanobot.android.navigation.readRootUiState
+import com.nanobot.android.navigation.writeRootUiState
 import androidx.compose.material3.DrawerValue
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.SavedStateHandle
@@ -50,8 +52,32 @@ class RootUiStateTest {
     }
 
     @Test
-    fun defaultsToChatWhenNoStateWasSaved() {
-        assertEquals(RootUiState(), SavedStateHandle().readRootUiState())
+    fun defaultsToNewConversationWhenNoStateWasSaved() {
+        assertEquals(RootUiState(), SavedStateHandle().initializeRootUiState(processToken = "process"))
+    }
+
+    @Test
+    fun processRestartOpensNewConversationEvenWithAnExistingTask() {
+        val restoredTask = SavedStateHandle()
+        restoredTask.initializeRootUiState(processToken = "previous-process")
+        restoredTask.writeRootUiState(
+            RootUiState(selectedKey = "websocket:old", destination = AppDestination.SETTINGS),
+        )
+
+        // 系统可以把旧任务栈交给新进程，旧的会话和设置页面都不能覆盖新建页。
+        assertEquals(RootUiState(), restoredTask.initializeRootUiState(processToken = "new-process"))
+        assertEquals(RootUiState(), restoredTask.readRootUiState())
+    }
+
+    @Test
+    fun taskRecreatedInSameProcessRestoresNavigationAndDraftGuard() {
+        val task = SavedStateHandle()
+        task.initializeRootUiState(processToken = "same-process")
+        val current = RootUiState(selectedKey = "websocket:created", draftingNewTopic = true)
+        task.writeRootUiState(current)
+
+        // Activity 重建仍可恢复首发确认中的会话，不触发冷启动的重置。
+        assertEquals(current, task.initializeRootUiState(processToken = "same-process"))
     }
 
     @Test

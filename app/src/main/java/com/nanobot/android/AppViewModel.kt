@@ -4,8 +4,8 @@ import com.nanobot.android.navigation.AppDestination
 import com.nanobot.android.navigation.RootUiState
 import com.nanobot.android.navigation.SessionSelection
 import com.nanobot.android.navigation.clearGatewayScopedSelection
+import com.nanobot.android.navigation.initializeRootUiState
 import com.nanobot.android.navigation.navigateBackState
-import com.nanobot.android.navigation.readRootUiState
 import com.nanobot.android.navigation.reconcileSessionSelection
 import com.nanobot.android.navigation.writeRootUiState
 import com.nanobot.android.widget.resolveWidgetConversation
@@ -50,9 +50,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 
 /** 根界面只消费连接提示所需的两个值，聊天增量和传输内部错误不会驱动页面刷新。 */
@@ -120,17 +117,6 @@ internal fun scheduleLogoutCleanup(
     }
 }
 
-/** 只有 profile 与 epoch 仍属于同一 Ready 会话时，才允许把异步读取的最近选择写回 Root。 */
-internal fun RootUiState.restorePersistedSelectionIfCurrent(
-    expectedAuth: AuthState.Ready,
-    currentAuth: AuthState,
-    persistedSelection: String?,
-): RootUiState {
-    if (!currentAuth.matchesReadySession(expectedAuth)) return this
-    if (selectedKey != null || draftingNewTopic || persistedSelection == null) return this
-    return copy(selectedKey = persistedSelection, draftingNewTopic = false)
-}
-
 /** profileId 与 sessionEpoch 共同定义一次可恢复的本地身份边界。 */
 private fun AuthState.matchesReadySession(expected: AuthState.Ready): Boolean =
     this is AuthState.Ready && sessionEpoch == expected.sessionEpoch && profileId == expected.profileId
@@ -168,7 +154,7 @@ class AppViewModel @Inject constructor(
     val gatewayServerUrl: String
         get() = authRepository.baseUrl
 
-    private val mutableRootUiState = MutableStateFlow(savedStateHandle.readRootUiState())
+    private val mutableRootUiState = MutableStateFlow(savedStateHandle.initializeRootUiState())
     internal val rootUiState: StateFlow<RootUiState> = mutableRootUiState.asStateFlow()
 
     internal fun conversationShortcutPreferences(profileId: String) = shortcutStore.observe(profileId)
@@ -224,16 +210,6 @@ class AppViewModel @Inject constructor(
     internal val gatewayReconfiguration: StateFlow<GatewayReconfigurationUiState> =
         mutableGatewayReconfiguration.asStateFlow()
 
-    /**
-     * 最近选择的 Room 写入与 logout/重配清理共用同一把锁。
-     *
-     * 仅靠 profileId 虽能阻止跨账号读取，却不能阻止“旧写入晚于 deleteProfile 完成”后重新留下
-     * 已退出账号的选择记录。代次先废止尚未开始的写入，Mutex 再等待已经进入数据库调用的写入完成，
-     * 随后的 profile 清理因此一定是该账号最后一次持久化操作。
-     */
-    private val selectionPersistenceMutex = Mutex()
-    private val selectionPersistenceGeneration = AtomicLong(0L)
-
     init {
         authRepository.start()
         viewModelScope.launch {
@@ -244,10 +220,9 @@ class AppViewModel @Inject constructor(
                 if (state is AuthState.Ready) {
                     hadReadySession = true
                     if (restoredEpoch != state.sessionEpoch) {
-                        // collectLatest 允许 CONNECTING→ONLINE 或账号切换立即取消旧恢复；只有缓存和选择
-                        // 都恢复完成且认证身份仍相同时才登记 epoch，取消后的 ONLINE 状态会重新执行本地阶段。
+                        // collectLatest 允许 CONNECTING→ONLINE 或账号切换立即取消旧恢复；只有侧栏缓存
+                        // 恢复完成且认证身份仍相同时才登记 epoch，取消后的 ONLINE 状态会重做本地阶段。
                         gatewayLifecycle.onLocalSessionAvailable(state.profileId)
-                        restorePersistedSelection(state)
                         if (authState.value.matchesReadySession(state)) {
                             restoredEpoch = state.sessionEpoch
                             // 只有当前身份的本地恢复结束，桌面入口才能读取共享 Sidebar 中的会话。
@@ -267,11 +242,9 @@ class AppViewModel @Inject constructor(
                     }
                 } else {
                     if (hadReadySession) {
-                        // 认证拒绝、手工进入重新配置页和 logout 都属于离开当前身份边界。除清空
-                        // Repository 外还要清掉内存中的旧选择，否则新 profile 若复用相同 sessionKey，
-                        // Root 会跳过自己的最近选择恢复并短暂打开旧账号的会话标识。
-                        invalidateSelectionPersistence()
-                        updateRootUiState(persistSelection = false, RootUiState::clearGatewayScopedSelection)
+                        // 离开认证边界时清空当前任务的选择，避免新 profile 复用同一 sessionKey
+                        // 时自动绑定到用户没有打开的会话。
+                        updateRootUiState(RootUiState::clearGatewayScopedSelection)
                         gatewayLifecycle.deactivate()
                         hadReadySession = false
                     }
@@ -323,9 +296,8 @@ class AppViewModel @Inject constructor(
                 mutableGatewayReconfiguration.value =
                     mutableGatewayReconfiguration.value.afterGatewayReconfiguration(result)
                 if (result is GatewayConfigurationResult.Success && oldProfileId != null) {
-                    // 新 profile 已激活后再按旧 profileId 删除缓存；先等待已进入 Room 的旧选择写入，
-                    // 防止 deleteProfile 完成后又被迟到协程重新创建旧账号记录。
-                    runCatching { clearPersistedSessionAfterSelectionWrites(oldProfileId) }
+                    // 新 profile 已激活后只清理由旧 profileId 隔离的草稿和缓存。
+                    runCatching { gatewayLifecycle.clearPersistedSession(oldProfileId) }
                 }
             } catch (error: kotlinx.coroutines.CancellationException) {
                 // ViewModel 销毁时无需再向已经离开的页面发布结果，但仍保持协程取消语义。
@@ -353,7 +325,6 @@ class AppViewModel @Inject constructor(
         // 先停止队列和草稿写入，清理旧身份时只等待已经开始的本地事务。
         chat.clearChatScope()
         val oldProfileId = (authState.value as? AuthState.Ready)?.profileId
-        invalidateSelectionPersistence()
         scheduleLogoutCleanup(
             scope = viewModelScope,
             resetRootUiState = ::resetRootUiState,
@@ -366,7 +337,7 @@ class AppViewModel @Inject constructor(
             closeTransport = transport::close,
             clearComposerDrafts = {
                 chat.awaitChatScopeWrites()
-                clearPersistedSessionAfterSelectionWrites(oldProfileId)
+                gatewayLifecycle.clearPersistedSession(oldProfileId)
             },
             logout = authRepository::logout,
         )
@@ -504,7 +475,8 @@ class AppViewModel @Inject constructor(
                     chat.open(selected.key, selected.chatId, selected.workspaceScope, selected.modelPreset)
                     lastChatBinding = chat to binding
                 }
-                sidebar.loaded && selection.selectedKey == null && !selection.draftingNewTopic -> {
+                // 新进程默认打开新主题，侧栏即使离线或稍后加载，也可以先恢复未发送的草稿。
+                selection.selectedKey == null && !selection.draftingNewTopic -> {
                     chat.restoreNewTopic()
                     lastChatBinding = chat to binding
                 }
@@ -539,8 +511,7 @@ class AppViewModel @Inject constructor(
      * 此函数故意不启动协程，确保 CredentialManager 激活新配置前清理顺序已经完成。
      */
     private fun resetGatewayScopedStatePreservingNavigation() {
-        invalidateSelectionPersistence()
-        updateRootUiState(persistSelection = false, RootUiState::clearGatewayScopedSelection)
+        updateRootUiState(RootUiState::clearGatewayScopedSelection)
         gatewayLifecycle.deactivate()
     }
 
@@ -550,60 +521,12 @@ class AppViewModel @Inject constructor(
         savedStateHandle.writeRootUiState(reset)
     }
 
-    private inline fun updateRootUiState(
-        persistSelection: Boolean = true,
-        transform: RootUiState.() -> RootUiState,
-    ) {
+    private inline fun updateRootUiState(transform: RootUiState.() -> RootUiState) {
         val previous = mutableRootUiState.value
         val updated = previous.transform()
         if (updated == previous) return
         mutableRootUiState.value = updated
         savedStateHandle.writeRootUiState(updated)
-        // SavedStateHandle 保存完整任务栈；Room 只记录稳定会话选择，作用域清理和恢复由调用方另行处理。
-        if (!persistSelection || !updated.sessionSelection.shouldPersistAfter(previous.sessionSelection)) return
-        val profileId = (authState.value as? AuthState.Ready)?.profileId ?: return
-        val expectedGeneration = selectionPersistenceGeneration.get()
-        viewModelScope.launch {
-            selectionPersistenceMutex.withLock {
-                val currentProfileId = (authState.value as? AuthState.Ready)?.profileId
-                if (
-                    selectionPersistenceGeneration.get() == expectedGeneration &&
-                    currentProfileId == profileId
-                ) {
-                    try {
-                        gatewayLifecycle.saveSessionSelection(profileId, updated.selectedKey)
-                    } catch (error: CancellationException) {
-                        throw error
-                    } catch (_: Exception) {
-                        // 最近选择只是启动加速元数据；写入失败不能影响当前会话，但协程取消必须透传。
-                    }
-                }
-            }
-        }
-    }
-
-    private suspend fun restorePersistedSelection(expectedAuth: AuthState.Ready) {
-        val currentRoot = mutableRootUiState.value
-        val selected = if (currentRoot.selectedKey == null && !currentRoot.draftingNewTopic) {
-            gatewayLifecycle.loadSessionSelection(expectedAuth.profileId)
-        } else {
-            null
-        }
-        updateRootUiState(persistSelection = false) {
-            restorePersistedSelectionIfCurrent(expectedAuth, authState.value, selected)
-        }
-    }
-
-    /** 废止尚未进入 Room 的选择写入；已经持锁的写入由后续清理等待完成。 */
-    private fun invalidateSelectionPersistence() {
-        selectionPersistenceGeneration.incrementAndGet()
-    }
-
-    /** profile 清理与选择写入串行，保证清理完成后不会重新出现旧账号的最近选择。 */
-    private suspend fun clearPersistedSessionAfterSelectionWrites(profileId: String?) {
-        selectionPersistenceMutex.withLock {
-            gatewayLifecycle.clearPersistedSession(profileId)
-        }
     }
 
     private fun applyApplicationLocale(languageTag: String?) {

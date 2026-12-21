@@ -8,17 +8,20 @@ import org.junit.Test
 
 class SessionSelectionTest {
     @Test
-    fun persistOnlyChangesToStableSelection() {
-        val empty = SessionSelection(selectedKey = null, draftingNewTopic = false)
-        val pending = SessionSelection(selectedKey = "websocket:new", draftingNewTopic = true)
-        val selected = pending.copy(draftingNewTopic = false)
+    fun sidebarSnapshotsKeepNewTopicSelectedOnColdStart() {
+        val cached = listOf("websocket:old")
+        val remote = listOf("websocket:first", "websocket:old")
 
-        // Settings 导航可能发生在 Room 恢复之前，空选择保持不变时不能覆盖已保存的记录。
-        assertEquals(false, empty.shouldPersistAfter(empty))
-        // 首发等待目录确认，确认后即使 key 未变也必须落盘。删除最后一个会话时则要清空记录。
-        assertEquals(false, pending.shouldPersistAfter(empty))
-        assertEquals(true, selected.shouldPersistAfter(pending))
-        assertEquals(true, empty.shouldPersistAfter(selected))
+        // 有缓存和无缓存的冷启动都从空选择开始，后续远端列表到达也不能抢占新主题。
+        for (visibleKeys in listOf(emptyList(), cached, remote)) {
+            val result = reconcileSessionSelection(
+                visibleKeys = visibleKeys,
+                selectedKey = null,
+                draftingNewTopic = false,
+                sidebarLoaded = visibleKeys.isNotEmpty(),
+            )
+            assertEquals(SessionSelection(selectedKey = null, draftingNewTopic = false), result)
+        }
     }
 
     @Test

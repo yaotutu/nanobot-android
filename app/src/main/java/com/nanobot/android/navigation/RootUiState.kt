@@ -2,11 +2,12 @@ package com.nanobot.android.navigation
 
 import androidx.lifecycle.SavedStateHandle
 import com.nanobot.android.feature.settings.SETTINGS_SECTION_OVERVIEW
+import java.util.UUID
 
 /** 根页面标识也写入已保存的任务栈，旧标识由读取逻辑兼容。 */
 internal enum class AppDestination { CHAT, SETTINGS }
 
-/** 根导航负责页面返回和任务栈恢复；认证范围与 Room 写入顺序由 AppViewModel 协调。 */
+/** 根导航负责页面返回和同一进程内的任务栈恢复。 */
 internal data class RootUiState(
     val selectedKey: String? = null,
     val destination: AppDestination = AppDestination.CHAT,
@@ -16,7 +17,7 @@ internal data class RootUiState(
      * 当前非聊天页面的返回目标。
      *
      * Settings Home 打开的独立 feature 页面需要回到 Settings，而聊天页的模型快捷入口
-     * 需要直接回到 Chat。把来源写入 SavedStateHandle，保证系统回收进程后返回行为不漂移。
+     * 需要直接回到 Chat。把来源写入 SavedStateHandle，保证同一进程内重建 Activity 时返回行为不漂移。
      */
     val returnDestination: AppDestination = AppDestination.CHAT,
 ) {
@@ -35,12 +36,25 @@ private const val ROOT_DESTINATION = "root.destination"
 private const val ROOT_DRAFTING_NEW_TOPIC = "root.draftingNewTopic"
 private const val ROOT_SETTINGS_SECTION = "root.settingsSection"
 private const val ROOT_RETURN_DESTINATION = "root.returnDestination"
+private const val ROOT_PROCESS_TOKEN = "root.processToken"
+private val rootProcessToken = UUID.randomUUID().toString()
+
+/**
+ * Android 冷启动也可能带回旧任务栈。只恢复同一进程保存的导航，确保杀进程后从桌面进入时
+ * 直接显示新建会话。进程标识仅限任务状态使用，草稿和显式的小组件跳转由各自的入口恢复。
+ */
+internal fun SavedStateHandle.initializeRootUiState(processToken: String = rootProcessToken): RootUiState {
+    if (get<String>(ROOT_PROCESS_TOKEN) == processToken) return readRootUiState()
+
+    this[ROOT_PROCESS_TOKEN] = processToken
+    return RootUiState().also { writeRootUiState(it) }
+}
 
 internal fun SavedStateHandle.readRootUiState(): RootUiState {
     val savedDestination = get<String>(ROOT_DESTINATION)
     val retiredSettingsChild =
         savedDestination in setOf("WORKSPACES", "APPS", "SKILLS", "AUTOMATIONS", "CHANNELS", "SECURITY")
-    // 升级后仍可能恢复旧任务栈。管理页面回到设置首页；旧会话列表回到保有原选择的聊天。
+    // 兼容旧页面标识：管理页面回到设置首页，旧会话列表回到保有原选择的聊天。
     val destination = if (retiredSettingsChild || savedDestination == AppDestination.SETTINGS.name) {
         AppDestination.SETTINGS
     } else {

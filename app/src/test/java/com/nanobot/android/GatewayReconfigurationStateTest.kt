@@ -3,9 +3,7 @@ package com.nanobot.android
 import com.nanobot.android.navigation.AppDestination
 import com.nanobot.android.navigation.RootUiState
 import com.nanobot.android.navigation.clearGatewayScopedSelection
-import com.nanobot.android.feature.auth.AuthState
 import com.nanobot.android.feature.auth.GatewayConfigurationError
-import com.nanobot.android.feature.auth.GatewayConnectionState
 import com.nanobot.android.feature.auth.GatewayConfigurationResult
 import com.nanobot.android.feature.settings.SETTINGS_SECTION_SYSTEM
 import org.junit.Assert.assertEquals
@@ -44,49 +42,6 @@ class GatewayReconfigurationStateTest {
         assertEquals(3L, updated.successGeneration)
         assertFalse(updated.submitting)
         assertEquals(GatewayConfigurationError.AuthenticationRejected, updated.error)
-    }
-
-    @Test
-    fun persistedSelectionIsAppliedOnlyToTheSameProfileAndEpoch() {
-        val expected = AuthState.Ready(
-            sessionEpoch = 4L,
-            profileId = "profile-a",
-            connection = GatewayConnectionState.CONNECTING,
-        )
-        val root = RootUiState()
-
-        assertEquals(
-            root.copy(selectedKey = "webui:cached"),
-            root.restorePersistedSelectionIfCurrent(
-                expectedAuth = expected,
-                currentAuth = expected.copy(connection = GatewayConnectionState.ONLINE),
-                persistedSelection = "webui:cached",
-            ),
-        )
-        assertEquals(
-            root,
-            root.restorePersistedSelectionIfCurrent(
-                expectedAuth = expected,
-                currentAuth = expected.copy(sessionEpoch = 5L, profileId = "profile-b"),
-                persistedSelection = "webui:old-account",
-            ),
-        )
-    }
-
-    @Test
-    fun persistedSelectionCannotOverrideRestoredRootOrDraftingGuard() {
-        val auth = AuthState.Ready(1L, "profile-a", GatewayConnectionState.CONNECTING)
-        val selected = RootUiState(selectedKey = "webui:saved-state")
-        val drafting = RootUiState(draftingNewTopic = true)
-
-        assertEquals(
-            selected,
-            selected.restorePersistedSelectionIfCurrent(auth, auth, "webui:room"),
-        )
-        assertEquals(
-            drafting,
-            drafting.restorePersistedSelectionIfCurrent(auth, auth, "webui:room"),
-        )
     }
 
     @Test
