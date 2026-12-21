@@ -49,6 +49,8 @@ internal fun ChatInlineErrorNotice(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     attachmentRejections: List<AttachmentRejection> = emptyList(),
+    dismissEnabled: Boolean = true,
+    actions: @Composable () -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
     val statusColors = NanobotThemeDefaults.statusColors
@@ -117,9 +119,12 @@ internal fun ChatInlineErrorNotice(
                         }
                     }
                 }
+                // 操作属于调用方。普通输入错误沿用原布局，恢复提示可在同一组件中放置实际可用的动作。
+                actions()
             }
             IconButton(
                 onClick = onDismiss,
+                enabled = dismissEnabled,
                 modifier =
                     Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                         .testTag(CHAT_INLINE_ERROR_DISMISS_TEST_TAG),

@@ -24,7 +24,9 @@ class ChatQueueSchedulingTest {
         val owner = ComposerQueueScope("profile", "session")
         val item = ComposerQueueItem("turn", ComposerDraftPayload("message", 7), autoSend = true)
         val queue = MutableStateFlow(ChatQueueState(owner, ComposerQueue(listOf(item))))
-        val chat = MutableStateFlow(ChatUiState(sessionKey = "session", chatId = "chat", activeTurnId = "active"))
+        val chat = MutableStateFlow(
+            ChatUiState(sessionKey = "session", chatId = "chat", activeTurnId = "active", recoveryConnectionGeneration = 1),
+        )
         val composer = MutableStateFlow(ComposerUiState())
         val visible = MutableStateFlow(false)
         val connection = MutableStateFlow<Long?>(1)
@@ -50,6 +52,19 @@ class ChatQueueSchedulingTest {
         runCurrent()
         assertEquals(listOf("turn"), attempts)
         connection.value = 2
+        runCurrent()
+        assertEquals(listOf("turn"), attempts)
+        // 新连接收到会话快照前不可出队；待用户处理期间仍保留同一个队首。
+        chat.value = chat.value.copy(
+            recoveryConnectionGeneration = 2,
+            recovery = com.nanobot.android.core.model.ChatRecoveryState("recovery-1", "awaiting_user"),
+        )
+        runCurrent()
+        assertEquals(listOf("turn"), attempts)
+        chat.value = chat.value.copy(recovery = null, turnFailure = ChatTurnFailure("model", "rate_limit"))
+        runCurrent()
+        assertEquals(listOf("turn"), attempts)
+        chat.value = chat.value.copy(turnFailure = null)
         runCurrent()
         assertEquals(listOf("turn", "turn"), attempts)
 

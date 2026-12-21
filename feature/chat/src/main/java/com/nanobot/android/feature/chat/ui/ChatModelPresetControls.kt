@@ -284,6 +284,14 @@ internal fun ModelPresetDialog(
                         }
                     }
                     item {
+                        if (requestedPreset != null && model.error != null) {
+                            // 模型选择框覆盖聊天提示；没有收到成功回执时，就在选择框里说明原模型仍有效。
+                            Text(
+                                stringResource(R.string.chat_error_model_body),
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
                         TextButton(
                             onClick = {
                                 onDismiss()

@@ -1,5 +1,6 @@
 package com.nanobot.android.core.transport
 
+import com.nanobot.android.core.model.SystemCommandResult
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.serialization.json.JsonElement
 import java.util.concurrent.ConcurrentHashMap
@@ -17,7 +18,8 @@ internal class TransportRequestRegistry {
     private val messages = ConcurrentHashMap<String, PendingTransportMessage>()
     private val transcriptions = ConcurrentHashMap<String, CompletableDeferred<String>>()
     private val webUiMutations = ConcurrentHashMap<String, CompletableDeferred<JsonElement>>()
-    private val systemCommands = ConcurrentHashMap<String, CompletableDeferred<Unit>>()
+    // 停止命令允许空结果；模型切换由调用方核对结构化回执。
+    private val systemCommands = ConcurrentHashMap<String, CompletableDeferred<SystemCommandResult?>>()
 
     fun registerNewChat(request: CompletableDeferred<String>) {
         synchronized(newChatLock) {
@@ -111,13 +113,13 @@ internal class TransportRequestRegistry {
         }
     }
 
-    fun registerSystemCommand(turnId: String, pending: CompletableDeferred<Unit>) {
+    fun registerSystemCommand(turnId: String, pending: CompletableDeferred<SystemCommandResult?>) {
         check(systemCommands.putIfAbsent(turnId, pending) == null) { "system_command_pending" }
     }
 
-    fun takeSystemCommand(turnId: String): CompletableDeferred<Unit>? = systemCommands.remove(turnId)
+    fun takeSystemCommand(turnId: String): CompletableDeferred<SystemCommandResult?>? = systemCommands.remove(turnId)
 
-    fun removeSystemCommand(turnId: String, expected: CompletableDeferred<Unit>): Boolean =
+    fun removeSystemCommand(turnId: String, expected: CompletableDeferred<SystemCommandResult?>): Boolean =
         systemCommands.remove(turnId, expected)
 
     /** 已发送的变更只在本连接内等待，请求永远不进入重连队列。 */

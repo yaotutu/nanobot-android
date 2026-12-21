@@ -406,7 +406,7 @@ fun ChatScreen(
                 canEnqueue = !composer.sending && !composer.deliveryUnconfirmed && !composer.hydrating &&
                     composer.encodingCount == 0 && (composer.text.isNotBlank() || composer.attachments.isNotEmpty() ||
                         !composer.quotedContext.isNullOrBlank()),
-                canSend = state.activeTurnId == null && !state.loading && state.error == null &&
+                canSend = state.activeTurnId == null && !state.loading && state.error == null && !state.blocksQueuedSend &&
                     state.sendingTurnIds.isEmpty() && !composer.sending,
                 canGuide = state.activeTurnId != null && state.stoppingTurnId == null && !composer.sending,
                 viewModel = viewModel,
@@ -570,7 +570,32 @@ fun ChatScreen(
                 horizontalAlignment = Alignment.End,
             ) {
                 // 选择文件遇到的问题和发送错误各自保留，优先展示直接输入产生的错误。
-                if (composer.attachmentRejections.isNotEmpty() && visibleInlineError?.source != ChatErrorSource.COMPOSER) {
+                val feedbackModifier = Modifier.padding(horizontal = spacing.md).padding(top = spacing.sm)
+                val recovery = state.recovery?.takeIf { it.needsDecision }
+                val failure = state.turnFailure
+                val retry = state.modelRetry
+                if (recovery != null || failure != null) {
+                    val canSwitch = state.model.enabled && state.model.pendingPreset == null &&
+                        !state.isChannelHistory && state.activeTurnId == null && !composer.sending
+                    ChatTurnFailureNotice(
+                        state = state,
+                        actionsEnabled = canSwitch && !state.recoveryActionPending,
+                        recoveryReady = canSwitch && !state.recoveryActionPending &&
+                            state.recoveryConnectionGeneration != null && state.sendingTurnIds.isEmpty(),
+                        onDismiss = {
+                            if (recovery != null) viewModel.resolveRecovery(recovery.id, resume = false)
+                            else if (failure != null) viewModel.dismissTurnFailure(failure)
+                        },
+                        onContinue = { recovery?.let { viewModel.resolveRecovery(it.id, resume = true) } },
+                        onSwitchModel = { modelDialogOpen = true },
+                        onOpenSettings = onOpenModelSettings,
+                        modifier = feedbackModifier,
+                    )
+                } else if (retry != null) {
+                    ChatModelRetryStatus(retry, modifier = feedbackModifier)
+                } else if (state.recovery?.status == "resuming" && state.activeTurnId == null) {
+                    ChatRecoveryProgress(modifier = feedbackModifier)
+                } else if (composer.attachmentRejections.isNotEmpty() && visibleInlineError?.source != ChatErrorSource.COMPOSER) {
                     ChatInlineErrorNotice(
                         presentation = ChatErrorPresentation(
                             titleRes = R.string.chat_attachment_rejections_title,

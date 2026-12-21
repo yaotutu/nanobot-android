@@ -1,6 +1,8 @@
 package com.nanobot.android.feature.chat
 
+import com.nanobot.android.core.model.ChatRecoveryState
 import com.nanobot.android.core.model.CliAppInfo
+import com.nanobot.android.core.model.InboundEvent
 import com.nanobot.android.core.model.FilePreviewPayload
 import com.nanobot.android.core.model.McpPresetInfo
 import com.nanobot.android.core.model.OutboundMedia
@@ -46,6 +48,9 @@ interface ChatRepository {
     suspend fun resolveWorkspaceDirectory(path: String): WorkspaceDirectory = error("workspace_resolver_unavailable")
     fun setWorkspaceScope(workspaceScope: WorkspaceScope)
     suspend fun changeModelPreset(name: String)
+    /** 恢复操作仅提交提示中的服务端 id，由 Gateway 校验并推进。 */
+    suspend fun resolveRecovery(id: String, resume: Boolean) = Unit
+    fun dismissTurnFailure(failure: ChatTurnFailure) = Unit
     fun refresh()
     fun loadOlder()
     /** 前台连接世代变化时允许队列重新核对，断开时不依赖缓存自动发送。 */
@@ -101,6 +106,8 @@ data class ChatSendOptions(
     val persistedTurnId: String? = null,
     // 队列补充消息绑定具体回合，附件上传期间活动回合可能已经切换。
     val expectedActiveTurnId: String? = null,
+    /** 自动出队只允许在已确认恢复状态的原连接发送，上传期间重连后保留队首。 */
+    val expectedQueueConnection: Long? = null,
     /** 会话建立后、帧发送前，用实际目标及已分配的回合标识更新原草稿。 */
     val recordDirectDelivery: (suspend (sessionKey: String, turnId: String) -> Unit)? = null,
 )
@@ -127,6 +134,19 @@ data class ChatSessionGuard(
 )
 
 enum class ChatCreation { NEW, FORK }
+
+/** 回合运行失败与发送拒绝、历史加载、模型切换错误分别保存。 */
+data class ChatTurnFailure(
+    val kind: String?,
+    val errorKind: String?,
+    val turnId: String? = null,
+    val attempts: Int? = null,
+)
+
+data class ChatModelRetry(
+    val event: InboundEvent.RetryStatus,
+    val retryAtElapsedMs: Long? = null,
+)
 
 data class ChatUiState(
     val sessionKey: String? = null,
@@ -156,12 +176,26 @@ data class ChatUiState(
     val workspaces: WorkspacesPayload? = null,
     val workspaceScope: WorkspaceScope? = null,
     val model: ChatModelSelection = ChatModelSelection(),
+    val modelRetry: ChatModelRetry? = null,
+    val turnFailure: ChatTurnFailure? = null,
+    val recovery: ChatRecoveryState? = null,
+    /** 模型失败结束帧先于恢复决策。即使用户立即关闭提示，也要等 Gateway 确定是否能继续。 */
+    val awaitingRecovery: Boolean = false,
+    val recoveryActionPending: Boolean = false,
+    val recoveryActionFailed: Boolean = false,
+    /** 当前会话的恢复状态已经由哪一代连接确认。旧连接的结果不能用于自动出队。 */
+    val recoveryConnectionGeneration: Long? = null,
     val filePreview: FilePreviewPayload? = null,
     val filePreviewLoading: Boolean = false,
     val filePreviewError: String? = null,
     /** 子代理独立于父工具调用结束，按任务 ID 保存当前会话最新状态。 */
     val subagentActivity: Map<String, SubagentActivityStatus> = emptyMap(),
-)
+) {
+    /** turn_end 与 recovery_state 先后到达，在两者之间也保留队首。 */
+    val blocksQueuedSend: Boolean
+        get() = awaitingRecovery || recoveryActionPending || recovery?.needsDecision == true || recovery?.status == "resuming" ||
+            turnFailure?.kind == "model"
+}
 
 /** 停止请求携带完整会话身份，用于隔离切换会话、reset 与迟到失败回调。 */
 class StopTurnRequest internal constructor(

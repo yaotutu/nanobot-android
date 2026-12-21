@@ -216,6 +216,24 @@ class BusinessWireContractTest {
     }
 
     @Test
+    fun `settings accept preset names without display labels and automatic token limits`() {
+        val settings = json.decodeFromString<SettingsPayload>(
+            """{
+              "agent": {"model_preset":"fast", "max_tokens":"auto"},
+              "model_presets": [
+                {"name":"default", "active":false, "is_default":true, "model":"base-model", "provider":"auto", "max_tokens":"auto"},
+                {"name":"fast", "active":true, "is_default":false, "model":"fast-model", "provider":"auto", "max_tokens":8192}
+              ]
+            }""",
+        )
+
+        // 新版的默认值也在同一个列表里，不能因为一项用 auto 就丢掉全部可切换模型。
+        assertEquals(0, settings.agent.maxTokens)
+        assertEquals(listOf("default", "fast"), settings.modelPresets.map { it.label })
+        assertEquals(listOf(0, 8192), settings.modelPresets.map { it.maxTokens })
+    }
+
+    @Test
     fun `settings capability sections decode official webui contract`() {
         val settings = json.decodeFromString<SettingsPayload>(
             """{

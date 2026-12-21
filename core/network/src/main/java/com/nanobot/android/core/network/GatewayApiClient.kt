@@ -49,7 +49,9 @@ class GatewayApiClient @Inject constructor(
         operation: GatewayMutation,
         deserializer: DeserializationStrategy<T>,
         values: Map<String, Any?> = emptyMap(),
-    ): T = mutateAt(captureEndpoint(), operation, deserializer, values)
+        // 会话级操作可在 Socket 写入前复核打开代次，防止从已离开的页面提交。
+        stillCurrent: () -> Boolean = { true },
+    ): T = mutateAt(captureEndpoint(), operation, deserializer, values, stillCurrent)
 
     private suspend fun <T> mutateAt(
         endpoint: Endpoint,

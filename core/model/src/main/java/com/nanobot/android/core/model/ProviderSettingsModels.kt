@@ -2,7 +2,10 @@ package com.nanobot.android.core.model
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.JsonTransformingSerializer
 
 /** Provider、模型预设、运行设置与版本信息模型。 按服务端 wire 字段原样建模，拆文件不改变序列化契约。 */
 @Serializable
@@ -29,12 +32,14 @@ data class ProviderModelsPayload(
 @Serializable
 data class ModelPresetInfo(
     val name: String,
-    val label: String,
+    // 新版 Gateway 直接用预设名称显示，旧版额外返回 label 时仍保留原名称。
+    val label: String = name,
     val active: Boolean,
     @SerialName("is_default") val isDefault: Boolean,
     val model: String,
     val provider: String,
     @SerialName("resolved_provider") val resolvedProvider: String? = null,
+    @Serializable(with = ModelTokenLimitSerializer::class)
     @SerialName("max_tokens") val maxTokens: Int = 0,
     @SerialName("context_window_tokens") val contextWindowTokens: Int = 0,
     val temperature: Double = 0.0,
@@ -76,6 +81,7 @@ data class AgentSettings(
     @SerialName("resolved_provider") val resolvedProvider: String? = null,
     @SerialName("has_api_key") val hasApiKey: Boolean = false,
     @SerialName("model_preset") val modelPreset: String? = null,
+    @Serializable(with = ModelTokenLimitSerializer::class)
     @SerialName("max_tokens") val maxTokens: Int = 0,
     @SerialName("context_window_tokens") val contextWindowTokens: Int = 0,
     val temperature: Double = 0.0,
@@ -85,6 +91,12 @@ data class AgentSettings(
     @SerialName("bot_icon") val botIcon: String = "",
     @SerialName("tool_hint_max_length") val toolHintMaxLength: Int = 0,
 )
+
+/** Gateway 用 auto 表示自动上限，客户端模型表单原本就用 0 对应未填写的上限。 */
+internal object ModelTokenLimitSerializer : JsonTransformingSerializer<Int>(Int.serializer()) {
+    override fun transformDeserialize(element: JsonElement): JsonElement =
+        if (element == JsonPrimitive("auto")) JsonPrimitive(0) else element
+}
 
 @Serializable
 data class SettingsApplyState(

@@ -206,6 +206,7 @@ internal class ChatQueueCoordinator(
         if (owner.profileId != profileProvider.currentProfileId() || (automatic && !visible.value)) return
         val head = queueState.queue.items.firstOrNull()?.takeIf { it.id == id } ?: return
         if (queueState.sessionKey != key || chat.loading || chat.sendingTurnIds.isNotEmpty() ||
+            (head.delivery == ComposerQueueDelivery.WAITING && chat.blocksQueuedSend) ||
             composerCoordinator.value.sending || (automatic && head.delivery == ComposerQueueDelivery.WAITING &&
                 (!head.autoSend || stoppedQueueSession == key || chat.activeTurnId != null))
         ) return
@@ -223,6 +224,7 @@ internal class ChatQueueCoordinator(
             val item = store.claimHead(owner, id)?.items?.firstOrNull() ?: return@changeQueue queueState.queue
             val latest = state.value
             if (latest.sessionKey != key || latest.chatId != chatId || profileProvider.currentProfileId() != owner.profileId ||
+                latest.blocksQueuedSend ||
                 (guide && (chat.activeTurnId == null || latest.activeTurnId != chat.activeTurnId)) ||
                 (!guide && latest.activeTurnId != null) || latest.stoppingTurnId != null ||
                 (automatic && (stoppedQueueSession == key || !visible.value))
@@ -237,6 +239,7 @@ internal class ChatQueueCoordinator(
                         continueActiveTurn = guide, retainFailureInTimeline = false,
                         sessionGuard = guard, persistedTurnId = id,
                         expectedActiveTurnId = chat.activeTurnId.takeIf { guide },
+                        expectedQueueConnection = chat.recoveryConnectionGeneration.takeIf { automatic },
                     ),
                 )
             } catch (error: CancellationException) {
@@ -252,7 +255,15 @@ internal class ChatQueueCoordinator(
             when (outcome) {
                 ChatSendOutcome.Accepted -> store.acknowledge(owner, id)
                 is ChatSendOutcome.DeliveryUnconfirmed -> store.markUnknown(owner, id)
-                is ChatSendOutcome.NotAccepted,
+                is ChatSendOutcome.NotAccepted -> {
+                    if (outcome.reason == "queue_recovery_pending") {
+                        // 校验发生在发送之前，没有写出帧，归还原队首并等待恢复结束。
+                        store.releaseUnsent(owner, id)
+                    } else {
+                        sendFailed = true
+                        store.releaseUnsent(owner, id, requireManualRetry = true)
+                    }
+                }
                 is ChatSendOutcome.FailedRetained -> {
                     sendFailed = true
                     store.releaseUnsent(owner, id, requireManualRetry = true)
@@ -336,7 +347,10 @@ internal fun queueDispatchTriggers(
             ComposerQueueDelivery.UNKNOWN ->
                 QueueDispatchTrigger(owner, head.id, head.delivery, generation, chatState.activeTurnId)
             ComposerQueueDelivery.WAITING -> {
-                if (!head.autoSend || chatState.activeTurnId != null) null
+                // 重连后先等当前会话的 attach 状态；结果未知的队首仍走上面的只读核对。
+                if (!head.autoSend || chatState.activeTurnId != null || chatState.blocksQueuedSend ||
+                    chatState.recoveryConnectionGeneration != generation
+                ) null
                 else QueueDispatchTrigger(owner, head.id, head.delivery, generation)
             }
         }

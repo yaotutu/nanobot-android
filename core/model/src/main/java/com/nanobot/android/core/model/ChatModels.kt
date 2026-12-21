@@ -185,6 +185,26 @@ data class WebUiThreadPayload(
     @SerialName("workspace_scope") val workspaceScope: WorkspaceScope? = null,
 )
 
+/** Gateway 在实时事件、attach 回执和恢复操作结果中共用这份会话恢复状态。 */
+@Serializable
+data class ChatRecoveryState(
+    @SerialName("recovery_id") val id: String,
+    val status: String,
+    val reason: String? = null,
+    @SerialName("can_continue") val canContinue: Boolean? = null,
+    @SerialName("failure_error_kind") val errorKind: String? = null,
+    @SerialName("reply_preserved") val replyPreserved: Boolean = false,
+) {
+    val needsDecision: Boolean get() = status == "awaiting_user" || status == "failed"
+}
+
+/** 系统命令的结构化结果。只有明确的 switched_preset 才代表模型切换成功。 */
+@Serializable
+data class SystemCommandResult(
+    val command: String? = null,
+    @SerialName("switched_preset") val switchedPreset: String? = null,
+)
+
 @Serializable
 @JsonClassDiscriminator("event")
 sealed interface InboundEvent {
@@ -237,6 +257,9 @@ sealed interface InboundEvent {
         @SerialName("chat_id") val chatId: String,
         // Gateway 挂接时给出当前仍活跃的回合，用于纠正断线期间已结束的本地订阅。
         @SerialName("live_turn_ids") val liveTurnIds: List<String>? = null,
+        @SerialName("recovery_state") val recovery: ChatRecoveryState? = null,
+        // 由传输层在验明 Socket 后标记，避免旧连接的回执释放新连接上的队列。
+        @kotlinx.serialization.Transient val connectionGeneration: Long? = null,
     ) : InboundEvent
 
     @Serializable
@@ -266,6 +289,7 @@ sealed interface InboundEvent {
         @SerialName("reply_to") val replyTo: String? = null,
         val source: UiMessageSource? = null,
         @SerialName("agent_ui") val agentUi: AgentUiBlob? = null,
+        @SerialName("command_result") val commandResult: SystemCommandResult? = null,
     ) : InboundEvent
 
     @Serializable
@@ -339,6 +363,48 @@ sealed interface InboundEvent {
         @SerialName("turn_phase") val turnPhase: String? = null,
         @SerialName("turn_seq") val turnSeq: Int? = null,
         @SerialName("goal_state") val goalState: GoalStatePayload? = null,
+        // 正常完成可以省略 outcome；只有明确的 failed 才发布失败提示。
+        val outcome: String? = null,
+        @SerialName("failure_kind") val failureKind: String? = null,
+        @SerialName("failure_error_kind") val failureErrorKind: String? = null,
+        @SerialName("failure_attempts") val failureAttempts: Int? = null,
+    ) : InboundEvent
+
+    /** 重试由 Gateway 执行，客户端只展示收到的状态和时间。 */
+    @Serializable
+    @SerialName("retry_status")
+    data class RetryStatus(
+        @SerialName("chat_id") val chatId: String,
+        val state: String,
+        val attempt: Int? = null,
+        @SerialName("max_attempts") val maxAttempts: Int? = null,
+        @SerialName("error_kind") val errorKind: String? = null,
+        @SerialName("retry_after_s") val retryAfterSeconds: Double? = null,
+        @SerialName("turn_id") val turnId: String? = null,
+    ) : InboundEvent
+
+    /** 恢复广播使用扁平结构，转换成与 attach 相同的状态后再交给会话消费。 */
+    @Serializable
+    @SerialName("recovery_state")
+    data class Recovery(
+        @SerialName("chat_id") val chatId: String,
+        @SerialName("recovery_id") val id: String,
+        val status: String,
+        val reason: String? = null,
+        @SerialName("can_continue") val canContinue: Boolean? = null,
+        @SerialName("failure_error_kind") val errorKind: String? = null,
+        @SerialName("reply_preserved") val replyPreserved: Boolean = false,
+    ) : InboundEvent {
+        fun toState() = ChatRecoveryState(id, status, reason, canContinue, errorKind, replyPreserved)
+    }
+
+    /** 即时通知可能没有 turn id，只用于反馈错误，不能据此结束活动回合。 */
+    @Serializable
+    @SerialName("turn_failure_notice")
+    data class TurnFailureNotice(
+        @SerialName("chat_id") val chatId: String,
+        @SerialName("failure_kind") val failureKind: String,
+        @SerialName("failure_error_kind") val errorKind: String? = null,
     ) : InboundEvent
 
     @Serializable

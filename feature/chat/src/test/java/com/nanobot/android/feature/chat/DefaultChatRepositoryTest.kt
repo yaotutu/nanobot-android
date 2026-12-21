@@ -480,6 +480,73 @@ class DefaultChatRepositoryTest {
     }
 
     @Test
+    fun `model failure pauses queue until the official recovery decision resolves`() = runBlocking {
+        val socket = connectModelCommandSocket()
+        val repository = newRepository()
+        repository.openSession("websocket:a", "a", modelPreset = "original-a")
+        assertTrue(socket.send("""{"event":"attached","chat_id":"a"}"""))
+        awaitState { !it.loading && it.recoveryConnectionGeneration != null }
+        assertTrue(socket.send("""{"event":"retry_status","chat_id":"a","turn_id":"t","state":"waiting","attempt":2,"max_attempts":3,"retry_after_s":5,"error_kind":"rate_limit"}"""))
+        awaitState { it.modelRetry?.event?.attempt == 2 }
+        assertTrue(socket.send("""{"event":"turn_end","chat_id":"a","turn_id":"t","outcome":"failed","failure_kind":"model","failure_error_kind":"rate_limit","failure_attempts":3}"""))
+        val failure = awaitState { it.turnFailure?.errorKind == "rate_limit" }
+        // 失败终态与队首门禁同帧可见；既有时间线加载与送达错误字段不被复用。
+        assertTrue(failure.blocksQueuedSend)
+        assertNull(failure.modelRetry)
+        assertNull(failure.error)
+        repository.dismissTurnFailure(checkNotNull(failure.turnFailure))
+        assertNull(repository.state.value.turnFailure)
+        assertTrue(repository.state.value.blocksQueuedSend)
+
+        // 模拟重新挂接时的服务端快照，同一失败仍可恢复。
+        assertTrue(socket.send("""{"event":"attached","chat_id":"a","recovery_state":{"recovery_id":"r","status":"awaiting_user","reason":"model_request_failed","failure_error_kind":"rate_limit"}}"""))
+        val restored = awaitState { it.recovery?.id == "r" && it.recoveryConnectionGeneration != null }
+        assertTrue(restored.blocksQueuedSend)
+        val continuation = async { repository.resolveRecovery("r", resume = true) }
+        val frame = receiveModelCommand()
+        assertEquals("recovery.continue", frame.getValue("action").jsonPrimitive.content)
+        assertEquals("a", frame.getValue("payload").jsonObject.getValue("chat_id").jsonPrimitive.content)
+        assertEquals("r", frame.getValue("payload").jsonObject.getValue("recovery_id").jsonPrimitive.content)
+        val requestId = frame.getValue("request_id")
+        // 终态广播可以早于操作回执。较晚的 resuming 回执不能把已恢复的会话退回处理中。
+        assertTrue(socket.send("""{"event":"recovery_state","chat_id":"a","recovery_id":"r","status":"recovered","reason":"continued"}"""))
+        awaitState { it.recoveryActionPending && it.recovery == null }
+        assertTrue(socket.send("""{"event":"webui_response","request_id":$requestId,"ok":true,"result":{"recovery_id":"r","status":"resuming"}}"""))
+        continuation.await()
+        assertNull(repository.state.value.recovery)
+        assertFalse(repository.state.value.blocksQueuedSend)
+
+        // Gateway 缺少可继续上下文时仍允许关闭；不能向服务端提交继续或额外发送原消息。
+        assertTrue(socket.send("""{"event":"recovery_state","chat_id":"a","recovery_id":"r2","status":"awaiting_user","can_continue":false}"""))
+        awaitState { it.recovery?.id == "r2" }
+        repository.resolveRecovery("r2", resume = true)
+        assertNull(modelCommands.tryReceive().getOrNull())
+        val dismissal = async { repository.resolveRecovery("r2", resume = false) }
+        val dismissFrame = receiveModelCommand()
+        assertEquals("recovery.dismiss", dismissFrame.getValue("action").jsonPrimitive.content)
+        val dismissId = dismissFrame.getValue("request_id")
+        assertTrue(socket.send("""{"event":"webui_response","request_id":$dismissId,"ok":true,"result":{"recovery_id":"r2","status":"recovered","reason":"dismissed"}}"""))
+        dismissal.await()
+        assertFalse(repository.state.value.blocksQueuedSend)
+        assertNull(modelCommands.tryReceive().getOrNull())
+    }
+
+    @Test
+    fun `model error message without command confirmation leaves the previous model selected`() = runBlocking {
+        val socket = connectModelCommandSocket()
+        val repository = newRepository()
+        repository.openSession("websocket:a", "a", modelPreset = "original-a")
+        val change = async { runCatching { repository.changeModelPreset("fast") } }
+        val frame = receiveModelCommand()
+        val chatId = frame.getValue("chat_id")
+        val turnId = frame.getValue("turn_id")
+        // 旧逻辑会把这一帧当成成功，即使 Gateway 正文是在说明配置或命令错误。
+        assertTrue(socket.send("""{"event":"message","chat_id":$chatId,"turn_id":$turnId,"text":"Unavailable preset"}"""))
+        assertTrue(withTimeout(ASYNC_STATE_TIMEOUT_MS) { change.await() }.isFailure)
+        assertEquals("original-a", repository.state.value.model.activePreset)
+    }
+
+    @Test
     fun `new topic preset stays local until there is a chat id`() = runBlocking {
         val repository = newRepository()
         repository.startNewTopic()
@@ -1614,6 +1681,7 @@ class DefaultChatRepositoryTest {
                 override suspend fun tokenForRequest(): String = "test-api-token"
                 override suspend fun tokenAfterUnauthorized(rejectedToken: String): String = "test-api-token"
             },
+            mutationTransport = transport::requestWebUiMutation,
         )
         val limitsProvider = object : IngressLimitsProvider {
             override fun currentIngressLimits() = null
@@ -1726,7 +1794,7 @@ class DefaultChatRepositoryTest {
 
                         override fun onMessage(webSocket: WebSocket, text: String) {
                             val frame = json.parseToJsonElement(text).jsonObject
-                            if (frame["type"]?.jsonPrimitive?.content == "message") {
+                            if (frame["type"]?.jsonPrimitive?.content in setOf("message", "webui_request")) {
                                 modelCommands.trySend(frame)
                             }
                         }
@@ -1754,7 +1822,9 @@ class DefaultChatRepositoryTest {
         val reply = if (failed) {
             """{"event":"error","chat_id":$chatId,"turn_id":$turnId,"detail":"test_rejection"}"""
         } else {
-            """{"event":"message","chat_id":$chatId,"turn_id":$turnId,"text":"ok"}"""
+            // 自然语言回包不代表切换成功，测试沿用 WebUI 检查的结构化确认字段。
+            val preset = frame.getValue("content").jsonPrimitive.content.removePrefix("/model ")
+            """{"event":"message","chat_id":$chatId,"turn_id":$turnId,"text":"ok","command_result":{"command":"/model","switched_preset":"$preset"}}"""
         }
         assertTrue(socket.send(reply))
     }

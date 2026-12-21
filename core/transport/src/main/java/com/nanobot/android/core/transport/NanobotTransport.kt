@@ -5,6 +5,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.withContext
 import com.nanobot.android.core.model.InboundEvent
+import com.nanobot.android.core.model.SystemCommandResult
 import com.nanobot.android.core.model.OutboundFrame
 import com.nanobot.android.core.model.OutboundMedia
 import com.nanobot.android.core.model.UiCliAppAttachment
@@ -372,6 +373,7 @@ class NanobotTransport @Inject constructor(
         acceptanceTimeoutMs: Long = 20_000,
         persistedTurnId: String? = null,
         directTurnId: String? = null,
+        expectedQueueConnection: Long? = null,
     ): MessageSendResult {
         // 两种已落盘的 ID 都用于核对历史；只有队列适用队首认领和前台即时发送限制。
         val resolvedTurnId = persistedTurnId ?: directTurnId ?: UUID.randomUUID().toString()
@@ -388,6 +390,9 @@ class NanobotTransport @Inject constructor(
         val key = messageKey(chatId, resolvedTurnId)
         val pending = PendingTransportMessage(chatId, resolvedTurnId, accepted, startsNewRun)
         synchronized(this) {
+            // 上传结束后的检查与 Socket 写入之间也可能重连。自动队首只能写入已经确认恢复状态的世代。
+            check(expectedQueueConnection == null || (openConnectionGeneration() == expectedQueueConnection &&
+                state.value.appForeground)) { "queue_recovery_pending" }
             // 上传引用不能进入重连队列。连接在上传后被替换时，报告尚未发送并保留草稿。
             check(media == null || (media.socket === socket && state.value.status == TransportStatus.OPEN)) {
                 "attachment_connection_changed"
@@ -469,14 +474,21 @@ class NanobotTransport @Inject constructor(
         }
     }
 
-    suspend fun sendSystemCommand(chatId: String, command: String, timeoutMs: Long = 5_000) {
+    suspend fun sendSystemCommand(chatId: String, command: String, timeoutMs: Long = 5_000): SystemCommandResult? {
         check(networkAvailable) { "network_unavailable" }
         val resolvedTurnId = SYSTEM_TURN_PREFIX + UUID.randomUUID()
-        val pending = CompletableDeferred<Unit>()
-        requests.registerSystemCommand(resolvedTurnId, pending)
-        synchronized(this) { enqueue("system:$resolvedTurnId", OutboundFrame.Message(chatId, command.trim(), turnId = resolvedTurnId, webui = true)) }
-        awaitWithTimeout(pending, timeoutMs, "system command timeout") {
-            if (requests.removeSystemCommand(resolvedTurnId, pending)) removeQueued("system:$resolvedTurnId")
+        val pending = CompletableDeferred<SystemCommandResult?>()
+        synchronized(this) {
+            // 恢复前的模型切换必须在当前连接确认，断开后不能悄悄排队执行。
+            check(state.value.status == TransportStatus.OPEN) { "connection_closed" }
+            requests.registerSystemCommand(resolvedTurnId, pending)
+            if (!sendIfOpen(OutboundFrame.Message(chatId, command.trim(), turnId = resolvedTurnId, webui = true))) {
+                requests.removeSystemCommand(resolvedTurnId, pending)
+                error("connection_closed")
+            }
+        }
+        return awaitWithTimeout(pending, timeoutMs, "system command timeout") {
+            requests.removeSystemCommand(resolvedTurnId, pending)
         }
     }
 
@@ -489,7 +501,7 @@ class NanobotTransport @Inject constructor(
      */
     suspend fun stopTurn(chatId: String, expectedConnection: Long) {
         val turnId = SYSTEM_TURN_PREFIX + UUID.randomUUID()
-        val pending = CompletableDeferred<Unit>()
+        val pending = CompletableDeferred<SystemCommandResult?>()
         synchronized(this) {
             // /stop 指向服务端当下活动回合。只允许在点击时那条连接发送，禁止跨重连补发。
             check(state.value.canonicalRefreshGeneration == expectedConnection && state.value.status == TransportStatus.OPEN) {
@@ -637,9 +649,9 @@ class NanobotTransport @Inject constructor(
                                 .ifBlank { "system_command_failed" },
                         ),
                     )
-                is InboundEvent.Message,
-                is InboundEvent.TurnEnd,
-                -> requests.takeSystemCommand(systemTurnId)?.complete(Unit)
+                // 正文与结束帧仍只交给命令调用方。结束帧单独到达时没有结构化成功结果。
+                is InboundEvent.Message -> requests.takeSystemCommand(systemTurnId)?.complete(event.commandResult)
+                is InboundEvent.TurnEnd -> requests.takeSystemCommand(systemTurnId)?.complete(null)
                 else -> Unit
             }
             return
@@ -672,6 +684,7 @@ class NanobotTransport @Inject constructor(
                     turns.lastOrNull()?.let { activeChats[event.chatId] = it } ?: activeChats.remove(event.chatId)
                 }
                 resolveNewChat(event.chatId)
+                publishEvent(event.copy(connectionGeneration = state.value.canonicalRefreshGeneration))
             }
             is InboundEvent.Error -> {
                 val chatId = event.chatId

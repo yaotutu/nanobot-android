@@ -26,6 +26,8 @@ enum class GatewayMutation(internal val action: String, internal val timeoutMs: 
     AUTOMATION_ENABLE("automation.enable"),
     AUTOMATION_RUN("automation.run"),
     AUTOMATION_UPDATE("automation.update"),
+    RECOVERY_CONTINUE("recovery.continue"),
+    RECOVERY_DISMISS("recovery.dismiss"),
     SESSION_DELETE("session.delete"),
     SESSIONS_ARCHIVE("sessions.archive"),
     SETTINGS_AGENT_UPDATE("settings.agent.update"),

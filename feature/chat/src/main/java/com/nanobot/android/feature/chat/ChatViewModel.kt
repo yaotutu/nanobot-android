@@ -230,6 +230,12 @@ constructor(
     fun changeModelPreset(name: String) =
         viewModelScope.launch { runCatching { repository.changeModelPreset(name) } }
 
+    // 按钮只提交当前提示携带的身份，失败和状态更新由 Repository 统一发布。
+    internal fun resolveRecovery(id: String, resume: Boolean) =
+        viewModelScope.launch { repository.resolveRecovery(id, resume) }
+
+    internal fun dismissTurnFailure(failure: ChatTurnFailure) = repository.dismissTurnFailure(failure)
+
     fun refresh() = repository.refresh()
 
     fun loadOlder() = repository.loadOlder()

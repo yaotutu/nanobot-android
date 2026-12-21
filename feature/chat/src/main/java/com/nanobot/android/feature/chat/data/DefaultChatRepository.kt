@@ -1,6 +1,8 @@
 package com.nanobot.android.feature.chat.data
 
 import com.nanobot.android.feature.chat.ChatCreation
+import com.nanobot.android.feature.chat.ChatModelRetry
+import com.nanobot.android.feature.chat.ChatTurnFailure
 import com.nanobot.android.feature.chat.ChatRepository
 import com.nanobot.android.feature.chat.ChatSendOptions
 import com.nanobot.android.feature.chat.ChatSendOutcome
@@ -29,6 +31,7 @@ import com.nanobot.android.feature.chat.timeline.reduceChatTimeline
 import com.nanobot.android.core.model.GatewayProfileProvider
 import com.nanobot.android.core.model.GatewayRuntimeSnapshotProvider
 import com.nanobot.android.core.model.CliAppInfo
+import com.nanobot.android.core.model.ChatRecoveryState
 import com.nanobot.android.core.model.FilePreviewPayload
 import com.nanobot.android.core.model.InboundEvent
 import com.nanobot.android.core.model.IngressLimitsProvider
@@ -52,6 +55,7 @@ import com.nanobot.android.core.model.normalized
 import com.nanobot.android.core.network.GatewayRead
 import com.nanobot.android.core.network.GatewayMutation
 import com.nanobot.android.core.network.GatewayApiClient
+import com.nanobot.android.core.network.GatewayException
 import com.nanobot.android.core.persistence.StartupCacheStore
 import com.nanobot.android.core.transport.MessageDeliveryUnknownException
 import com.nanobot.android.core.transport.MessageSendResult
@@ -180,7 +184,7 @@ class DefaultChatRepository @Inject constructor(
     /** 仅在 timelineWriterLock 内读写，用于跳过与本地 settled 快照相同的远端对象替换。 */
     private var visibleSettledSnapshot: WebUiThreadPayload? = null
     /** 每次切换/清空时间线递增；阻止上一轮 Room 读取在同名会话重新打开后迟到提交。 */
-    private var cacheRestoreGeneration = 0L
+    @Volatile private var cacheRestoreGeneration = 0L
     /** 当前会话若已有远端规范历史，该代次的迟到 Room 快照不得再覆盖它。 */
     private var remoteCanonicalGeneration: Long? = null
 
@@ -206,7 +210,15 @@ class DefaultChatRepository @Inject constructor(
         scope.launch {
             // Model 的 enabled 状态仍需跟随连接状态更新，但不能把 canonical HTTP 请求放在这个
             // 高频流中；每个 delta 都会更新 lastActivityAt，collectLatest 会因此反复取消请求。
-            transport.state.map { it.status }.distinctUntilChanged().collect { publishModelSelection() }
+            transport.state.map { it.status }.distinctUntilChanged().collect { status ->
+                if (status != TransportStatus.OPEN) synchronized(timelineWriterLock) {
+                    // 重试倒计时属于旧连接；恢复状态由下一次 attach 重新确认。
+                    if (mutableState.value.modelRetry != null) {
+                        mutableState.value = mutableState.value.copy(modelRetry = null)
+                    }
+                }
+                publishModelSelection()
+            }
         }
         scope.launch {
             historyRefresh.recover(
@@ -461,12 +473,15 @@ class DefaultChatRepository @Inject constructor(
             target to requestGeneration
         }
         try {
-            transport.sendSystemCommand(chatId, "/model $preset", timeoutMs = 5_000)
+            val result = transport.sendSystemCommand(chatId, "/model $preset", timeoutMs = 5_000)
+            // Gateway 也会以普通 message 返回命令错误说明。只有 WebUI 同样检查的字段能确认切换。
+            val confirmedPreset = result?.switchedPreset?.trim()?.takeIf { it.isNotEmpty() && result.command == "/model" }
+                ?: error("model_preset_change_failed")
             synchronized(timelineWriterLock) {
                 // 即使 A → B → A 后 ID 相同，回执仍属于旧的一次打开，交由会话目录更新元数据。
                 if (cacheRestoreGeneration != generation) return
                 val scopeKey = mutableState.value.sessionKey ?: NEW_TOPIC_MODEL_SCOPE
-                localModelSelection = LocalModelSelection(scopeKey, preset)
+                localModelSelection = LocalModelSelection(scopeKey, confirmedPreset)
                 publishModelSelection { it.copy(pendingPreset = null, error = null) }
             }
         } catch (error: Exception) {
@@ -479,6 +494,70 @@ class DefaultChatRepository @Inject constructor(
                 }
             }
             throw error
+        }
+    }
+
+    override fun dismissTurnFailure(failure: ChatTurnFailure) {
+        synchronized(timelineWriterLock) {
+            val current = mutableState.value
+            // 点击时会话可能已切换或已有另一轮失败，只关闭用户刚看到的那条提示。
+            if (current.turnFailure === failure) mutableState.value = current.copy(turnFailure = null)
+        }
+    }
+
+    override suspend fun resolveRecovery(id: String, resume: Boolean) {
+        val connection: Long
+        val (chatId, generation, recovery) = synchronized(timelineWriterLock) {
+            val current = mutableState.value
+            val recovery = current.recovery?.takeIf { it.id == id && it.needsDecision } ?: return
+            val chatId = current.chatId ?: return
+            connection = transport.openConnectionGeneration() ?: return
+            if (current.recoveryActionPending || current.recoveryConnectionGeneration != connection ||
+                current.activeTurnId != null || current.model.pendingPreset != null ||
+                current.sendingTurnIds.isNotEmpty() ||
+                (resume && recovery.canContinue == false)
+            ) return
+            mutableState.value = current.copy(recoveryActionPending = true, recoveryActionFailed = false)
+            Triple(chatId, cacheRestoreGeneration, recovery)
+        }
+        var failed = false
+        var reconcile = false
+        try {
+            val result = api.mutate(
+                if (resume) GatewayMutation.RECOVERY_CONTINUE else GatewayMutation.RECOVERY_DISMISS,
+                ChatRecoveryState.serializer(),
+                mapOf("chat_id" to chatId, "recovery_id" to id),
+                // 发送层在 Socket 锁内检查，防止点击后断线重连，把旧决策提交到下一条连接。
+                stillCurrent = { cacheRestoreGeneration == generation && transport.openConnectionGeneration() == connection },
+            )
+            synchronized(timelineWriterLock) {
+                val current = mutableState.value
+                // 可能先收到广播甚至已经跑完；回执不能把较新的状态退回 resuming。
+                if (cacheRestoreGeneration == generation && current.recoveryConnectionGeneration == connection &&
+                    current.recovery == recovery && result.id == id
+                ) {
+                    applyRecoveryLocked(result)
+                }
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            failed = true
+            reconcile = error is GatewayException.MutationDeliveryUnknown || (error is GatewayException.Http && error.status == 409)
+        } finally {
+            synchronized(timelineWriterLock) {
+                if (cacheRestoreGeneration == generation) {
+                    val current = mutableState.value
+                    val unchanged = current.recovery == recovery && current.recoveryConnectionGeneration == connection
+                    mutableState.value = current.copy(
+                        recoveryActionPending = false,
+                        recoveryActionFailed = failed && unchanged,
+                        recoveryConnectionGeneration = current.recoveryConnectionGeneration.takeUnless { reconcile && unchanged },
+                    )
+                    // 请求可能已执行或另一端已处理。重新挂接只读取状态，避免把请求再发送一次。
+                    if (reconcile && unchanged) transport.attach(chatId)
+                }
+            }
         }
     }
     override fun refresh() {
@@ -673,6 +752,11 @@ class DefaultChatRepository @Inject constructor(
             if (options.persistedTurnId != null) {
                 val connection = transport.state.value
                 check(options.sessionGuard == ChatSessionGuard(current.sessionKey, chatId)) { "session_changed" }
+                check(!current.blocksQueuedSend && (options.expectedQueueConnection == null ||
+                    connection.appForeground && connection.status == TransportStatus.OPEN &&
+                    options.expectedQueueConnection == connection.canonicalRefreshGeneration &&
+                    current.recoveryConnectionGeneration == options.expectedQueueConnection)
+                ) { "queue_recovery_pending" }
                 check(connection.appForeground && connection.status == TransportStatus.OPEN) { "queue_not_connected" }
                 // 普通队首要求空闲；补充消息必须仍对应上传开始时的那个活动回合。
                 check(current.activeTurnId == options.expectedActiveTurnId &&
@@ -693,6 +777,7 @@ class DefaultChatRepository @Inject constructor(
                 startsNewRun = !options.sideChannel && !options.continueActiveTurn,
                 persistedTurnId = options.persistedTurnId,
                 directTurnId = directTurnId,
+                expectedQueueConnection = options.expectedQueueConnection,
             )
             timeline.optimistic[result.turnId] = outgoing.local(current.sessionKey, chatId, result.turnId)
             if (options.sideChannel) sideChannelTurnIds += result.turnId
@@ -1011,6 +1096,7 @@ class DefaultChatRepository @Inject constructor(
                 (result != CanonicalRefreshResult.AppliedSettled && result != CanonicalRefreshResult.AppliedActive)
             ) QueueInspection.Unavailable
             else if (timeline.confirmsDelivery(id)) QueueInspection.Accepted
+            else if (current.blocksQueuedSend) QueueInspection.Unavailable
             else if (result == CanonicalRefreshResult.AppliedActive || current.activeTurnId != null) QueueInspection.Active
             else if (visibleSettledSnapshot != null && current.sendingTurnIds.isEmpty()) QueueInspection.Idle
             else QueueInspection.Unavailable
@@ -1274,6 +1360,13 @@ class DefaultChatRepository @Inject constructor(
             }
             if (event is InboundEvent.MessageAccepted) {
                 recordDeliveredTurnsLocked(listOf(event.turnId))
+                val current = mutableState.value
+                if (event.startsTurn == true && current.activeTurnId == event.turnId &&
+                    current.recovery == null && (current.turnFailure != null || current.awaitingRecovery)
+                ) {
+                    // 用户明确发送了新的回合且 Gateway 已接收，旧回合提示无需挡住接下来的进度。
+                    mutableState.value = current.copy(turnFailure = null, awaitingRecovery = false)
+                }
                 // 在同一会话写锁内更新原气泡。历史已经接管时没有对应本地行，迟到回执也不能重建气泡。
                 if (timeline.applyAcceptedImageUrls(event.turnId, event.mediaUrls)) publishLocked()
                 return
@@ -1291,6 +1384,27 @@ class DefaultChatRepository @Inject constructor(
         }
 
         when (event) {
+            is InboundEvent.Attached -> {
+                if (event.connectionGeneration != transport.openConnectionGeneration()) return
+                applyRecoveryLocked(event.recovery, event.connectionGeneration)
+            }
+            is InboundEvent.Recovery -> applyRecoveryLocked(event.toState())
+            is InboundEvent.RetryStatus -> {
+                val current = mutableState.value
+                if (!current.matchesActiveTurn(event.turnId)) return
+                val retryAt = event.retryAfterSeconds?.takeIf { it.isFinite() && it >= 0 }
+                    ?.let { System.nanoTime() / 1_000_000L + (it.coerceAtMost(86_400.0) * 1000).toLong() }
+                val retry = event.takeIf { it.state in setOf("waiting", "retrying", "exhausted") }
+                    ?.let { ChatModelRetry(it, retryAt) }
+                mutableState.value = current.copy(modelRetry = retry)
+            }
+            is InboundEvent.TurnFailureNotice -> {
+                val current = mutableState.value
+                // 即时通知不属于队列送达结果，也不覆盖当前会话已有的恢复决策。
+                if (current.recovery?.needsDecision != true && current.turnFailure?.kind != "model") {
+                    mutableState.value = current.copy(turnFailure = ChatTurnFailure(event.failureKind, event.errorKind))
+                }
+            }
             is InboundEvent.Delta,
             is InboundEvent.ReasoningDelta,
             is InboundEvent.ReasoningEnd,
@@ -1298,6 +1412,10 @@ class DefaultChatRepository @Inject constructor(
             is InboundEvent.Message,
             is InboundEvent.StreamEnd,
             -> {
+                val current = mutableState.value
+                if (current.modelRetry != null && current.matchesActiveTurn(event.turnIdOrNull())) {
+                    mutableState.value = current.copy(modelRetry = null)
+                }
                 timeline.streamFold.fold(event)
                 publishLocked()
             }
@@ -1306,7 +1424,23 @@ class DefaultChatRepository @Inject constructor(
                 timeline.streamFold.fold(event)
                 event.turnId?.let(timeline::finishLocalTurn)
                 val current = mutableState.value
+                val matches = current.matchesActiveTurn(event.turnId)
                 mutableState.value = current.copy(
+                    // 结束运行态与记录失败一并发布，避免自动队列在恢复广播到达前抢发下一条。
+                    modelRetry = current.modelRetry.takeUnless { matches },
+                    awaitingRecovery = when {
+                        !matches -> current.awaitingRecovery
+                        event.outcome == "failed" && event.failureKind == "model" -> true
+                        event.outcome == null || event.outcome == "completed" -> false
+                        else -> current.awaitingRecovery
+                    },
+                    turnFailure = if (matches && event.outcome == "failed") {
+                        ChatTurnFailure(event.failureKind, event.failureErrorKind, event.turnId, event.failureAttempts)
+                    } else if (matches && (event.outcome == null || event.outcome == "completed")) {
+                        null
+                    } else {
+                        current.turnFailure
+                    },
                     activeTurnId = current.activeTurnId.takeUnless { activeTurnId ->
                         event.turnId == null || activeTurnId == event.turnId
                     },
@@ -1331,6 +1465,7 @@ class DefaultChatRepository @Inject constructor(
                 // 状态、再清理 active/stopping 并发布，避免按钮已恢复但工具卡仍持续转圈。
                 timeline.streamFold.finishTurnLocally(event.turnId)
                 mutableState.value = current.copy(
+                    modelRetry = current.modelRetry.takeUnless { current.matchesActiveTurn(event.turnId) },
                     activeTurnId = current.activeTurnId.takeUnless { activeTurnId ->
                         event.turnId == null || activeTurnId == event.turnId
                     },
@@ -1382,6 +1517,30 @@ class DefaultChatRepository @Inject constructor(
 
             else -> Unit
         }
+    }
+
+    /** 恢复广播和 attach 使用同一路径；恢复结束时清除原失败，输入被拒则保留错误提示。 */
+    private fun applyRecoveryLocked(recovery: ChatRecoveryState?, attachment: Long? = null) {
+        val current = mutableState.value
+        val failure = when {
+            recovery?.reason == "input_rejected" -> ChatTurnFailure("model", recovery.errorKind)
+            recovery != null && recovery.reason == "model_request_failed" && recovery.needsDecision ->
+                current.turnFailure?.takeIf { it.kind == "model" && it.errorKind == recovery.errorKind }
+                    ?: ChatTurnFailure("model", recovery.errorKind)
+            recovery?.status == "resuming" || current.recovery?.needsDecision == true ||
+                (recovery != null && recovery.status == "recovered") -> null
+            else -> current.turnFailure
+        }
+        mutableState.value = current.copy(
+            recovery = recovery?.takeIf { it.needsDecision || it.status == "resuming" },
+            // 同连接上先前发出的 attach 可能早于失败落盘，空快照不能解除这一小段等待。
+            awaitingRecovery = current.awaitingRecovery && recovery == null &&
+                (attachment == null || attachment == current.recoveryConnectionGeneration),
+            recoveryActionFailed = current.recoveryActionFailed && recovery == current.recovery,
+            recoveryConnectionGeneration = attachment ?: current.recoveryConnectionGeneration,
+            modelRetry = current.modelRetry.takeUnless { recovery?.needsDecision == true },
+            turnFailure = failure,
+        )
     }
 
     private fun handleSideChannelEvent(event: InboundEvent, turnId: String, eventChat: String, generation: Long) {
@@ -1592,6 +1751,9 @@ private fun InboundEvent.chatIdOrNull(): String? = when (this) {
     is InboundEvent.ReasoningEnd -> chatId
     is InboundEvent.StreamEnd -> chatId
     is InboundEvent.TurnEnd -> chatId
+    is InboundEvent.Recovery -> chatId
+    is InboundEvent.RetryStatus -> chatId
+    is InboundEvent.TurnFailureNotice -> chatId
     is InboundEvent.GoalStatus -> chatId
     is InboundEvent.SessionUpdated -> chatId
     is InboundEvent.TurnModelUpdated -> chatId
@@ -1599,6 +1761,10 @@ private fun InboundEvent.chatIdOrNull(): String? = when (this) {
     is InboundEvent.Error -> chatId
     else -> null
 }
+
+/** 旧 Gateway 可能省略 turn id；有明确的不同活动回合时才丢弃迟到状态。 */
+private fun ChatUiState.matchesActiveTurn(turnId: String?): Boolean =
+    turnId == null || activeTurnId == null || activeTurnId == turnId
 private fun InboundEvent.turnIdOrNull(): String? = when (this) {
     is InboundEvent.MessageAccepted -> turnId
     is InboundEvent.Message -> turnId
