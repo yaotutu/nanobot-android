@@ -6,6 +6,7 @@ import com.nanobot.android.feature.chat.model.NANOBOT_MODEL_FALLBACK
 import com.nanobot.android.feature.chat.model.orderedModelPresets
 import com.nanobot.android.feature.chat.model.resolveActiveModelPreset
 import com.nanobot.android.feature.chat.model.resolveModelDisplayLabel
+import com.nanobot.android.feature.chat.model.selectableModelPresets
 import com.nanobot.android.core.model.ModelPresetInfo
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -108,6 +109,17 @@ class ModelSelectionTest {
         assertEquals(
             NANOBOT_MODEL_FALLBACK,
             resolveModelDisplayLabel(" ", presets, null, null, null),
+        )
+    }
+
+    @Test
+    fun `selector uses only nonempty gateway presets and includes a configured default`() {
+        val default = preset("default").copy(isDefault = true)
+        val second = preset("fast")
+        // 模型目录里没有配置目标的占位项不可选择；固定的默认标识仍对应真实模型。
+        assertEquals(
+            listOf(default, second),
+            selectableModelPresets(listOf(default, preset(""), second, second, preset("unset").copy(model = ""))),
         )
     }
 

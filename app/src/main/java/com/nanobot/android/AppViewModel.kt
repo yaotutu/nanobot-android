@@ -24,7 +24,6 @@ import com.nanobot.android.core.persistence.ThemePreference
 import com.nanobot.android.core.persistence.UserPreferences
 import com.nanobot.android.core.persistence.UserPreferencesRepository
 import com.nanobot.android.core.persistence.ConversationShortcutStore
-import com.nanobot.android.core.persistence.ConversationShortcutWindow
 import com.nanobot.android.core.transport.NanobotTransport
 import com.nanobot.android.core.transport.TransportStatus
 import com.nanobot.android.feature.auth.AuthSessionRepository
@@ -159,20 +158,9 @@ class AppViewModel @Inject constructor(
 
     internal fun conversationShortcutPreferences(profileId: String) = shortcutStore.observe(profileId)
 
-    internal fun setShortcutWindow(
-        profileId: String,
-        window: ConversationShortcutWindow,
-    ) = viewModelScope.launch {
-        // 设置回调可能已在主线程排队；认证切换后不能用旧页面的操作改动新身份。
-        if ((authState.value as? AuthState.Ready)?.profileId == profileId) {
-            shortcutStore.setWindow(profileId, window)
-        }
-    }
-
-    internal fun setConversationShortcutPinned(profileId: String, key: String, pinned: Boolean) = viewModelScope.launch {
-        if ((authState.value as? AuthState.Ready)?.profileId == profileId) {
-            shortcutStore.setPinned(profileId, key, pinned)
-        }
+    internal fun setConversationShortcutPinned(expectedAuth: AuthState.Ready, key: String, pinned: Boolean) = viewModelScope.launch {
+        // 同一台设备可以切换 Gateway 或重新登录，写入前核对请求所属的认证代次。
+        shortcutStore.setPinned(expectedAuth.profileId, key, pinned) { authState.value.matchesReadySession(expectedAuth) }
     }
 
     // 请求在认证或 Sidebar 恢复期间可以跨旋转、跨进程重建保留，消费后即从任务状态移除。
@@ -200,6 +188,7 @@ class AppViewModel @Inject constructor(
                 copy(selectedKey = target.sessionKey, draftingNewTopic = false,
                     destination = AppDestination.CHAT, returnDestination = AppDestination.CHAT)
             }
+            recordConversationUse(expected, target.sessionKey)
         }
         return true
     }
@@ -378,19 +367,23 @@ class AppViewModel @Inject constructor(
         }
     }
 
-    /** 设置详情之间的内部跳转保留最初进入来源。 */
-    internal fun setSettingsSection(section: String) {
-        updateRootUiState { copy(settingsSection = section) }
-    }
-
     /** 依据持久化的来源执行系统返回和页面返回，形成 Chat → Settings → Child 的稳定层级。 */
     internal fun navigateBack(skipSettingsOverview: Boolean) = updateRootUiState {
         // 宽屏分类与详情同屏；返回直接离开设置，但不改变会话或草稿。
         navigateBackState(skipSettingsOverview)
     }
 
-    internal fun selectSession(key: String) = updateRootUiState {
-        copy(selectedKey = key, draftingNewTopic = false)
+    internal fun selectSession(expectedAuth: AuthState.Ready, key: String) {
+        if (!authState.value.matchesReadySession(expectedAuth)) return
+        updateRootUiState { copy(selectedKey = key, draftingNewTopic = false) }
+        recordConversationUse(expectedAuth, key)
+    }
+
+    /** 只记录用户主动进入或创建的会话，目录刷新、自动选中和后台消息不会抢占最近使用名额。 */
+    private fun recordConversationUse(expectedAuth: AuthState.Ready, key: String) {
+        viewModelScope.launch {
+            shortcutStore.recordUse(expectedAuth.profileId, key) { authState.value.matchesReadySession(expectedAuth) }
+        }
     }
 
     internal fun beginNewTopic() = updateRootUiState {
@@ -428,6 +421,7 @@ class AppViewModel @Inject constructor(
                 handledCreation = key
                 // 目录尚未收到广播时保护新会话，避免自动选回旧的首条会话。
                 updateSessionSelection(SessionSelection(key, draftingNewTopic = true))
+                recordConversationUse(auth, key)
                 viewModelScope.launch { gatewayLifecycle.refreshSessions() }
             }
             val result = synchronizeChatSelection(auth, sidebar, chat)

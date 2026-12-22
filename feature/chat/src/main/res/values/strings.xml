@@ -340,7 +340,7 @@
     <string name="chat_model_image">Model couldn’t process the image</string>
     <string name="chat_model_context">Conversation exceeds the model’s context limit</string>
     <string name="chat_model_run_failed">Model request failed</string>
-    <string name="chat_model_run_failed_body">Your message is saved. You can choose another model or check model settings.</string>
+    <string name="chat_model_run_failed_body">Your message is saved. Choose another configured model or check the model in the Gateway WebUI.</string>
     <string name="chat_model_switch">Switch model</string>
     <string name="chat_turn_failed">This reply could not finish</string>
     <string name="chat_turn_failed_body">You can review the conversation and send a new message.</string>
@@ -350,4 +350,9 @@
     <string name="chat_recovery_reply_preserved">The partial reply is still in the conversation.</string>
     <string name="chat_recovery_unavailable">This reply can no longer be continued.</string>
     <string name="chat_recovery_action_failed">Couldn’t update the recovery state. Check the connection and try again.</string>
+    <string name="model_catalog_loading">Loading models from the Gateway…</string>
+    <string name="model_catalog_failed">Couldn’t load models from the Gateway.</string>
+    <string name="model_catalog_empty">No models available. Configure models in the Gateway WebUI, then reopen this list.</string>
+    <string name="model_catalog_default">Gateway default</string>
+    <string name="model_catalog_retry">Reload models</string>
 </resources>

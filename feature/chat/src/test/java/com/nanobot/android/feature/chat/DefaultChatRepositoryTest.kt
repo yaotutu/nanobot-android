@@ -1,6 +1,7 @@
 package com.nanobot.android.feature.chat
 
 import com.nanobot.android.feature.chat.data.DefaultChatRepository
+import com.nanobot.android.feature.chat.model.ModelCatalogStatus
 import com.nanobot.android.feature.chat.timeline.ChatTimelineItem
 import com.nanobot.android.feature.chat.timeline.buildChatTimelineItems
 import com.nanobot.android.core.model.GatewayProfileProvider
@@ -544,6 +545,54 @@ class DefaultChatRepositoryTest {
         assertTrue(socket.send("""{"event":"message","chat_id":$chatId,"turn_id":$turnId,"text":"Unavailable preset"}"""))
         assertTrue(withTimeout(ASYNC_STATE_TIMEOUT_MS) { change.await() }.isFailure)
         assertEquals("original-a", repository.state.value.model.activePreset)
+    }
+
+    @Test
+    fun `opening the model picker refreshes configured presets and exposes failures`() = runBlocking {
+        val presetName = AtomicReference<String?>("initial")
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.requestUrl?.encodedPath != "/api/settings") return MockResponse().setResponseCode(404)
+                val name = presetName.get() ?: return MockResponse().setResponseCode(503)
+                return jsonResponse("""{"model_presets":[{"name":"$name","active":false,"is_default":false,"model":"qa-model","provider":"qa"}]}""")
+            }
+        }
+        val repository = newRepository()
+        repository.onAuthenticated(1L)
+        awaitState { it.model.presets.singleOrNull()?.name == "initial" }
+
+        // Gateway 配置可能由其他端改变，重开选择器必须看到新目录；失败时保留快照供查看并允许重试。
+        presetName.set(null)
+        repository.refreshModelCatalog()
+        val failed = awaitState { it.model.catalogStatus == ModelCatalogStatus.Failed }
+        assertEquals("initial", failed.model.presets.single().name)
+        presetName.set("updated")
+        repository.refreshModelCatalog()
+        val updated = awaitState { it.model.catalogStatus == ModelCatalogStatus.Ready }
+        assertEquals("updated", updated.model.presets.single().name)
+    }
+
+    @Test
+    fun `first message waits for gateway confirmation of the chosen draft model`() = runBlocking {
+        val socket = connectModelCommandSocket(createdChatId = "created")
+        val repository = newRepository()
+        repository.startNewTopic()
+        repository.changeModelPreset("draft-preset")
+        val send = async { repository.send("synthetic first message") }
+
+        val command = receiveModelCommand()
+        assertEquals("created", command.getValue("chat_id").jsonPrimitive.content)
+        assertEquals("/model draft-preset", command.getValue("content").jsonPrimitive.content)
+        // 在结构化回执之前既不切换当前会话，也不中途用 Gateway 默认模型发送正文。
+        assertNull(repository.state.value.chatId)
+        assertNull(modelCommands.tryReceive().getOrNull())
+        replyToModelCommand(socket, command, failed = false)
+        val message = receiveModelCommand()
+        assertEquals("synthetic first message", message.getValue("content").jsonPrimitive.content)
+        val turnId = message.getValue("turn_id")
+        assertTrue(socket.send("""{"event":"message_accepted","chat_id":"created","turn_id":$turnId}"""))
+        assertEquals(ChatSendOutcome.Accepted, withTimeout(ASYNC_STATE_TIMEOUT_MS) { send.await() })
+        assertEquals("draft-preset", repository.state.value.model.activePreset)
     }
 
     @Test
@@ -1778,7 +1827,7 @@ class DefaultChatRepositoryTest {
         withTimeout(ASYNC_STATE_TIMEOUT_MS) { currentRepository.state.first(predicate) }
 
     /** 测试按真实 Socket 帧分开接收和回复，由各用例控制回执与会话切换的顺序。 */
-    private suspend fun connectModelCommandSocket(): WebSocket {
+    private suspend fun connectModelCommandSocket(createdChatId: String? = null): WebSocket {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
                 request.requestUrl?.encodedPath == "/ws" -> MockResponse().withWebSocketUpgrade(
@@ -1794,8 +1843,12 @@ class DefaultChatRepositoryTest {
 
                         override fun onMessage(webSocket: WebSocket, text: String) {
                             val frame = json.parseToJsonElement(text).jsonObject
-                            if (frame["type"]?.jsonPrimitive?.content in setOf("message", "webui_request")) {
-                                modelCommands.trySend(frame)
+                            when (frame["type"]?.jsonPrimitive?.content) {
+                                "message", "webui_request" -> modelCommands.trySend(frame)
+                                "new_chat" -> if (createdChatId != null) {
+                                    val requestId = frame["request_id"]?.let { ""","request_id":$it""" }.orEmpty()
+                                    webSocket.send("""{"event":"attached","chat_id":"$createdChatId"$requestId}""")
+                                }
                             }
                         }
                     },

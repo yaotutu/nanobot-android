@@ -5,8 +5,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
@@ -14,7 +12,6 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.Modifier
@@ -26,7 +23,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nanobot.android.core.designsystem.NanobotSearchBar
 import com.nanobot.android.core.persistence.ConversationShortcutPreferences
-import com.nanobot.android.core.persistence.ConversationShortcutWindow
+import com.nanobot.android.core.persistence.MaxPinnedConversationShortcuts
 
 /** Settings 只消费应用传入的会话选项；固定操作通过回调交给当前 Gateway 身份的本机偏好。 */
 data class ConversationShortcutOption(
@@ -40,7 +37,6 @@ data class ConversationShortcutOption(
 data class ConversationShortcutSettings(
     val preferences: ConversationShortcutPreferences,
     val conversations: List<ConversationShortcutOption>,
-    val onWindowChange: (ConversationShortcutWindow) -> Unit,
     val onPinnedChange: (String, Boolean) -> Unit,
 )
 
@@ -48,28 +44,8 @@ internal fun LazyListScope.conversationShortcutSettings(
     settings: ConversationShortcutSettings,
     queryState: TextFieldState,
 ) {
-    item(key = "shortcut-window") {
-        SettingsGroup(stringResource(R.string.shortcut_active_window)) {
-            Column(Modifier.selectableGroup()) {
-                ConversationShortcutWindow.entries.forEach { choice ->
-                    val selected = choice == settings.preferences.window
-                    ListItem(
-                        headlineContent = {
-                            Text(
-                                if (choice == ConversationShortcutWindow.OFF) stringResource(R.string.shortcut_window_off)
-                                else stringResource(R.string.shortcut_window_minutes, choice.minutes),
-                            )
-                        },
-                        trailingContent = { RadioButton(selected = selected, onClick = null) },
-                        modifier = Modifier.selectable(selected, role = Role.RadioButton) { settings.onWindowChange(choice) },
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    )
-                }
-            }
-        }
-    }
+    // 最近使用由实际进入的会话决定，设置只保留用户主动固定和取消固定的操作。
     item(key = "shortcut-picker") {
-        GroupSpacer(16.dp)
         SettingsGroup(stringResource(R.string.shortcut_pinned_conversations), grouped = false) {
             val keyboard = LocalSoftwareKeyboardController.current
             // 与会话列表共用输入与清除动作。键盘搜索键只收起键盘，保留当前筛选结果和勾选状态。
@@ -91,6 +67,7 @@ internal fun LazyListScope.conversationShortcutSettings(
     }.sortedByDescending { it.key in settings.preferences.pinnedKeys }
     items(matches, key = { "shortcut-pin:${it.key}" }) { conversation ->
         val checked = conversation.key in settings.preferences.pinnedKeys
+        val canToggle = checked || settings.preferences.pinnedKeys.size < MaxPinnedConversationShortcuts
         val detail = listOfNotNull(conversation.workspaceName, conversation.preview)
             .map(String::trim)
             .filter { it.isNotEmpty() && it != conversation.title }
@@ -102,7 +79,11 @@ internal fun LazyListScope.conversationShortcutSettings(
                 { Text(supporting, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             },
             trailingContent = { Checkbox(checked = checked, onCheckedChange = null) },
-            modifier = Modifier.toggleable(checked, role = Role.Checkbox) { settings.onPinnedChange(conversation.key, it) },
+            modifier = Modifier.toggleable(
+                value = checked,
+                enabled = canToggle,
+                role = Role.Checkbox,
+            ) { settings.onPinnedChange(conversation.key, it) },
             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         )
     }

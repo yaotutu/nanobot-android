@@ -178,4 +178,9 @@
     <string name="chat_top_status_disconnected">連線異常</string>
     <string name="chat_top_status_offline">離線</string>
     <string name="connection_open_settings">開啟 Gateway 設定</string>
+    <string name="model_catalog_loading">正在讀取 Gateway 模型…</string>
+    <string name="model_catalog_failed">無法讀取 Gateway 模型。</string>
+    <string name="model_catalog_empty">目前沒有可用模型。請在 Gateway WebUI 設定模型後重新開啟。</string>
+    <string name="model_catalog_default">伺服器預設</string>
+    <string name="model_catalog_retry">重新讀取模型</string>
 </resources>

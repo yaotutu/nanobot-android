@@ -94,7 +94,8 @@ internal fun OverviewPage(
             value = modelName,
             valueLogoProvider = activeProvider,
             showBrandLogos = showBrandLogos,
-            onClick = { onSectionChange(SETTINGS_SECTION_MODELS) },
+            // 概览只展示 Gateway 的当前模型，切换入口属于聊天会话。
+            showChevron = false,
         )
     }
 

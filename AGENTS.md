@@ -8,7 +8,7 @@
 
 1. 所有新增或修改的代码都必须添加详细的中文注释。注释应重点说明状态转换、竞态保护、接口边界、错误处理和不直观的业务规则；不要只为显而易见的语句添加无意义注释。
 2. NanobotKT 仅负责 Android 前端。开发和修复只修改本客户端仓库，禁止修改服务端代码。`/Users/yaotutu/Desktop/code/nanobot` 仅作为理解现有接口和行为的只读参考。使用现有接口在客户端实现需求；如果现有接口无法满足需求，先说明具体限制并与用户讨论方案。
-3. NanobotKT 是 Android 手机客户端，唯一允许连接的服务端入口是 `http://192.168.55.195:8765/`。HTTP、Bootstrap 与 WebSocket 都必须使用该主机和 `8765` 端口；WebSocket 只能在此入口上使用服务端下发的路径与令牌。除非用户明确指定新的服务端地址，禁止使用或替换为 `127.0.0.1`、`localhost`、`10.0.2.2`、`18790` 或任何其他主机/端口，禁止通过 `adb reverse` 端口映射绕过此约束，也禁止把服务端内部监听地址当成客户端连接地址。
+3. NanobotKT 的客户端开发和真机验收统一连接独立 QA 实例 `http://192.168.55.195:8766/`，这是 Debug 和 Dev 构建的默认入口。正式 Release 构建默认使用 `http://192.168.55.195:8765/`，开发验收禁止使用正式实例。HTTP、Bootstrap 和 WebSocket 使用所选环境的同一个 WebUI 主机与端口，WebSocket 使用该实例下发的路径与令牌。QA 使用自己的引导密钥，密钥只通过应用配置录入。除非用户明确指定新地址，禁止使用 `127.0.0.1`、`localhost`、`10.0.2.2` 或服务端内部监听端口，禁止通过 `adb reverse` 绕过。验收设备若已有其他 Gateway 配置，先通过应用设置切换到 QA，禁止自动搬用其他实例的凭据。
 4. 禁止过度设计。这里的“禁止过度设计”是指禁止没有真实问题支撑的预测式抽象、套层和框架化，不等于禁止重构。
 5. 项目仍处于早期开发阶段，产品完成度较低，架构尚未冻结。发现明确的职责混乱、并发风险、生命周期漏洞、错误依赖方向或明显维护成本时，应积极重构，不要因为功能已经可用而保留已确认的结构问题。
 6. 必要重构可以调整文件结构、模块内部职责、公开接口和跨模块组装方式；但必须有具体问题、清晰收益和匹配的验证，避免只为了形式统一、行数、设计模式或未来假设进行改造。
@@ -88,7 +88,7 @@ Composable 渲染状态并转发事件，ViewModel 编排 UI，Repository 管数
 ```bash
 adb -s HGR496PP get-state
 adb -s HGR496PP shell getprop ro.product.model
-sh gradlew -PNANOBOT_SERVER_URL=http://192.168.55.195:8765 :app:assembleDebug --console=plain
+sh gradlew :app:assembleDebug --console=plain
 adb -s HGR496PP install -r app/build/outputs/apk/debug/app-universal-debug.apk
 adb -s HGR496PP shell am start -W -n com.nanobot.android.debug/com.nanobot.android.MainActivity
 ```

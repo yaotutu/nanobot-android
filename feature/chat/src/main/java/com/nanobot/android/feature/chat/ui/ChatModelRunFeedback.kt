@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.dp
 import com.nanobot.android.feature.chat.ChatModelRetry
 import com.nanobot.android.feature.chat.ChatUiState
 import com.nanobot.android.feature.chat.R
+import com.nanobot.android.feature.chat.isChannelHistory
 import kotlinx.coroutines.delay
 import kotlin.math.ceil
 
@@ -57,7 +58,6 @@ internal fun ChatTurnFailureNotice(
     onDismiss: () -> Unit,
     onContinue: () -> Unit,
     onSwitchModel: () -> Unit,
-    onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val recovery = state.recovery?.takeIf { it.needsDecision }
@@ -82,11 +82,7 @@ internal fun ChatTurnFailureNotice(
         modelFailure -> R.string.chat_model_run_failed_body
         else -> R.string.chat_turn_failed_body
     }
-    val hasAlternative = state.model.presets.any {
-        !it.isDefault && it.name.isNotBlank() && it.name != state.model.activePreset
-    }
     val showContinue = recovery != null && recovery.canContinue != false
-    val preferSettings = errorKind == "authentication" || errorKind == "billing" || errorKind == "connection"
     ChatInlineErrorNotice(
         presentation = ChatErrorPresentation(title, body),
         onDismiss = onDismiss,
@@ -96,10 +92,8 @@ internal fun ChatTurnFailureNotice(
             if (modelFailure || showContinue) {
                 // 窄屏或大字体时让文字按钮自然换行，避免缩水触控区或截断动作。
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (preferSettings || (modelFailure && !hasAlternative)) {
-                        TextButton(onClick = onOpenSettings) { Text(stringResource(R.string.model_settings)) }
-                    }
-                    if (modelFailure && hasAlternative) {
+                    // 即使上次缓存里只有一个预设，也可重新读取服务端的最新可选模型。
+                    if (modelFailure && !state.isChannelHistory) {
                         TextButton(onClick = onSwitchModel, enabled = actionsEnabled) {
                             Text(stringResource(R.string.chat_model_switch))
                         }

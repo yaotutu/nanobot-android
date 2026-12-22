@@ -1,38 +1,53 @@
 package com.nanobot.android
 
 import com.nanobot.android.core.persistence.ConversationShortcutPreferences
-import com.nanobot.android.core.persistence.ConversationShortcutWindow
 import com.nanobot.android.feature.sidebar.ConversationListItem
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class ConversationShortcutsTest {
     @Test
-    fun fixedItemsKeepTheirOrderAndMissingEntriesAreSkipped() {
-        val preferences = ConversationShortcutPreferences(listOf("second", "deleted", "archived", "first"))
-        val actual = conversationShortcuts(
-            listOf(item("first"), item("second"), item("recent"), item("archived").copy(archived = true)),
-            mapOf("second" to 990_000L, "recent" to 980_000L),
-            preferences,
-            selectedKey = "first",
-            nowMs = 1_000_000L,
+    fun sharedSourcesProduceOneRowWithLiveUnreadAndRunningState() {
+        val fixed = item("fixed").copy(unread = true, running = true)
+        val recent = item("recent").copy(unread = true)
+        val unread = item("unread").copy(unread = true)
+        val preferences = ConversationShortcutPreferences(
+            pinnedKeys = listOf(fixed.key),
+            recentKeys = listOf(recent.key, fixed.key),
         )
-        // 当前会话在固定项保留，活动列表会去重；删除和归档的项不进入切换名单。
-        assertEquals(listOf("second", "first", "recent"), actual.map { it.key })
+        val items = listOf(unread, recent, fixed)
+
+        // 三种条件重叠时保留同一行和最新状态；已读后固定项和最近使用项仍留在原位置。
+        assertEquals(listOf(fixed, recent, unread), conversationShortcuts(items, preferences, selectedKey = null))
+        assertEquals(
+            listOf(fixed.copy(unread = false), recent.copy(unread = false)),
+            conversationShortcuts(items.map { it.copy(unread = false) }, preferences, selectedKey = null),
+        )
     }
 
     @Test
-    fun windowOnlyCountsMessageActivityAndExpiresAtTheBoundary() {
-        val items = listOf(item("new"), item("sixMinutes"), item("boundary"), item("metadataOnly"), item("current"))
-        val activity = mapOf("new" to 999_000L, "sixMinutes" to 640_000L, "boundary" to 700_000L, "current" to 999_500L)
-        fun keys(window: ConversationShortcutWindow) = conversationShortcuts(
-            items, activity, ConversationShortcutPreferences(window = window), "current", 1_000_000L,
-        ).map { it.key }
-
-        assertEquals(emptyList<String>(), keys(ConversationShortcutWindow.OFF))
-        assertEquals(listOf("new"), keys(ConversationShortcutWindow.FIVE))
-        assertEquals(listOf("new", "boundary", "sixMinutes"), keys(ConversationShortcutWindow.TEN))
+    fun recentUseSurvivesCompletionWhileUnopenedRunningItemsAreExcluded() {
+        val finished = item("finished")
+        val running = item("running").copy(running = true)
+        assertEquals(
+            listOf(finished),
+            conversationShortcuts(listOf(running, finished), ConversationShortcutPreferences(recentKeys = listOf(finished.key)), null),
+        )
     }
 
-    private fun item(key: String) = ConversationListItem(key, key, "", pinned = false, activityTimeMs = 1_000_000L)
+    @Test
+    fun unavailableAndCurrentSessionsDoNotOccupySlotsAndAllUnreadAreReachable() {
+        val unread = (1..8).map { item("unread-$it").copy(unread = true) }
+        val current = item("current").copy(unread = true)
+        val archived = item("archived").copy(archived = true, unread = true)
+        val preferences = ConversationShortcutPreferences(
+            pinnedKeys = listOf("deleted", archived.key),
+            recentKeys = listOf(current.key),
+        )
+        // 不再用溢出按钮代替未读行；当前会话、已归档和已删除的条目无需跳转。
+        assertEquals(unread, conversationShortcuts(unread + archived + current, preferences, current.key))
+        assertEquals(emptyList<ConversationListItem>(), conversationShortcuts(listOf(archived, current), preferences, current.key))
+    }
+
+    private fun item(key: String) = ConversationListItem(key, key, "", pinned = false)
 }

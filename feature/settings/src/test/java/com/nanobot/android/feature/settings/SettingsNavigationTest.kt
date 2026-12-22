@@ -21,7 +21,8 @@ class SettingsNavigationTest {
     @Test
     fun overviewAndOwnedSectionsAreAcceptedBySettingsScreen() {
         assertTrue(SETTINGS_SECTION_OVERVIEW in settingsSections)
-        assertTrue(SETTINGS_SECTION_MODELS in settingsSections)
+        // 旧模型配置页已退出 Android 导航，从保存状态恢复时回到首页。
+        assertFalse("Models" in settingsSections)
         assertTrue(SETTINGS_SECTION_CONVERSATION_SHORTCUTS in settingsSections)
         assertTrue(SETTINGS_SECTION_IMAGE in settingsSections)
         assertTrue(SETTINGS_SECTION_SECURITY in settingsSections)
@@ -69,10 +70,7 @@ class SettingsNavigationTest {
             R.string.settings_conversation_shortcuts,
             settingsSectionTitleResource(SETTINGS_SECTION_CONVERSATION_SHORTCUTS),
         )
-        assertEquals(
-            R.string.settings_models_providers,
-            settingsSectionTitleResource(SETTINGS_SECTION_MODELS),
-        )
+        assertEquals(R.string.settings_title, settingsSectionTitleResource("Models"))
         assertEquals(
             R.string.settings_gateway_system,
             settingsSectionTitleResource(SETTINGS_SECTION_SYSTEM),

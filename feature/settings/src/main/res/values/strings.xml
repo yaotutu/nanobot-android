@@ -287,12 +287,10 @@
     <string name="settings_connection_offline_hint">Reconnect this device to the network to resume the Gateway connection.</string>
     <string name="settings_update_continues_after_close">This task continues after closing. Check its status in Settings.</string>
     <string name="settings_conversation_shortcuts">Conversation shortcuts</string>
-    <string name="shortcut_active_window">Recent activity</string>
-    <string name="shortcut_window_off">Off</string>
-    <string name="shortcut_window_minutes">Last %1$d minutes</string>
-    <string name="shortcut_pinned_conversations">Fixed conversations</string>
+    <string name="shortcut_pinned_conversations">Fixed conversations (up to 3)</string>
     <string name="shortcut_search_conversations">Find a conversation</string>
     <string name="shortcut_no_conversations">No conversations to pin</string>
     <string name="shortcut_no_matches">No matching conversations</string>
     <string name="shortcut_clear_search">Clear search</string>
+    <string name="settings_provider_managed_on_gateway">Manage provider credentials in the Gateway WebUI.</string>
 </resources>

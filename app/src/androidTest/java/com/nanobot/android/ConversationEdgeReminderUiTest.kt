@@ -13,6 +13,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.nanobot.android.core.designsystem.NanobotTheme
@@ -60,7 +61,7 @@ class ConversationEdgeReminderUiTest {
             NanobotTheme(darkTheme = false, dynamicColor = false) {
                 ConversationEdgeReminder(
                     conversations = listOf(item),
-                    onOpen = { openedKey.set(it) },
+                    onOpen = { key, _ -> openedKey.set(key) },
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -142,7 +143,7 @@ class ConversationEdgeReminderUiTest {
             NanobotTheme(darkTheme = true, dynamicColor = false) {
                 ConversationEdgeReminder(
                     conversations = items,
-                    onOpen = {},
+                    onOpen = { _, _ -> },
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -186,7 +187,8 @@ class ConversationEdgeReminderUiTest {
             NanobotTheme(darkTheme = false, dynamicColor = false) {
                 ConversationEdgeReminder(
                     conversations = conversations,
-                    onOpen = { key ->
+                    onOpen = { key, revealLatest ->
+                        assertEquals(false, revealLatest)
                         openedKey.set(key)
                         openCount.incrementAndGet()
                     },
@@ -233,7 +235,10 @@ class ConversationEdgeReminderUiTest {
             NanobotTheme(darkTheme = false, dynamicColor = false) {
                 ConversationEdgeReminder(
                     conversations = conversations,
-                    onOpen = { openedKey.set(it) },
+                    onOpen = { key, revealLatest ->
+                        assertTrue(revealLatest)
+                        openedKey.set(key)
+                    },
                     modifier = Modifier.fillMaxSize(),
                     replyReminders = reminders,
                 )
@@ -262,14 +267,13 @@ class ConversationEdgeReminderUiTest {
         val shortcut = ConversationListItem("fixed", "Fixed shortcut", "", pinned = false)
         val incoming = ConversationListItem("incoming", "Upcoming reply", "", pinned = false, unread = true)
         val reminders = MutableSharedFlow<String>(extraBufferCapacity = 1)
-        var conversations by mutableStateOf(emptyList<ConversationListItem>())
+        var conversations by mutableStateOf(listOf(shortcut))
         composeRule.setContent {
             NanobotTheme {
                 ConversationEdgeReminder(
                     conversations = conversations,
-                    shortcuts = listOf(shortcut),
                     modifier = Modifier.fillMaxSize(),
-                    onOpen = {},
+                    onOpen = { _, _ -> },
                     replyReminders = reminders,
                 )
             }
@@ -281,7 +285,7 @@ class ConversationEdgeReminderUiTest {
         composeRule.mainClock.autoAdvance = false
         try {
             composeRule.runOnIdle {
-                conversations = listOf(incoming)
+                conversations = listOf(shortcut, incoming)
                 assertTrue(reminders.tryEmit(incoming.key))
             }
             composeRule.mainClock.advanceTimeBy(96)
@@ -314,6 +318,40 @@ class ConversationEdgeReminderUiTest {
     }
 
     @Test
+    fun flatReminderKeepsExistingRowsInPlaceAndAllowsScrollingToAllUnread() {
+        val first = ConversationListItem("fixed", "Fixed conversation", "", pinned = true)
+        val second = ConversationListItem("recent", "Recent conversation", "", pinned = false)
+        val unread = (1..8).map { index ->
+            ConversationListItem("unread-$index", "Unread $index", "", pinned = false, unread = true)
+        }
+        var conversations by mutableStateOf(listOf(first, second))
+        composeRule.setContent {
+            NanobotTheme {
+                ConversationEdgeReminder(
+                    conversations = conversations,
+                    onOpen = { _, _ -> },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("edge_reminder_handle").performClick()
+        val firstRow = composeRule.onNodeWithTag("edge_reminder_card_fixed")
+        val secondRow = composeRule.onNodeWithTag("edge_reminder_card_recent")
+        val initialFirst = firstRow.fetchSemanticsNode().boundsInRoot
+        val initialSecond = secondRow.fetchSemanticsNode().boundsInRoot
+
+        // 即使目录先后两次重排，已展开的固定项与近期项保持在原位置，新增未读可直接滚动点选。
+        composeRule.runOnIdle { conversations = listOf(unread.first(), second, first.copy(unread = true)) }
+        composeRule.runOnIdle { conversations = unread.reversed() + second + first.copy(unread = true) }
+        assertEquals(initialFirst, firstRow.fetchSemanticsNode().boundsInRoot)
+        assertEquals(initialSecond, secondRow.fetchSemanticsNode().boundsInRoot)
+        composeRule.onNodeWithTag("edge_reminder_list").performScrollToIndex(8)
+        composeRule.onNodeWithTag("edge_reminder_card_unread-2").assertIsDisplayed()
+        composeRule.onNodeWithTag("edge_reminder_overflow").assertDoesNotExist()
+    }
+
+    @Test
     fun hidingForDrawerClosesStackAndDoesNotReplayUnreadOnReturn() {
         val original = ConversationListItem("original", "Existing unread", "", false, unread = true)
         val incoming = original.copy(key = "incoming", title = "Arrived while hidden")
@@ -324,7 +362,7 @@ class ConversationEdgeReminderUiTest {
             NanobotTheme {
                 ConversationEdgeReminder(
                     conversations,
-                    onOpen = {},
+                    onOpen = { _, _ -> },
                     modifier = Modifier.fillMaxSize(),
                     visible = visible,
                     replyReminders = reminders,
@@ -360,8 +398,8 @@ class ConversationEdgeReminderUiTest {
         composeRule.setContent {
             NanobotTheme {
                 ConversationEdgeReminder(
-                    conversations = reminders, shortcuts = shortcuts, allowAutomaticPreview = allowPreview,
-                    onOpen = {}, modifier = Modifier.fillMaxSize(),
+                    conversations = shortcuts + reminders, allowAutomaticPreview = allowPreview,
+                    onOpen = { _, _ -> }, modifier = Modifier.fillMaxSize(),
                 )
             }
         }
@@ -395,16 +433,27 @@ class ConversationEdgeReminderUiTest {
             store.setPinned(profile, "first", pinned = true)
             store.setPinned(profile, "deleted", pinned = true)
             store.setPinned(profile, "last", pinned = true)
+            store.recordUse(profile, "first") { true }
+            store.recordUse(profile, "deleted") { true }
+            store.recordUse(profile, "last") { true }
+            store.recordUse(profile, "first") { true }
+            store.recordUse(profile, "stale") { false }
+            assertEquals(listOf("first", "last", "deleted"), store.observe(profile).first().recentKeys)
             // 无效的目录不能清理偏好；确认删除只移除自己的固定项，其余项顺序保持稳定。
             store.retainSessions(profile, emptySet()) { false }
             assertEquals(listOf("first", "deleted", "last"), store.observe(profile).first().pinnedKeys)
-            store.setPinned(profile, "deleted", pinned = false)
+            store.removeSession(profile, "deleted")
             assertEquals(listOf("first", "last"), store.observe(profile).first().pinnedKeys)
+            assertEquals(listOf("first", "last"), store.observe(profile).first().recentKeys)
             store.retainSessions(profile, setOf("last")) { true }
             assertEquals(listOf("last"), store.observe(profile).first().pinnedKeys)
+            // 新打开的会话可能还没进入 Gateway 的列表快照，完整目录也不能清掉刚写入的记录。
+            assertEquals(listOf("first", "last"), store.observe(profile).first().recentKeys)
         } finally {
             // 合成身份只供本用例使用，清除偏好时不会触碰手机当前身份或 Gateway 的历史。
-            store.retainSessions(profile, emptySet()) { true }
+            store.removeSession(profile, "first")
+            store.removeSession(profile, "last")
+            store.removeSession(profile, "stale")
         }
     }
 }

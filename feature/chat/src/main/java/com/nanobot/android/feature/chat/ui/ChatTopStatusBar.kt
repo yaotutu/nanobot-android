@@ -28,7 +28,7 @@ import com.nanobot.android.core.designsystem.NanobotThemeDefaults
 import com.nanobot.android.core.transport.TransportStatus
 import com.nanobot.android.feature.chat.R
 
-/** 聊天顶栏保持单行。连接提示放在详情入口旁，完整状态由会话详情展示。 */
+/** 聊天顶栏保持单行。详情按钮统一承接完整连接状态与模型切换，给会话标题留足空间。 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ChatTopStatusBar(

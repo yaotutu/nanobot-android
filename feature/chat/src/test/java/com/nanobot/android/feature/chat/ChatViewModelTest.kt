@@ -1163,6 +1163,8 @@ private class FakeChatRepository : ChatRepository {
         mutableState.value = mutableState.value.copy(workspaceScope = workspaceScope)
     }
 
+    override fun refreshModelCatalog() = Unit
+
     override suspend fun changeModelPreset(name: String) {
         modelPresetChanges += name
     }

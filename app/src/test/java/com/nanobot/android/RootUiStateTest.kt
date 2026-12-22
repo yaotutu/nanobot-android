@@ -9,7 +9,6 @@ import com.nanobot.android.navigation.writeRootUiState
 import androidx.compose.material3.DrawerValue
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.SavedStateHandle
-import com.nanobot.android.feature.settings.SETTINGS_SECTION_MODELS
 import com.nanobot.android.feature.settings.SETTINGS_SECTION_OVERVIEW
 import com.nanobot.android.feature.settings.SETTINGS_SECTION_SYSTEM
 import org.junit.Assert.assertEquals
@@ -103,7 +102,7 @@ class RootUiStateTest {
     fun settingsDetailOpenedFromHomeReturnsToSettingsHomeFirst() {
         val restoredDetail = RootUiState(
             destination = AppDestination.SETTINGS,
-            settingsSection = SETTINGS_SECTION_MODELS,
+            settingsSection = SETTINGS_SECTION_SYSTEM,
             returnDestination = AppDestination.SETTINGS,
         )
 
@@ -150,15 +149,15 @@ class RootUiStateTest {
 
     @Test
     fun settingsShortcutOpenedFromChatReturnsDirectlyToChat() {
-        val models = RootUiState(
+        val gateway = RootUiState(
             destination = AppDestination.SETTINGS,
-            settingsSection = SETTINGS_SECTION_MODELS,
+            settingsSection = SETTINGS_SECTION_SYSTEM,
             returnDestination = AppDestination.CHAT,
         )
 
         assertEquals(
-            models.copy(destination = AppDestination.CHAT),
-            models.navigateBackState(),
+            gateway.copy(destination = AppDestination.CHAT),
+            gateway.navigateBackState(),
         )
     }
 
@@ -194,7 +193,7 @@ class RootUiStateTest {
         val state = RootUiState(
             destination = AppDestination.SETTINGS,
             returnDestination = AppDestination.SETTINGS,
-            settingsSection = SETTINGS_SECTION_MODELS,
+            settingsSection = SETTINGS_SECTION_SYSTEM,
             selectedKey = "session-a",
         )
         assertEquals(

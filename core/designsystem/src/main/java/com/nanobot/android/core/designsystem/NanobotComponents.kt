@@ -126,7 +126,7 @@ fun NanobotGroupedSurface(
  * 组件直接组合标准 DockedSearchBar 和 SearchBarDefaults.InputField，仅固定 Nanobot 列表页共用的
  * 搜索图标、清除动作与折叠态。调用方可传入 `containerColor`，使搜索框在侧栏低底色上保持清晰明暗对比；
  * 同时继续持有 TextFieldState，从 state.text 派生过滤结果。焦点修饰符放在输入控件上，
- * 由调用页决定何时请求焦点，自动恢复搜索结果时可以维持现有焦点。
+ * 由调用页决定何时请求焦点。清除默认只更新文本，需要清除后离开搜索的页面可一并处理搜索状态。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -138,6 +138,7 @@ fun NanobotSearchBar(
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
     onSearch: (String) -> Unit = {},
     inputModifier: Modifier = Modifier,
+    onClear: () -> Unit = state::clearText,
 ) {
     DockedSearchBar(
         inputField = {
@@ -158,7 +159,7 @@ fun NanobotSearchBar(
                 trailingIcon =
                     if (state.text.isNotEmpty()) {
                         {
-                            IconButton(onClick = state::clearText) {
+                            IconButton(onClick = onClear) {
                                 Icon(
                                     imageVector = Icons.Rounded.Close,
                                     contentDescription = clearContentDescription,

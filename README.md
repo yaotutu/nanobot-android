@@ -20,7 +20,7 @@ Nanobot Android 是社区维护的 [Nanobot](https://github.com/nanobot-ai/nanob
 | **Gateway 地址** | 手机能访问的 WebUI 基础地址，带 `http://` 或 `https://`。直接连接时填写服务器的可达 IP 或域名及 WebUI 端口，默认端口为 `8765`。 | 使用部署时提供的访问地址。若启动终端显示的地址只能在服务器本机打开，先让 WebUI 监听手机可达的网卡，并检查防火墙是否允许访问该端口。局域网部署时，可先用手机浏览器打开基础地址确认网络可达。 |
 | **引导密钥（Bootstrap Secret）** | 填写服务端配置中的原始密钥值。 | 在该 Nanobot 实例的 `config.json` 中找 `channels.websocket.tokenIssueSecret`，该字段为空时使用 `channels.websocket.token`。如果启动终端给出的登录链接带有 `#/?bootstrapSecret=…`，其中的参数就是引导密钥。若链接中的值经过 URL 编码，直接从配置复制原值。 |
 
-项目验收环境的地址为 `http://192.168.55.195:8765/`。连接自己的部署时，填写你自己的 WebUI 基础地址。将登录链接中 `#` 前的地址和引导密钥分别填入对应字段。模型 Provider API Key 在服务端配置。App 验证成功后会向 Gateway 获取 HTTP 和 WebSocket 令牌。
+开发和真机验收使用独立 QA 实例 `http://192.168.55.195:8766/`，正式项目实例使用 `http://192.168.55.195:8765/`。连接自己的部署时，分别填写登录链接中 `#` 前的 WebUI 基础地址和该实例的引导密钥。模型 Provider API Key 在服务端配置。App 验证成功后会向 Gateway 获取 HTTP 和 WebSocket 令牌。
 
 在 **连接 nanobot** 页面填好两项，点击 **验证并连接**。进入聊天后，新建或打开一个会话，发送一条消息并确认收到回复。需要更换部署或更新密钥时，打开 **设置**，点击手机上的 **服务器连接** 或平板双栏中的 **Gateway**，然后在服务器连接区域选择 **更换 Gateway 配置**。
 

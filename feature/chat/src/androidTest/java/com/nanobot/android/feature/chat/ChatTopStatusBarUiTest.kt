@@ -55,6 +55,7 @@ class ChatTopStatusBarUiTest {
     fun sessionDetailsArrangeMetadataAndJobsForWindowWidth() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val closeCount = AtomicInteger(0)
+        val modelOpenCount = AtomicInteger(0)
         val renameCount = AtomicInteger(0)
         val recoveryCount = AtomicInteger(0)
         val networkAvailable = mutableStateOf(true)
@@ -77,7 +78,7 @@ class ChatTopStatusBarUiTest {
                     onRename = { renameCount.incrementAndGet() },
                     onClearRenameError = {},
                     onOpenPromptNavigator = {},
-                    onOpenModel = {},
+                    onOpenModel = { modelOpenCount.incrementAndGet() },
                     onOpenWorkspaceAccess = {},
                     onClose = { closeCount.incrementAndGet() },
                     onOpenConnectionSettings = { recoveryCount.incrementAndGet() },
@@ -86,8 +87,12 @@ class ChatTopStatusBarUiTest {
         }
 
         // 标题入口在两套容器保持关闭语义；宽窗把自动任务放右侧，避免底部弹层占满会话区。
-        val model = composeRule.onNodeWithText(context.getString(R.string.session_info_model))
-            .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        // 详情里的当前模型行负责打开选择器，宽窄布局共用同一个点击回调。
+        val modelRow = composeRule.onNodeWithText(context.getString(R.string.session_info_model))
+            .assertIsDisplayed().assertHasClickAction()
+        val model = modelRow.fetchSemanticsNode().boundsInRoot
+        modelRow.performClick()
+        composeRule.runOnIdle { assertEquals(1, modelOpenCount.get()) }
         val jobs = composeRule.onNodeWithText(context.getString(R.string.session_info_automations))
             .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val window = context.resources.configuration
@@ -154,6 +159,8 @@ class ChatTopStatusBarUiTest {
         titleNode.assertIsDisplayed().assertHasNoClickAction()
         menuNode.assertIsDisplayed().assertHasClickAction().performClick()
         infoNode.assertIsDisplayed().assertHasClickAction().performClick()
+        // 标题栏只承载独立详情，模型行在详情里才出现。
+        composeRule.onNodeWithText(context.getString(R.string.session_info_model)).assertDoesNotExist()
         // 全局设置已移入会话抽屉，聊天标题栏不再暴露重复入口。
         composeRule.onAllNodesWithContentDescription(context.getString(R.string.system_settings)).assertCountEquals(0)
         composeRule.runOnIdle {

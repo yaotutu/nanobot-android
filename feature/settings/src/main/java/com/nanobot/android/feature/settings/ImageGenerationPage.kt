@@ -3,7 +3,6 @@ package com.nanobot.android.feature.settings
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -25,7 +24,6 @@ private val IMAGE_SIZES = listOf("1K", "2K", "4K", "1024x1024", "1536x1024", "10
 internal fun ImageGenerationPage(
     state: SettingsUiState,
     showBrandLogos: Boolean,
-    onOpenProviders: () -> Unit,
     onSave: (ImageGenerationSettingsUpdate) -> Unit,
 ) {
     val settings = state.payload?.imageGeneration
@@ -89,7 +87,7 @@ internal fun ImageGenerationPage(
         CardDivider()
         FormSettingRow(
             title = "Provider status",
-            description = "Image generation reuses provider credentials from Providers.",
+            description = stringResource(R.string.settings_provider_managed_on_gateway),
         ) {
             NanobotStatusLabel(
                 label = if (providerConfigured) "Configured" else "Not configured",
@@ -97,12 +95,6 @@ internal fun ImageGenerationPage(
                     if (providerConfigured) NanobotStatusTone.Success
                     else NanobotStatusTone.Warning,
             )
-            if (!providerConfigured) {
-                Spacer(Modifier.height(9.dp))
-                OutlinedButton(onClick = onOpenProviders) {
-                    Text(stringResource(R.string.settings_configure_provider))
-                }
-            }
         }
         CardDivider()
         ReadOnlyFormRow(

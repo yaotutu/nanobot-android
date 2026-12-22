@@ -16,7 +16,7 @@ internal data class RootUiState(
     /**
      * 当前非聊天页面的返回目标。
      *
-     * Settings Home 打开的独立 feature 页面需要回到 Settings，而聊天页的模型快捷入口
+     * Settings Home 打开的独立 feature 页面需要回到 Settings，而聊天页的连接排障入口
      * 需要直接回到 Chat。把来源写入 SavedStateHandle，保证同一进程内重建 Activity 时返回行为不漂移。
      */
     val returnDestination: AppDestination = AppDestination.CHAT,

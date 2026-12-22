@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
@@ -57,6 +58,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -79,6 +81,7 @@ import com.nanobot.android.core.designsystem.NanobotMotion
 import com.nanobot.android.core.designsystem.NanobotRowDivider
 import com.nanobot.android.core.designsystem.NanobotSearchBar
 import com.nanobot.android.core.designsystem.NanobotThemeDefaults
+import com.nanobot.android.core.persistence.MaxPinnedConversationShortcuts
 import kotlinx.coroutines.delay
 
 /**
@@ -129,6 +132,8 @@ fun ConversationListDrawerContent(
     onDelete: (ConversationListItem) -> Unit,
     queryState: TextFieldState = rememberTextFieldState(),
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainer,
+    shortcutPinnedKeys: List<String> = emptyList(),
+    onSetShortcutPinned: ((String, Boolean) -> Unit)? = null,
 ) {
     // 归档是会话导航的子页，搜索栏默认收起以腾出垂直空间。两种列表分别保存搜索词，
     // 当状态恢复后仍携带非空搜索词时保持展开，避免用户在不知情的情况下看到被隐藏筛选后的列表。
@@ -139,7 +144,8 @@ fun ConversationListDrawerContent(
     val archiveQuery = rememberTextFieldState()
     val activeQuery = if (archivedMode) archiveQuery else queryState
     val searchVisible = searchExpanded || activeQuery.text.isNotEmpty()
-    fun closeSearch() {
+    // 清除关键词和恢复列表合并为一个动作；系统返回从当前搜索状态走同一条路径。
+    fun clearSearch() {
         activeQuery.clearText()
         searchExpanded = false
         searchFocusRequested = false
@@ -151,7 +157,7 @@ fun ConversationListDrawerContent(
     }
     // 归档与搜索共用系统返回键：后注册的搜索处理优先拦截，先收起搜索并清空筛选，再退出归档视图。
     BackHandler(enabled = paneVisible && archivedMode, onBack = ::closeArchive)
-    BackHandler(enabled = paneVisible && searchVisible, onBack = ::closeSearch)
+    BackHandler(enabled = paneVisible && searchVisible, onBack = ::clearSearch)
     Column(modifier = Modifier.fillMaxSize()) {
         // 抽屉和常驻侧栏使用同一套操作。宽窗与相邻聊天顶栏共享高度，避免两栏标题错位。
         TopAppBar(
@@ -177,27 +183,19 @@ fun ConversationListDrawerContent(
                 }
             },
             actions = {
-                // 搜索按钮固定使用 conversation_search_hint 作为无障碍标签，避免与展开后搜索框内部的 clear_search 语义冲突。
-                IconButton(
-                    onClick = {
-                        if (searchVisible) {
-                            closeSearch()
-                        } else {
-                            searchExpanded = true
-                            searchFocusRequested = true
-                        }
-                    },
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_webui_search),
-                        contentDescription = stringResource(R.string.conversation_search_hint),
-                        modifier = Modifier.size(19.dp),
-                        tint = if (searchVisible) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                    )
+                // 放大镜只负责打开搜索。展开以后由搜索框末尾唯一的清除按钮恢复完整列表。
+                if (!searchVisible) {
+                    IconButton(onClick = {
+                        searchExpanded = true
+                        searchFocusRequested = true
+                    }) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_webui_search),
+                            contentDescription = stringResource(R.string.conversation_search_hint),
+                            modifier = Modifier.size(19.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
                 if (archivedMode) return@TopAppBar
                 // 归档入口在列表为空时也可打开，顶栏不使用数量提示强调归档状态。
@@ -250,6 +248,8 @@ fun ConversationListDrawerContent(
             selectedKey = selectedKey,
             onSelect = onSelect,
             onTogglePinned = onTogglePinned,
+            shortcutPinnedKeys = shortcutPinnedKeys,
+            onSetShortcutPinned = onSetShortcutPinned,
             onRename = onRename,
             onArchive = onArchive,
             onDelete = onDelete,
@@ -258,6 +258,7 @@ fun ConversationListDrawerContent(
             searchVisible = searchVisible,
             searchFocusRequested = searchFocusRequested,
             onSearchFocusHandled = { searchFocusRequested = false },
+            onClearSearch = ::clearSearch,
             queryState = activeQuery,
             // 标题与浏览区域共用容器颜色，抽屉和常驻侧栏的边缘连续。
             containerColor = containerColor,
@@ -274,6 +275,8 @@ private fun ConversationListContent(
     selectedKey: String?,
     onSelect: (ConversationListItem) -> Unit,
     onTogglePinned: (String) -> Unit,
+    shortcutPinnedKeys: List<String>,
+    onSetShortcutPinned: ((String, Boolean) -> Unit)?,
     onRename: (ConversationListItem, String) -> Unit,
     onArchive: (String) -> Unit,
     onDelete: (ConversationListItem) -> Unit,
@@ -283,6 +286,7 @@ private fun ConversationListContent(
     searchVisible: Boolean,
     searchFocusRequested: Boolean,
     onSearchFocusHandled: () -> Unit,
+    onClearSearch: () -> Unit,
     queryState: TextFieldState,
     containerColor: Color,
 ) {
@@ -322,12 +326,12 @@ private fun ConversationListContent(
     Column(
         modifier = modifier.background(containerColor),
     ) {
-        // 搜索栏改为按需从顶栏下方展开/收起，默认不占用列表首屏空间。
+        // 顶栏下方就是搜索框的锚点，进出都贴着上边缘，分给列表的高度随动画连续变化。
         AnimatedVisibility(
             visible = searchVisible,
-            enter = expandVertically(animationSpec = NanobotMotion.spatialFast()) +
+            enter = expandVertically(animationSpec = NanobotMotion.spatialFast(), expandFrom = Alignment.Top) +
                 fadeIn(animationSpec = NanobotMotion.effectsFast()),
-            exit = shrinkVertically(animationSpec = NanobotMotion.spatialFast()) +
+            exit = shrinkVertically(animationSpec = NanobotMotion.spatialFast(), shrinkTowards = Alignment.Top) +
                 fadeOut(animationSpec = NanobotMotion.effectsFast()),
         ) {
             val focusRequester = remember { FocusRequester() }
@@ -350,16 +354,19 @@ private fun ConversationListContent(
                 state = queryState,
                 placeholder = stringResource(R.string.conversation_search_hint),
                 clearContentDescription = stringResource(R.string.clear_search),
+                onClear = onClearSearch,
                 containerColor = searchContainerColor,
-                inputModifier = Modifier.focusRequester(focusRequester),
+                // 关闭时立即撤销输入资格，退场中的编辑框仅用于绘制，避免残留焦点拖住键盘。
+                inputModifier = Modifier.focusRequester(focusRequester).focusProperties {
+                    canFocus = searchVisible && paneVisible
+                },
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = spacing.md, vertical = spacing.xxs),
             )
         }
 
-        // 侧栏容器已经处理系统栏边距，此处仅避让 IME。搜索空态里的清除按钮属于编辑操作，
-        // 不走浏览列表“松手时收键盘”的手势，否则清空后还要再点一次输入框才能继续。
+        // 侧栏容器已经处理系统栏边距，此处仅避让 IME。空结果时保留搜索焦点，方便继续修改关键词。
         LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
@@ -371,7 +378,7 @@ private fun ConversationListContent(
             if (filtered.isEmpty()) {
                 item {
                     EmptyConversationResult(
-                        onClearSearch = if (searchHasNoResults) queryState::clearText else null,
+                        searchHasNoResults = searchHasNoResults,
                         archivedMode = archivedMode,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -379,45 +386,34 @@ private fun ConversationListContent(
                     )
                 }
             } else {
-                if (pinned.isNotEmpty()) {
-                    // 置顶通过排序和已有分隔线识别，行内保留标题空间。
-                    items(pinned, key = ConversationListItem::key) { item ->
-                        ConversationRow(
-                            item = item,
-                            title = item.sidebarTitle ?: untitledTitle,
-                            searchDetail = conversationSearchDetail(item, normalizedQuery, item.sidebarTitle ?: untitledTitle),
-                            activityLabel = item.activityTimeMs?.let { conversationTimeLabel(it, now.value) },
-                            isSelected = item.key == selectedKey,
-                            onClick = if (archivedMode) null else ({ onSelect(item) }),
-                            onTogglePinned = { onTogglePinned(item.key) },
-                            onRename = { renameTarget = item },
-                            onArchive = { onArchive(item.key) },
-                            onDelete = { deleteTarget = item },
-                        )
+                // 两组行共享同一菜单，服务器侧栏置顶和本机快捷固定分别从各自的状态读取。
+                val row: @Composable (ConversationListItem) -> Unit = { item ->
+                    val shortcutPinned = item.key in shortcutPinnedKeys
+                    ConversationRow(
+                        item = item,
+                        title = item.sidebarTitle ?: untitledTitle,
+                        searchDetail = conversationSearchDetail(item, normalizedQuery, item.sidebarTitle ?: untitledTitle),
+                        activityLabel = item.activityTimeMs?.let { conversationTimeLabel(it, now.value) },
+                        isSelected = item.key == selectedKey,
+                        onClick = if (archivedMode) null else ({ onSelect(item) }),
+                        onTogglePinned = { onTogglePinned(item.key) },
+                        shortcutPinned = shortcutPinned,
+                        canPinShortcut = shortcutPinned || shortcutPinnedKeys.size < MaxPinnedConversationShortcuts,
+                        onToggleShortcut = onSetShortcutPinned?.takeUnless { archivedMode }?.let { setPinned ->
+                            { setPinned(item.key, !shortcutPinned) }
+                        },
+                        onRename = { renameTarget = item },
+                        onArchive = { onArchive(item.key) },
+                        onDelete = { deleteTarget = item },
+                    )
+                }
+                items(pinned, key = ConversationListItem::key) { row(it) }
+                if (!archivedMode && pinned.isNotEmpty() && recent.isNotEmpty()) {
+                    item(key = "pinned-recent-divider") {
+                        NanobotRowDivider(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
                     }
                 }
-                if (recent.isNotEmpty()) {
-                    // 顶栏已展示“会话”标题，不再重复渲染“最近会话”分组头；分隔线水平边距对齐 12dp 圆角列表行。
-                    if (!archivedMode && pinned.isNotEmpty()) {
-                        item(key = "pinned-recent-divider") {
-                            NanobotRowDivider(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
-                        }
-                    }
-                    items(recent, key = ConversationListItem::key) { item ->
-                        ConversationRow(
-                            item = item,
-                            title = item.sidebarTitle ?: untitledTitle,
-                            searchDetail = conversationSearchDetail(item, normalizedQuery, item.sidebarTitle ?: untitledTitle),
-                            activityLabel = item.activityTimeMs?.let { conversationTimeLabel(it, now.value) },
-                            isSelected = item.key == selectedKey,
-                            onClick = if (archivedMode) null else ({ onSelect(item) }),
-                            onTogglePinned = { onTogglePinned(item.key) },
-                            onRename = { renameTarget = item },
-                            onArchive = { onArchive(item.key) },
-                            onDelete = { deleteTarget = item },
-                        )
-                    }
-                }
+                items(recent, key = ConversationListItem::key) { row(it) }
             }
         }
     }
@@ -471,6 +467,9 @@ private fun ConversationRow(
     isSelected: Boolean,
     onClick: (() -> Unit)?,
     onTogglePinned: () -> Unit,
+    shortcutPinned: Boolean,
+    canPinShortcut: Boolean,
+    onToggleShortcut: (() -> Unit)?,
     onRename: () -> Unit,
     onArchive: () -> Unit,
     onDelete: () -> Unit,
@@ -573,7 +572,7 @@ private fun ConversationRow(
             }
         }
         activityLabel?.let { label ->
-            // 时间统一贴右对齐，空间不足时由标题省略。管理操作由整行长按提供，不占用时间右侧宽度。
+            // 时间统一贴右对齐，空间不足时由标题省略，时间贴着更多操作前缘，避免同列时间随标题长短跳动。
             Text(
                 text = label,
                 modifier = Modifier.padding(end = 8.dp),
@@ -593,7 +592,12 @@ private fun ConversationRow(
                 deferredMenuAction = action
                 menuOpen = false
             },
+            actionsLabel = actionsLabel,
+            onShow = openMenu.takeIf { onToggleShortcut != null },
             onTogglePinned = onTogglePinned,
+            shortcutPinned = shortcutPinned,
+            canPinShortcut = canPinShortcut,
+            onToggleShortcut = onToggleShortcut,
             onRename = onRename,
             onArchive = onArchive,
             onDelete = onDelete,
@@ -608,14 +612,28 @@ private fun ConversationActionsMenu(
     enabled: Boolean,
     onDismiss: () -> Unit,
     onAction: (() -> Unit) -> Unit,
+    actionsLabel: String,
+    onShow: (() -> Unit)?,
     onTogglePinned: () -> Unit,
+    shortcutPinned: Boolean,
+    canPinShortcut: Boolean,
+    onToggleShortcut: (() -> Unit)?,
     onRename: () -> Unit,
     onArchive: () -> Unit,
     onDelete: () -> Unit,
 ) {
     val isLightSurface = MaterialTheme.colorScheme.surface.luminance() > 0.5f
-    // 零宽锚点只确定长按菜单的弹出位置，释放此前为更多按钮预留的宽度。
     Box {
+        // 更多与长按共用菜单和锚点。固定到本机快捷名单的入口可以直接发现，点行仍进入会话。
+        if (onShow != null) {
+            IconButton(onClick = onShow, enabled = enabled) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_webui_more_horizontal),
+                    contentDescription = actionsLabel,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
         // 弹出菜单使用接近 WebUI 的 14dp 轻圆角与洁净浮层表面色，并与内置细线动作图标统一质感。
         DropdownMenu(
             expanded = expanded,
@@ -647,6 +665,22 @@ private fun ConversationActionsMenu(
                 enabled = enabled,
                 onClick = { onAction(onTogglePinned) },
             )
+            if (onToggleShortcut != null) {
+                DropdownMenuItem(
+                    text = {
+                        Text(stringResource(if (shortcutPinned) R.string.unpin_shortcut else R.string.pin_shortcut))
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.Chat,
+                            contentDescription = null,
+                            modifier = Modifier.size(17.dp),
+                        )
+                    },
+                    enabled = enabled && canPinShortcut,
+                    onClick = { onAction(onToggleShortcut) },
+                )
+            }
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.rename)) },
                 leadingIcon = {
@@ -762,9 +796,10 @@ private fun DeleteConversationDialog(
     )
 }
 
+// 空结果沿用搜索框的清除按钮，留在搜索态时可以直接改关键词。
 @Composable
 private fun EmptyConversationResult(
-    onClearSearch: (() -> Unit)?,
+    searchHasNoResults: Boolean,
     archivedMode: Boolean,
     modifier: Modifier = Modifier,
 ) {
@@ -775,7 +810,7 @@ private fun EmptyConversationResult(
     ) {
         Icon(
             painter = painterResource(
-                if (onClearSearch != null) R.drawable.ic_webui_search else R.drawable.ic_webui_conversation,
+                if (searchHasNoResults) R.drawable.ic_webui_search else R.drawable.ic_webui_conversation,
             ),
             contentDescription = null,
             modifier = Modifier.size(28.dp),
@@ -784,7 +819,7 @@ private fun EmptyConversationResult(
         Text(
             text = stringResource(
                 when {
-                    onClearSearch != null -> R.string.conversation_no_results
+                    searchHasNoResults -> R.string.conversation_no_results
                     archivedMode -> R.string.conversation_archive_empty
                     else -> R.string.conversation_empty
                 },
@@ -792,11 +827,5 @@ private fun EmptyConversationResult(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
-        // 结果为空时就地恢复当前列表，归档筛选不会顺带清除普通会话的搜索词。
-        if (onClearSearch != null) {
-            TextButton(onClick = onClearSearch) {
-                Text(stringResource(R.string.clear_search))
-            }
-        }
     }
 }

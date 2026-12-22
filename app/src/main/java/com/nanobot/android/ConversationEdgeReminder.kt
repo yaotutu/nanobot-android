@@ -18,6 +18,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -35,10 +36,10 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.wrapContentWidth
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material3.CircularProgressIndicator
@@ -50,7 +51,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -62,7 +62,6 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -73,8 +72,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -96,6 +95,9 @@ private val EdgeEmphasizedAccelerate = CubicBezierEasing(0.3f, 0.0f, 0.8f, 0.15f
 
 private val EdgeCardShape = RoundedCornerShape(topStart = 22.dp, bottomStart = 22.dp)
 private val EdgeCardWidth = 252.dp
+private val EdgeStackMaxHeight = 432.dp
+private val EdgeStackVerticalPadding = 12.dp
+private val EdgeRowSpacing = 4.dp
 private const val EdgeOpenMillis = 280
 private const val EdgeCloseMillis = 220
 
@@ -105,27 +107,29 @@ private enum class EdgeReminderMode { Handle, Preview, Expanded }
 @Composable
 internal fun ConversationEdgeReminder(
     conversations: List<ConversationListItem>,
-    onOpen: (String) -> Unit,
+    onOpen: (key: String, revealLatest: Boolean) -> Unit,
     modifier: Modifier = Modifier,
     visible: Boolean = true,
-    shortcuts: List<ConversationListItem> = emptyList(),
-    selectedKey: String? = null,
     allowAutomaticPreview: Boolean = true,
     replyReminders: Flow<String> = emptyFlow(),
 ) {
     val unread = conversations.filter { it.unread }
     val running = conversations.filter { it.running }
-    // 未读优先展示；同一会话同时处于运行且未读时只渲染一张卡片，避免列表出现重复项。
-    val runningOnly = conversations.filter { it.running && !it.unread }
-    val available = (shortcuts + unread + runningOnly).distinctBy { it.key }
-    val showReminder = visible && available.isNotEmpty()
+    val availableByKey = conversations.associateBy { it.key }
+    val showReminder = visible && conversations.isNotEmpty()
 
     var previewKey by remember { mutableStateOf<String?>(null) }
     var expansionRequested by remember { mutableStateOf(false) }
     var expandedKeys by remember { mutableStateOf(emptyList<String>()) }
-    // 展开期间保持已有项的顺序，新到的未读会话直接追加，已读或移除的项目仍随快照更新。
-    val availableByKey = available.associateBy { it.key }
-    val orderedKeys = if (expansionRequested) (expandedKeys + availableByKey.keys).distinct() else expandedKeys
+    // 展开后逐次记下屏幕已经采用的顺序，避免后续未读改变目录顺序时移动正在点选的行。
+    // 已被删除或已不再满足条件的行从名单移除，后来再次进入时追加到底部。
+    val orderedKeys = if (expansionRequested) {
+        val retained = expandedKeys.filter(availableByKey::containsKey)
+        retained + (availableByKey.keys - retained.toSet())
+    } else expandedKeys
+    SideEffect {
+        if (expansionRequested && expandedKeys != orderedKeys) expandedKeys = orderedKeys
+    }
     val orderedItems = orderedKeys.mapNotNull(availableByKey::get)
     val firstItem = orderedItems.firstOrNull()
     val expanded = expansionRequested && firstItem != null
@@ -266,10 +270,10 @@ internal fun ConversationEdgeReminder(
             )
         }
 
-        // 必须显式指定 Alignment.CenterEnd，使不同宽度的把手与卡片栈始终贴紧右边缘同一基准。
-        Box(
+        // 系统栏与键盘只限制入口和名单的布局，外层遮罩仍覆盖聊天区。
+        BoxWithConstraints(
             modifier = Modifier
-                .align(Alignment.CenterEnd)
+                .fillMaxSize()
                 .windowInsetsPadding(
                     WindowInsets.systemBars.only(
                         WindowInsetsSides.Top + WindowInsetsSides.Bottom + WindowInsetsSides.End,
@@ -277,18 +281,24 @@ internal fun ConversationEdgeReminder(
                 )
                 // 系统栏已由上一层 inset 消费；只补齐软键盘剩余高度，让把手和名单都留在可视区域。
                 .imePadding(),
-            contentAlignment = Alignment.CenterEnd,
         ) {
-            val openAction: (ConversationListItem) -> Unit = { item ->
+            // 首行固定在胶囊原来的位置，后续会话向下展开。短窗口预留至少两行（若屏幕容得下），
+            // 超出的条目就地滚动，键盘打开或新未读追加时也不会把列表移到另一处。
+            val collapsedHeight = rowHeight + EdgeStackVerticalPadding * 2
+            val centeredTop = ((maxHeight - collapsedHeight) / 2).coerceAtLeast(0.dp)
+            val twoRowsTop = (maxHeight - collapsedHeight - rowHeight - EdgeRowSpacing).coerceAtLeast(0.dp)
+            val stackTop = minOf(centeredTop, twoRowsTop)
+            val stackHeight = minOf(EdgeStackMaxHeight, maxHeight - stackTop)
+            // 列表用于切回原阅读位置，自动预览明确指向新回复，两种点击共享同一收起动作。
+            val openAction: (ConversationListItem, Boolean) -> Unit = { item, revealLatest ->
                 expansionRequested = false
                 previewKey = null
-                if (item.key != selectedKey) onOpen(item.key)
+                onOpen(item.key, revealLatest)
             }
             val firstAction = if (expanded) {
                 Modifier
                     .testTag("edge_reminder_card_${firstItem.key}")
-                    .semantics { selected = firstItem.key == selectedKey }
-                    .clickable(role = Role.Button) { openAction(firstItem) }
+                    .clickable(role = Role.Button) { openAction(firstItem, false) }
             } else {
                 Modifier
                     .testTag("edge_reminder_handle")
@@ -298,15 +308,17 @@ internal fun ConversationEdgeReminder(
                     }
                     .clickable(role = Role.Button) {
                         previewKey = null
-                        expandedKeys = available.map { it.key }
+                        expandedKeys = conversations.map { it.key }
                         expansionRequested = true
                     }
             }
 
             Column(
                 modifier = Modifier
-                    .heightIn(max = 432.dp)
-                    .padding(start = 16.dp, top = 12.dp, bottom = 12.dp)
+                    .align(Alignment.TopEnd)
+                    .padding(top = stackTop)
+                    .heightIn(max = stackHeight)
+                    .padding(start = 16.dp, top = EdgeStackVerticalPadding, bottom = EdgeStackVerticalPadding)
                     .width(surfaceWidth)
                     .then(if (expanded) Modifier.testTag("edge_reminder_stack") else Modifier),
                 horizontalAlignment = Alignment.End,
@@ -315,11 +327,7 @@ internal fun ConversationEdgeReminder(
                 Surface(
                     modifier = Modifier.fillMaxWidth().height(rowHeight).testTag("edge_reminder_surface"),
                     shape = EdgeCardShape,
-                    color = if (firstItem != null && firstItem.key == selectedKey) {
-                        lerp(surfaceColor, MaterialTheme.colorScheme.secondaryContainer, progress)
-                    } else {
-                        surfaceColor
-                    },
+                    color = surfaceColor,
                     border = BorderStroke(1.dp, borderColor),
                     shadowElevation = shadowElevation,
                 ) {
@@ -335,7 +343,7 @@ internal fun ConversationEdgeReminder(
                                 Box(
                                     modifier = if (previewItem != null && !showExpandedOverlay) {
                                         Modifier.fillMaxSize().testTag("edge_reminder_preview_card")
-                                            .clickable(role = Role.Button) { openAction(previewItem) }
+                                            .clickable(role = Role.Button) { openAction(previewItem, true) }
                                     } else {
                                         Modifier.fillMaxSize().clearAndSetSemantics {}
                                     },
@@ -417,27 +425,22 @@ internal fun ConversationEdgeReminder(
                         ) + fadeOut(tween(EdgeCloseMillis)),
                         modifier = if (expanded) Modifier else Modifier.clearAndSetSemantics {},
                     ) {
-                        Column(
-                            modifier = Modifier
-                                .verticalScroll(rememberScrollState(), enabled = expanded)
-                                .padding(top = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        // 所有可用条目均在这一个滚动区直接点选；未读较多时仅合成可见行。
+                        LazyColumn(
+                            modifier = Modifier.testTag("edge_reminder_list").padding(top = EdgeRowSpacing),
+                            userScrollEnabled = expanded,
+                            verticalArrangement = Arrangement.spacedBy(EdgeRowSpacing),
                         ) {
-                            orderedItems.drop(1).forEach { item ->
-                                key(item.key) {
-                                    EdgeReminderCard(
-                                        item = item,
-                                        rowHeight = rowHeight,
-                                        surfaceColor = if (item.key == selectedKey) MaterialTheme.colorScheme.secondaryContainer else surfaceColor,
-                                        borderColor = borderColor,
-                                        shadowElevation = shadowElevation,
-                                        onClick = { if (expanded) openAction(item) },
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .semantics { selected = item.key == selectedKey }
-                                            .testTag("edge_reminder_card_${item.key}"),
-                                    )
-                                }
+                            items(orderedItems.drop(1), key = ConversationListItem::key) { item ->
+                                EdgeReminderCard(
+                                    item = item,
+                                    rowHeight = rowHeight,
+                                    surfaceColor = surfaceColor,
+                                    borderColor = borderColor,
+                                    shadowElevation = shadowElevation,
+                                    onClick = { if (expanded) openAction(item, false) },
+                                    modifier = Modifier.fillMaxWidth().testTag("edge_reminder_card_${item.key}"),
+                                )
                             }
                         }
                     }
@@ -476,10 +479,17 @@ private fun EdgeReminderCard(
 @Composable
 private fun EdgeReminderCardContent(item: ConversationListItem) {
     val latestReply = item.latestReply?.takeIf(String::isNotBlank)
+    // 未读点和运行环同时出现时仍只播报一行，读屏可感知两个独立状态。
+    val status = listOfNotNull(
+        if (item.unread) pluralStringResource(R.plurals.conversation_edge_unread, 1, 1) else null,
+        if (item.running) pluralStringResource(R.plurals.conversation_edge_running, 1, 1) else null,
+    ).joinToString(", ")
+    val rowSemantics = Modifier.semantics { if (status.isNotEmpty()) stateDescription = status }
     if (item.unread && latestReply != null) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .then(rowSemantics)
                 .padding(horizontal = 14.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
@@ -522,6 +532,7 @@ private fun EdgeReminderCardContent(item: ConversationListItem) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .then(rowSemantics)
                 .padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),

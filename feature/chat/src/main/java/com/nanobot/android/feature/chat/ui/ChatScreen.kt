@@ -111,7 +111,6 @@ fun ChatScreen(
     title: String,
     readingPositions: ChatReadingPositions,
     onOpenDrawer: (() -> Unit)? = null,
-    onOpenModelSettings: () -> Unit,
     onToggleTheme: () -> Unit = {},
     transportStatus: TransportStatus,
     conversationRenamePending: Boolean = false,
@@ -134,7 +133,12 @@ fun ChatScreen(
     var quoteDraft by remember { mutableStateOf<String?>(null) }
     var promptNavigatorOpen by remember { mutableStateOf(false) }
     var sessionInfoOpen by remember { mutableStateOf(false) }
-    var modelDialogOpen by remember { mutableStateOf(false) }
+    var modelDialogOpen by remember(state.sessionKey) { mutableStateOf(false) }
+    // 会话详情和模型失败后的恢复提示共用选择器，打开前读取当前 Gateway 的预设。
+    val openModelPicker = {
+        viewModel.refreshModelCatalog()
+        modelDialogOpen = true
+    }
     var accessDialogOpen by remember { mutableStateOf(false) }
     // 关闭错误条只影响当前页面的视觉反馈，不清理 ViewModel 或 Repository 中的业务错误。
     // key 绑定会话，避免用户切换会话后旧页面的关闭选择错误地隐藏新会话反馈。
@@ -155,7 +159,6 @@ fun ChatScreen(
         // 会话配置弹层绑定当前会话；切换时统一关闭，避免用户误把旧配置操作应用到新会话。
         promptNavigatorOpen = false
         sessionInfoOpen = false
-        modelDialogOpen = false
         accessDialogOpen = false
     }
 
@@ -587,8 +590,7 @@ fun ChatScreen(
                             else if (failure != null) viewModel.dismissTurnFailure(failure)
                         },
                         onContinue = { recovery?.let { viewModel.resolveRecovery(it.id, resume = true) } },
-                        onSwitchModel = { modelDialogOpen = true },
-                        onOpenSettings = onOpenModelSettings,
+                        onSwitchModel = openModelPicker,
                         modifier = feedbackModifier,
                     )
                 } else if (retry != null) {
@@ -658,10 +660,10 @@ fun ChatScreen(
             sessionInfoOpen = false
             promptNavigatorOpen = true
         },
-        onOpenModel = {
+        onOpenModel = if (state.isChannelHistory) null else ({
             sessionInfoOpen = false
-            modelDialogOpen = true
-        },
+            openModelPicker()
+        }),
         onOpenWorkspaceAccess = {
             sessionInfoOpen = false
             accessDialogOpen = true
@@ -679,9 +681,9 @@ fun ChatScreen(
     if (modelDialogOpen) {
         ModelPresetDialog(
             model = state.model,
-            disabled = state.activeTurnId != null || composer.sending,
+            disabled = state.loading || state.activeTurnId != null || state.isChannelHistory || composer.sending,
             onChange = viewModel::changeModelPreset,
-            onOpenSettings = onOpenModelSettings,
+            onRefresh = viewModel::refreshModelCatalog,
             onDismiss = { modelDialogOpen = false },
         )
     }

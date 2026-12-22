@@ -104,7 +104,6 @@ import com.nanobot.android.feature.sidebar.sidebarItems
 import com.nanobot.android.feature.sidebar.sortSidebarSessions
 import com.nanobot.android.feature.sidebar.displayTitle
 import com.nanobot.android.feature.sidebar.isSelectableSession
-import com.nanobot.android.feature.settings.SETTINGS_SECTION_MODELS
 import com.nanobot.android.feature.settings.SETTINGS_SECTION_SYSTEM
 import com.nanobot.android.feature.settings.AppUpdateStatus
 import com.nanobot.android.feature.settings.ConversationShortcutOption
@@ -463,14 +462,13 @@ private fun ReadyRoot(
     val shortcutPreferencesFlow = remember(authState.profileId, appViewModel) {
         appViewModel.conversationShortcutPreferences(authState.profileId)
     }
-    val shortcutPreferences by shortcutPreferencesFlow.collectAsStateWithLifecycle(ConversationShortcutPreferences())
-    // 只使用 Gateway 给出的消息活动时间。设置编辑、重命名和打开会话都不延长 5/10 分钟窗口。
-    val messageActivityByKey = remember(sidebar.sessions) {
-        sidebar.sessions.mapNotNull { session -> session.conversationActivityMs?.let { session.key to it } }.toMap()
+    // Compose 切换 Flow 时可能先保留上一帧的值；认证代次变化后从空名单开始等待新身份的偏好。
+    val shortcutPreferences = key(authState.profileId, authState.sessionEpoch) {
+        shortcutPreferencesFlow.collectAsStateWithLifecycle(ConversationShortcutPreferences()).value
     }
-    val shortcutClock by rememberConversationShortcutClock(messageActivityByKey, shortcutPreferences.window.minutes)
-    val shortcutItems = remember(conversationItems, messageActivityByKey, shortcutPreferences, selectedKey, shortcutClock) {
-        conversationShortcuts(conversationItems, messageActivityByKey, shortcutPreferences, selectedKey, shortcutClock)
+    // 名单随本机的使用记录和 Gateway 未读状态更新，发送消息的时间不再决定是否留在快捷切换里。
+    val shortcuts = remember(conversationItems, shortcutPreferences, selectedKey) {
+        conversationShortcuts(conversationItems, shortcutPreferences, selectedKey)
     }
     // 两种容器共用查询、列表快照和回调；窗口变化不触碰当前会话、草稿或 Repository。
     // 侧栏与抽屉统一使用 `surfaceContainerLow` 作为导航底板，宽窗下聊天阅读区通过左缘 28dp 圆角
@@ -487,7 +485,7 @@ private fun ReadyRoot(
             onSelect = { item ->
                 conversationDrawer.close()
                 revealLatestSessionKey = null
-                appViewModel.selectSession(item.key)
+                appViewModel.selectSession(authState, item.key)
             },
             onNewTopic = {
                 conversationDrawer.close()
@@ -495,6 +493,8 @@ private fun ReadyRoot(
             },
             onOpenSettings = { conversationDrawer.close { appViewModel.openSettings() } },
             onTogglePinned = sidebarViewModel::togglePinned,
+            shortcutPinnedKeys = shortcutPreferences.pinnedKeys,
+            onSetShortcutPinned = { key, pinned -> appViewModel.setConversationShortcutPinned(authState, key, pinned) },
             onRename = { item, title -> sidebarViewModel.rename(item.key, title) },
             onArchive = sidebarViewModel::toggleArchived,
             onDelete = { item -> sidebarViewModel.delete(item.key) },
@@ -565,10 +565,6 @@ private fun ReadyRoot(
                         conversationMutationError = sidebar.error,
                         onClearConversationMutationError = sidebarViewModel::clearError,
                         onToggleTheme = appViewModel::toggleTheme,
-                        onOpenModelSettings = {
-                            // 模型快捷入口来源是 Chat，因此返回时不经过 Settings Home。
-                            appViewModel.openSettings(SETTINGS_SECTION_MODELS)
-                        },
                         // Chat feature 只接收 TransportStatus 这一最小只读边界，用于顶部状态展示；
                         // WebSocket 重连与生命周期仍由 AppViewModel/Transport 管理，避免 UI 产生第二状态源。
                         transportStatus = gatewayConnection.status,
@@ -597,16 +593,14 @@ private fun ReadyRoot(
                     gatewayEndpoint = appViewModel.gatewayServerUrl,
                     initialSection = rootUiState.settingsSection,
                     onOpenSection = appViewModel::openSettingsSection,
-                    onSectionChange = appViewModel::setSettingsSection,
                     conversationShortcuts = ConversationShortcutSettings(
                         preferences = shortcutPreferences,
                         // 设置只接收辨认候选所需的只读信息，固定键仍来自当前 Gateway 身份。
                         conversations = conversationItems.map {
                             ConversationShortcutOption(it.key, it.title, it.workspaceName, it.preview)
                         },
-                        onWindowChange = { appViewModel.setShortcutWindow(authState.profileId, it) },
                         onPinnedChange = { key, pinned ->
-                            appViewModel.setConversationShortcutPinned(authState.profileId, key, pinned)
+                            appViewModel.setConversationShortcutPinned(authState, key, pinned)
                         },
                     ),
                     viewModel = settingsViewModel,
@@ -614,19 +608,16 @@ private fun ReadyRoot(
             }
             // 会话目录决定入口内容；只有未读回复信号能打开预览，并按认证代次丢掉上一身份的界面状态。
             key(authState.sessionEpoch) {
-                val reminderItems = conversationItems.filter { (it.unread || it.running) && it.key != selectedKey }
                 ConversationEdgeReminder(
-                    conversations = reminderItems,
-                    shortcuts = shortcutItems,
-                    selectedKey = selectedKey,
+                    conversations = shortcuts,
                     allowAutomaticPreview = canPreviewReplies && previewReplies,
                     visible = reminderVisible,
                     replyReminders = sidebarViewModel.replyReminders,
-                    onOpen = { key ->
+                    onOpen = { key, revealLatest ->
                         conversationDrawer.dismissKeyboard()
-                        // 普通快捷项按既有会话选择恢复阅读位置；原提醒项仍定位到对应的新活动。
-                        revealLatestSessionKey = key.takeIf { target -> reminderItems.any { it.key == target } }
-                        appViewModel.selectSession(key)
+                        // 手动切换延续阅读位置，只有点开新回复预览才直接定位到该回复。
+                        revealLatestSessionKey = key.takeIf { revealLatest }
+                        appViewModel.selectSession(authState, key)
                     },
                     modifier = Modifier.fillMaxSize(),
                 )

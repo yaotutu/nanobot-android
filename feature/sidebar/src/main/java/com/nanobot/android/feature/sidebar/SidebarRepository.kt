@@ -468,8 +468,8 @@ class DefaultSidebarRepository private constructor(
 
             // 清理捕获的身份和会话；Room 只保留空哨兵，以阻止 UI 切回其他会话时的迟到草稿保存。
             if (profileId != null) {
-                // 删除成功即清理本机快捷项，后续侧栏元数据写入失败也无需复原它。
-                afterConfirmedDelete { shortcutStore?.setPinned(profileId, key, pinned = false) }
+                // 删除成功即清理本机固定项和最近使用记录，后续侧栏元数据写入失败也无需复原。
+                afterConfirmedDelete { shortcutStore?.removeSession(profileId, key) }
                 afterConfirmedDelete { composerDraftDao?.retireSession(profileId, key, chatId) }
                 afterConfirmedDelete { startupCacheStore?.retireChatThread(profileId, key) }
                 persistVisibleSnapshot(expectedSessionGeneration, profileId, snapshot)

@@ -9,7 +9,11 @@ data class ChatModelSelection(
     val pendingPreset: String? = null,
     val error: String? = null,
     val enabled: Boolean = false,
+    val catalogStatus: ModelCatalogStatus = ModelCatalogStatus.Loading,
 )
+
+/** 目录状态与切换请求分开，读取失败时不会把上次的预设列表误显示为最新。 */
+enum class ModelCatalogStatus { Loading, Ready, Failed }
 
 internal data class LocalModelSelection(
     val scopeKey: String,
@@ -27,6 +31,10 @@ internal fun orderedModelPresets(
     val order = callOrder.mapIndexed { index, name -> name.trim() to index }.toMap()
     return presets.sortedBy { preset -> order[preset.name.trim()] ?: Int.MAX_VALUE }
 }
+
+/** Gateway 的预设目录就是切换白名单。服务端默认项有实际模型时也允许选择。 */
+internal fun selectableModelPresets(presets: List<ModelPresetInfo>): List<ModelPresetInfo> =
+    presets.filter { it.name.isNotBlank() && it.model.isNotBlank() }.distinctBy(ModelPresetInfo::name)
 
 internal fun resolveActiveModelPreset(
     scopeKey: String,

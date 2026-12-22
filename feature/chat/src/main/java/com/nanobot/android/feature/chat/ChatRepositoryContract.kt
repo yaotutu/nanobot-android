@@ -47,6 +47,8 @@ interface ChatRepository {
     suspend fun browseWorkspaceDirectories(path: String, query: String): WorkspaceDirectories = error("workspace_browser_unavailable")
     suspend fun resolveWorkspaceDirectory(path: String): WorkspaceDirectory = error("workspace_resolver_unavailable")
     fun setWorkspaceScope(workspaceScope: WorkspaceScope)
+    /** 打开选择器时只刷新当前 Gateway 的预设目录，避免重载对话历史。 */
+    fun refreshModelCatalog()
     suspend fun changeModelPreset(name: String)
     /** 恢复操作仅提交提示中的服务端 id，由 Gateway 校验并推进。 */
     suspend fun resolveRecovery(id: String, resume: Boolean) = Unit

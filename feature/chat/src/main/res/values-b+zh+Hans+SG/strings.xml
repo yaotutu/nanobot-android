@@ -271,7 +271,7 @@
     <string name="chat_model_image">模型无法处理这张图片</string>
     <string name="chat_model_context">会话内容超出模型上下文限制</string>
     <string name="chat_model_run_failed">模型请求失败</string>
-    <string name="chat_model_run_failed_body">消息已保留。你可以切换模型或检查模型设置。</string>
+    <string name="chat_model_run_failed_body">消息已保留。你可以切换已配置的模型，或在 Gateway WebUI 检查模型配置。</string>
     <string name="chat_model_switch">切换模型</string>
     <string name="chat_turn_failed">这次回复未能完成</string>
     <string name="chat_turn_failed_body">你可以查看会话并发送新消息。</string>
@@ -281,4 +281,9 @@
     <string name="chat_recovery_reply_preserved">已生成的回复仍保留在会话中。</string>
     <string name="chat_recovery_unavailable">这次回复无法继续。</string>
     <string name="chat_recovery_action_failed">无法更新恢复状态，请检查连接后再试。</string>
+    <string name="model_catalog_loading">正在读取 Gateway 模型…</string>
+    <string name="model_catalog_failed">无法读取 Gateway 模型。</string>
+    <string name="model_catalog_empty">暂无可用模型。请在 Gateway WebUI 配置模型后重新打开。</string>
+    <string name="model_catalog_default">服务端默认</string>
+    <string name="model_catalog_retry">重新读取模型</string>
 </resources>

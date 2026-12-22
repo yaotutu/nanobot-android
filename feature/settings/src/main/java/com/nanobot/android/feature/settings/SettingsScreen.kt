@@ -48,7 +48,6 @@ import com.nanobot.android.core.designsystem.NanobotThemeDefaults
 
 /** 保留旧 Overview wire value，确保已保存的 Root 状态升级后仍能恢复到新的 Settings Home。 */
 const val SETTINGS_SECTION_OVERVIEW = "Overview"
-const val SETTINGS_SECTION_MODELS = "Models"
 internal const val SETTINGS_SECTION_APPEARANCE = "Appearance"
 internal const val SETTINGS_SECTION_IMAGE = "Image"
 internal const val SETTINGS_SECTION_VOICE = "Voice"
@@ -63,7 +62,6 @@ internal val settingsSections =
         SETTINGS_SECTION_OVERVIEW,
         SETTINGS_SECTION_APPEARANCE,
         SETTINGS_SECTION_CONVERSATION_SHORTCUTS,
-        SETTINGS_SECTION_MODELS,
         SETTINGS_SECTION_IMAGE,
         SETTINGS_SECTION_VOICE,
         SETTINGS_SECTION_WEB,
@@ -91,7 +89,6 @@ fun SettingsScreen(
     gatewayEndpoint: String = "",
     initialSection: String = SETTINGS_SECTION_OVERVIEW,
     onOpenSection: (String) -> Unit = {},
-    onSectionChange: (String) -> Unit = {},
     conversationShortcuts: ConversationShortcutSettings? = null,
     refreshKey: Long = 0L,
     viewModel: SettingsViewModel = hiltViewModel(),
@@ -100,6 +97,7 @@ fun SettingsScreen(
     val appearance by viewModel.appearance.collectAsStateWithLifecycle()
     val appUpdateState by viewModel.appUpdateState.collectAsStateWithLifecycle()
     val appUpdateDialogVisible by viewModel.appUpdateDialogVisible.collectAsStateWithLifecycle()
+    // 旧版本可能保存了 Models 详情，升级后由同一白名单回到设置首页。
     val section = initialSection.takeIf(settingsSections::contains) ?: SETTINGS_SECTION_OVERVIEW
     val navigationState = rememberLazyListState()
     val detailStates = rememberSaveableStateHolder()
@@ -213,12 +211,6 @@ fun SettingsScreen(
                     detailStates.SaveableStateProvider(detailSection) {
                         val listState = rememberLazyListState()
                         val shortcutQuery = rememberTextFieldState()
-                        // 模型页拥有可无限增长的 Provider 目录，复用当前详情列表的视口和滚动状态。
-                        val modelItems = if (detailSection == SETTINGS_SECTION_MODELS) {
-                            modelSettingsContent(state, viewModel, appearance.showBrandLogos)
-                        } else {
-                            null
-                        }
                         LazyColumn(
                             state = listState,
                             modifier = Modifier.widthIn(max = SETTINGS_COLUMN_MAX_WIDTH).fillMaxSize(),
@@ -240,9 +232,7 @@ fun SettingsScreen(
                                     )
                                 }
                             }
-                            if (modelItems != null) {
-                                modelItems()
-                            } else if (detailSection == SETTINGS_SECTION_CONVERSATION_SHORTCUTS && conversationShortcuts != null) {
+                            if (detailSection == SETTINGS_SECTION_CONVERSATION_SHORTCUTS && conversationShortcuts != null) {
                                 conversationShortcutSettings(conversationShortcuts, shortcutQuery)
                             } else item(key = detailSection) {
                                 when (detailSection) {
@@ -252,14 +242,12 @@ fun SettingsScreen(
                                         ImageGenerationPage(
                                             state = state,
                                             showBrandLogos = appearance.showBrandLogos,
-                                            onOpenProviders = { onSectionChange(SETTINGS_SECTION_MODELS) },
                                             onSave = viewModel::updateImage,
                                         )
                                     SETTINGS_SECTION_VOICE ->
                                         TranscriptionPage(
                                             state = state,
                                             showBrandLogos = appearance.showBrandLogos,
-                                            onOpenProviders = { onSectionChange(SETTINGS_SECTION_MODELS) },
                                             onSave = viewModel::updateTranscription,
                                         )
                                     SETTINGS_SECTION_WEB ->
@@ -358,7 +346,6 @@ internal fun settingsSectionTitleResource(section: String): Int =
         SETTINGS_SECTION_OVERVIEW -> R.string.settings_title
         SETTINGS_SECTION_APPEARANCE -> R.string.settings_appearance
         SETTINGS_SECTION_CONVERSATION_SHORTCUTS -> R.string.settings_conversation_shortcuts
-        SETTINGS_SECTION_MODELS -> R.string.settings_models_providers
         SETTINGS_SECTION_IMAGE -> R.string.settings_image_generation
         SETTINGS_SECTION_VOICE -> R.string.settings_voice
         SETTINGS_SECTION_WEB -> R.string.settings_web_search

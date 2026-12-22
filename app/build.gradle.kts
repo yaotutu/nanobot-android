@@ -22,10 +22,10 @@ val appVersionName: Provider<String> = providers.gradleProperty("APP_VERSION_NAM
 val appVersionCode: Provider<String> = providers.gradleProperty("APP_VERSION_CODE")
     .orElse(versionProperties.getProperty("VERSION_CODE", "1"))
 
-// 本地调试与正式构建都默认直连局域网 Gateway，避免 Android 模拟器把 localhost 解析到自身，
-// 也避免依赖重启模拟器后会丢失的 adb reverse 映射。需要连接其他环境时仍可通过 Gradle 属性或环境变量覆盖。
-// 与当前指定平板验收环境一致；显式部署覆盖仍由下方配置读取。
-val defaultServerUrl = "http://192.168.55.195:8765"
+// Debug 和 Dev 共用独立 QA 实例，避免开发中的真机操作写入正式环境。
+// Release 保留正式入口；显式部署参数仍可覆盖各变体的初始地址。
+val developmentServerUrl = "http://192.168.55.195:8766"
+val releaseServerUrl = "http://192.168.55.195:8765"
 val configuredServerUrl = providers.gradleProperty("NANOBOT_SERVER_URL")
     .orElse(providers.environmentVariable("NANOBOT_SERVER_URL"))
 
@@ -74,7 +74,7 @@ android {
         debug {
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
-            buildConfigField("String", "NANOBOT_SERVER_URL", configuredServerUrl.getOrElse(defaultServerUrl).asBuildConfigString())
+            buildConfigField("String", "NANOBOT_SERVER_URL", configuredServerUrl.getOrElse(developmentServerUrl).asBuildConfigString())
         }
         release {
             // 正式版必须使用稳定的 release keystore；没有配置时仍允许本地生成未签名 APK，
@@ -85,7 +85,7 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            buildConfigField("String", "NANOBOT_SERVER_URL", configuredServerUrl.getOrElse(defaultServerUrl).asBuildConfigString())
+            buildConfigField("String", "NANOBOT_SERVER_URL", configuredServerUrl.getOrElse(releaseServerUrl).asBuildConfigString())
         }
         create("dev") {
             // dev 与正式版使用同一个 applicationId（com.nanobot.android）和同一份稳定签名，
@@ -94,6 +94,8 @@ android {
             // 没有 Secrets 的本地构建/PR 仍允许回退到 debug keystore，但这类 APK 只能做验证，
             // 不能替代真正发布包，否则用户会遇到“签名不一致，无法覆盖安装”。
             initWith(getByName("release"))
+            // initWith 会复制 Release 的 BuildConfig 字段，必须在继承后设置 QA 地址。
+            buildConfigField("String", "NANOBOT_SERVER_URL", configuredServerUrl.getOrElse(developmentServerUrl).asBuildConfigString())
             versionNameSuffix = "-dev"
             signingConfig = if (hasReleaseKeystore) {
                 signingConfigs.getByName("release")

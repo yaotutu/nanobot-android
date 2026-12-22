@@ -227,6 +227,9 @@ constructor(
                 }
         }
 
+    // 新打开的选择器以 Gateway 目录为准，用户在其他端更新预设后可直接重新打开查看。
+    fun refreshModelCatalog() = repository.refreshModelCatalog()
+
     fun changeModelPreset(name: String) =
         viewModelScope.launch { runCatching { repository.changeModelPreset(name) } }
 

@@ -30,6 +30,8 @@
     <string name="topic_actions">Conversation actions</string>
     <string name="pin">Pin</string>
     <string name="unpin">Unpin</string>
+    <string name="pin_shortcut">Pin to quick switch</string>
+    <string name="unpin_shortcut">Unpin from quick switch</string>
     <string name="rename">Rename</string>
     <string name="archive">Archive</string>
     <string name="delete">Delete</string>

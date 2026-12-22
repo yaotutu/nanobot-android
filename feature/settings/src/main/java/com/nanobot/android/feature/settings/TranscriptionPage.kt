@@ -2,10 +2,7 @@ package com.nanobot.android.feature.settings
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -24,7 +21,6 @@ import com.nanobot.android.core.designsystem.NanobotStatusTone
 internal fun TranscriptionPage(
     state: SettingsUiState,
     showBrandLogos: Boolean,
-    onOpenProviders: () -> Unit,
     onSave: (TranscriptionSettingsUpdate) -> Unit,
 ) {
     val settings = state.payload?.transcription
@@ -80,7 +76,7 @@ internal fun TranscriptionPage(
         CardDivider()
         FormSettingRow(
             title = "Provider status",
-            description = "API keys stay under providers, not in transcription settings.",
+            description = stringResource(R.string.settings_provider_managed_on_gateway),
         ) {
             NanobotStatusLabel(
                 label = if (providerConfigured) "Configured" else "Not configured",
@@ -88,12 +84,6 @@ internal fun TranscriptionPage(
                     if (providerConfigured) NanobotStatusTone.Success
                     else NanobotStatusTone.Warning,
             )
-            if (!providerConfigured) {
-                Spacer(Modifier.height(9.dp))
-                OutlinedButton(onClick = onOpenProviders) {
-                    Text(stringResource(R.string.settings_configure_provider))
-                }
-            }
         }
         CardDivider()
         FormSettingRow(

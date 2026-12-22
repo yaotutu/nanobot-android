@@ -46,33 +46,6 @@ class SettingsViewModel @Inject constructor(
     val appUpdateEffects = appUpdateEffectChannel.receiveAsFlow()
 
     fun refresh() = viewModelScope.launch { repository.refresh() }
-    fun update(update: SettingsUpdate) = viewModelScope.launch { repository.update(update) }
-    fun provider(update: ProviderUpdate) = viewModelScope.launch { repository.updateProvider(update) }
-    fun createModelConfiguration(create: ModelConfigurationCreate) = viewModelScope.launch {
-        repository.createModelConfiguration(create)
-    }
-    fun updateModelConfiguration(update: ModelConfigurationUpdate) = viewModelScope.launch {
-        repository.updateModelConfiguration(update)
-    }
-    fun deleteModelConfiguration(name: String) = viewModelScope.launch {
-        repository.deleteModelConfiguration(name)
-    }
-    fun migrateModelConfigurations() = viewModelScope.launch {
-        repository.migrateModelConfigurations()
-    }
-
-    fun updateModelCallOrder(update: ModelCallOrderUpdate) = viewModelScope.launch {
-        repository.updateModelCallOrder(update)
-    }
-    fun createProvider(create: CustomProviderCreate) = viewModelScope.launch {
-        repository.createProvider(create)
-    }
-    fun providerModels(name: String) = viewModelScope.launch { repository.providerModels(name) }
-    fun oauth(name: String) = viewModelScope.launch { repository.oauthLogin(name) }
-    fun oauthComplete(name: String, flowId: String, code: String?) = viewModelScope.launch {
-        repository.oauthComplete(name, flowId, code)
-    }
-    fun oauthLogout(name: String) = viewModelScope.launch { repository.oauthLogout(name) }
     fun checkVersion() = viewModelScope.launch { repository.checkVersion() }
 
     /** 打开聊天或 Settings 时执行轻量自动检查；Repository 负责请求节流和静默失败。 */

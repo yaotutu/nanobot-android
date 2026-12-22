@@ -17,6 +17,7 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performClick
@@ -411,22 +412,72 @@ class ConversationListScreenUiTest {
         composeRule.onAllNodesWithText("Beta topic").assertCountEquals(0)
         composeRule.onNodeWithText("First preview", useUnmergedTree = true).assertIsDisplayed()
 
-        // 用实际触摸清除空结果的筛选，防止列表的收键盘手势把搜索焦点一并释放。
+        // 无匹配时也只有输入框里的清除按钮。实际触摸后应收起搜索并恢复完整列表。
         input.performTextInput("NoMatch")
         composeRule.onNodeWithText(context.getString(R.string.conversation_no_results)).assertIsDisplayed()
-        composeRule.onNodeWithText(context.getString(R.string.clear_search)).performTouchInput { click() }
-        input.assertIsFocused()
-        composeRule.onNodeWithText(searchHint).assertIsDisplayed()
+        val clearSearch = context.getString(R.string.clear_search)
+        composeRule.onAllNodesWithContentDescription(clearSearch).assertCountEquals(1)
+        composeRule.onNodeWithContentDescription(searchHint).assertDoesNotExist()
+        composeRule.onNodeWithContentDescription(clearSearch).performTouchInput { click() }
+        input.assertDoesNotExist()
+        composeRule.onNodeWithText("Alpha topic").assertIsDisplayed()
         composeRule.onNodeWithText("Beta topic").assertIsDisplayed()
-        input.performTextInput("Research")
+
+        // 重新打开时会再次聚焦空搜索，命中结果的清除按钮也走同一条恢复路径。
+        composeRule.onNodeWithContentDescription(searchHint).performClick()
+        input.assertIsFocused().performTextInput("Research")
         composeRule.onNodeWithText("Beta topic").assertIsDisplayed()
         composeRule.onNodeWithText("Research lab", useUnmergedTree = true).assertIsDisplayed()
         composeRule.onAllNodesWithText("Alpha topic").assertCountEquals(0)
+        composeRule.onNodeWithContentDescription(clearSearch).performClick()
+        input.assertDoesNotExist()
+        composeRule.onNodeWithContentDescription(searchHint).assertIsDisplayed()
+        composeRule.onNodeWithText("Alpha topic").assertIsDisplayed()
+    }
 
-        // 再次点击顶栏搜索图标收起搜索框时，必须清空筛选并恢复完整列表。
-        composeRule.onNodeWithContentDescription(searchHint).performClick()
-        composeRule.onAllNodesWithText(searchHint).assertCountEquals(0)
-        composeRule.onNodeWithText("Beta topic").assertIsDisplayed()
+    @Test
+    fun moreMenuTogglesQuickSwitchPinIndependentlyOfSidebarPin() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val sidebarPin = AtomicReference<String?>(null)
+        val opened = AtomicReference<String?>(null)
+        val item = ConversationListItem("sample", "Shortcut sample", "", pinned = false)
+        var shortcutPinnedKeys by mutableStateOf(emptyList<String>())
+        composeRule.setContent {
+            NanobotTheme {
+                ConversationListDrawerContent(
+                    items = listOf(item),
+                    selectedKey = null,
+                    onSelect = { opened.set(it.key) },
+                    onNewTopic = {},
+                    onOpenSettings = {},
+                    onTogglePinned = { sidebarPin.set(it) },
+                    onRename = { _, _ -> },
+                    onArchive = {},
+                    onDelete = {},
+                    shortcutPinnedKeys = shortcutPinnedKeys,
+                    onSetShortcutPinned = { key, pinned ->
+                        shortcutPinnedKeys = if (pinned) listOf(key) else emptyList()
+                    },
+                )
+            }
+        }
+
+        // 快捷固定直接从更多菜单访问，既不会进入会话也不会调用服务器侧栏置顶。
+        val more = composeRule.onNodeWithContentDescription(context.getString(R.string.topic_actions))
+        more.performClick()
+        composeRule.onNodeWithText(context.getString(R.string.pin_shortcut)).performClick()
+        composeRule.runOnIdle {
+            assertEquals(listOf(item.key), shortcutPinnedKeys)
+            assertEquals(null, sidebarPin.get())
+            assertEquals(null, opened.get())
+        }
+        more.performClick()
+        composeRule.onNodeWithText(context.getString(R.string.unpin_shortcut)).performClick()
+        composeRule.runOnIdle {
+            assertTrue(shortcutPinnedKeys.isEmpty())
+            assertEquals(null, sidebarPin.get())
+            assertEquals(null, opened.get())
+        }
     }
 
     @Test

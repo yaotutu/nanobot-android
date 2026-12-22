@@ -84,7 +84,7 @@ fun SessionInfoSheet(
     onRename: (String) -> Unit,
     onClearRenameError: () -> Unit,
     onOpenPromptNavigator: () -> Unit,
-    onOpenModel: () -> Unit,
+    onOpenModel: (() -> Unit)?,
     onOpenWorkspaceAccess: () -> Unit,
     onClose: () -> Unit,
     workspaceAccessLabel: String? = null,
@@ -186,8 +186,9 @@ fun SessionInfoSheet(
             icon = Icons.Rounded.SmartToy,
             label = stringResource(R.string.session_info_model),
             value = modelName,
-            enabled = true,
-            onClick = onOpenModel,
+            // 渠道历史只展示 Gateway 实际使用的模型，选择器只属于可编辑的客户端会话。
+            enabled = onOpenModel != null,
+            onClick = { onOpenModel?.invoke() },
         )
         SessionDetailRow(
             icon = Icons.Rounded.Link,
