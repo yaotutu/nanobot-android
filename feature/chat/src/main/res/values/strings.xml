@@ -136,7 +136,7 @@
     <string name="session_info_count">%1$d</string>
     <string name="session_info_loading">Loading automations...</string>
     <string name="session_info_load_failed">Could not load automations.</string>
-    <string name="session_info_empty">No automations in this session yet.</string>
+    <string name="session_info_empty">No automations yet</string>
     <string name="session_info_disabled">Off</string>
     <string name="session_info_schedule_at">%1$s</string>
     <string name="session_info_schedule_every">Every %1$s</string>

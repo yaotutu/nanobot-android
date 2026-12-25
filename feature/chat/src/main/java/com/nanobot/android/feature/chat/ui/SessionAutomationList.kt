@@ -19,7 +19,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.CircularProgressIndicator
@@ -52,7 +51,7 @@ import kotlinx.coroutines.delay
 
 /**
  * Session automation list, mirroring the RN `SessionAutomationList` component:
- * header with count badge, loading / error / empty status cards, and job rows
+ * header with count badge, loading / error status cards, and job rows
  * with a status dot, name, disabled badge, payload preview, and schedule +
  * next-run metadata. Data refreshes every [AUTOMATIONS_REFRESH_MS] ms while
  * visible, and again when the app returns to the foreground.
@@ -65,11 +64,12 @@ internal fun SessionAutomationList(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val state = remember { SessionAutomationState() }
+    // 切换会话时重新等待任务结果，旧会话的任务或空态不能先显示在新会话详情里。
+    val state = remember(sessionKey) { SessionAutomationState() }
     val currentLoadJobs by rememberUpdatedState(loadJobs)
     val renderer = remember(context) { SessionAutomationTextRenderer(context) }
     val lifecycleOwner = LocalLifecycleOwner.current
-    var retryEpoch by remember { mutableIntStateOf(0) }
+    var retryEpoch by remember(sessionKey) { mutableIntStateOf(0) }
 
     // Manual retry restarts the current generation and shows the loading card.
     LaunchedEffect(sessionKey, visible, retryEpoch) {
@@ -100,6 +100,28 @@ internal fun SessionAutomationList(
         }
     }
 
+    // 成功取得空列表后只显示一行。加载和失败继续走各自的反馈，避免误报为没有任务。
+    if (!state.loading && !state.loadFailed && state.jobs.isEmpty()) {
+        Row(
+            modifier = modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(NanobotThemeDefaults.spacing.xs),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Schedule,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                text = stringResource(SessionAutomationRes.EMPTY),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        return
+    }
+
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -119,17 +141,20 @@ internal fun SessionAutomationList(
                     color = MaterialTheme.colorScheme.onSurface,
                 )
             }
-            Spacer(Modifier.weight(1f))
-            Surface(
-                shape = MaterialTheme.shapes.medium,
-                color = MaterialTheme.colorScheme.surfaceVariant,
-            ) {
-                Text(
-                    text = stringResource(SessionAutomationRes.COUNT, state.jobs.size),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                )
+            // 计数只描述已取得的任务。加载中和失败时，零并不是可信的结果。
+            if (state.jobs.isNotEmpty()) {
+                Spacer(Modifier.weight(1f))
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                ) {
+                    Text(
+                        text = stringResource(SessionAutomationRes.COUNT, state.jobs.size),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                    )
+                }
             }
         }
 
@@ -163,20 +188,6 @@ internal fun SessionAutomationList(
                     text = stringResource(SessionAutomationRes.LOAD_FAILED),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
-                )
-            }
-
-            state.jobs.isEmpty() -> StatusCard(tone = StatusCardTone.DEFAULT) {
-                Icon(
-                    imageVector = Icons.Rounded.Refresh,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.outline,
-                    modifier = Modifier.size(15.dp),
-                )
-                Text(
-                    text = stringResource(SessionAutomationRes.EMPTY),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
 

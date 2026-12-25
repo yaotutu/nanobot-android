@@ -4,6 +4,7 @@ import com.nanobot.android.core.designsystem.supportsNanobotPanes
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -32,9 +33,11 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -44,6 +47,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nanobot.android.core.designsystem.NanobotMotion
 import com.nanobot.android.core.designsystem.NanobotThemeDefaults
 
 /** 保留旧 Overview wire value，确保已保存的 Root 状态升级后仍能恢复到新的 Settings Home。 */
@@ -206,6 +210,14 @@ fun SettingsScreen(
                     }
                 }
                 Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.TopCenter) {
+                    // 双栏只淡入当前详情，分类与布局保持原位。快速换页会取消上一段动画，
+                    // 退出的表单也立即卸载，避免两套可操作的输入框在动画期间重叠。
+                    val detailAlpha = remember(twoPane, detailSection) {
+                        Animatable(if (twoPane) 0.55f else 1f)
+                    }
+                    LaunchedEffect(detailAlpha) {
+                        if (twoPane) detailAlpha.animateTo(1f, NanobotMotion.effectsFast())
+                    }
                     // 每个详情第一次打开从顶部开始，切回时恢复自己的列表状态。筛选词和对应结果的
                     // 滚动位置一起保存，避免用筛选后的行号恢复到完整名单中的另一条会话。
                     detailStates.SaveableStateProvider(detailSection) {
@@ -213,7 +225,8 @@ fun SettingsScreen(
                         val shortcutQuery = rememberTextFieldState()
                         LazyColumn(
                             state = listState,
-                            modifier = Modifier.widthIn(max = SETTINGS_COLUMN_MAX_WIDTH).fillMaxSize(),
+                            modifier = Modifier.widthIn(max = SETTINGS_COLUMN_MAX_WIDTH).fillMaxSize()
+                                .graphicsLayer { alpha = detailAlpha.value },
                             contentPadding = PaddingValues(
                                 start = spacing.md,
                                 end = spacing.md,

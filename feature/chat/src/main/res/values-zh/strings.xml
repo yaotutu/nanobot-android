@@ -104,7 +104,7 @@
     <string name="session_info_count">%1$d</string>
     <string name="session_info_loading">正在加载自动任务...</string>
     <string name="session_info_load_failed">无法加载自动任务。</string>
-    <string name="session_info_empty">这个会话暂时没有自动任务。</string>
+    <string name="session_info_empty">暂无自动任务</string>
     <string name="session_info_disabled">已关闭</string>
     <string name="session_info_schedule_at">于 %1$s</string>
     <string name="session_info_schedule_every">每 %1$s</string>

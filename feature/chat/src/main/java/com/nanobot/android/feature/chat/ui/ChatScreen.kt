@@ -4,6 +4,7 @@ import com.nanobot.android.feature.chat.ChatViewModel
 import com.nanobot.android.feature.chat.R
 import com.nanobot.android.feature.chat.composer.ChatQueueControls
 import com.nanobot.android.feature.chat.composer.Composer
+import com.nanobot.android.feature.chat.composer.ComposerUiState
 import com.nanobot.android.feature.chat.composer.MAX_QUOTED_CONTEXT_CHARS
 import com.nanobot.android.feature.chat.composer.normalizeQuotedContext
 import com.nanobot.android.feature.chat.timeline.extractPromptAnchors
@@ -13,6 +14,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -28,7 +30,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -62,9 +63,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -102,6 +105,9 @@ private val CHAT_COLUMN_MAX_WIDTH = 720.dp
 
 // 新对话没有长正文和代码块，宽窗上将输入区收在更容易扫视的范围内；历史会话沿用阅读列宽。
 private val NEW_TOPIC_COMPOSER_MAX_WIDTH = 560.dp
+
+// 加载占位只渲染输入栏的共用布局，不读取上一会话的输入内容。
+private val LoadingComposerState = ComposerUiState()
 
 /** Chat 页面组合入口与顶部状态区域。复杂消息和输入组件按职责放在同包文件中。 */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -402,7 +408,7 @@ fun ChatScreen(
 
     val composerContent: @Composable () -> Unit = {
         // 只在会话身份一致时展示持久化队列，避免切换后的首帧出现上一会话的操作。
-        if (state.sessionKey != null && queue.sessionKey == state.sessionKey) {
+        if (!state.loading && state.sessionKey != null && queue.sessionKey == state.sessionKey) {
             ChatQueueControls(
                 state = queue,
                 // 已建立会话即使空闲也允许显式存入队列，不将入队与流式回复时长绑定。
@@ -415,36 +421,41 @@ fun ChatScreen(
                 viewModel = viewModel,
             )
         }
-        Composer(
-            state = composer,
-            active = state.activeTurnId != null,
-            stopping = state.stoppingTurnId != null,
-            slashCommands = state.slashCommands,
-            skills = state.skills,
-            cliApps = state.cliApps,
-            mcpPresets = state.mcpPresets,
-            isHero = hero,
-            onTextChange = viewModel::updateText,
-            onSelectSlashCommand = viewModel::selectSlashCommand,
-            onSelectSkillMention = viewModel::selectSkillMention,
-            onSelectCapabilityMention = viewModel::selectCapabilityMention,
-            onSend = viewModel::send,
-            onStop = viewModel::stop,
-            onRemoveAttachment = viewModel::removeAttachment,
-            onClearQuote = viewModel::clearQuotedContext,
-            onPickImages = {
-                imagePicker.launch(
-                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                )
-            },
-            onPickFiles = { filePicker.launch(arrayOf("*/*")) },
-            workspaceScope = activeWorkspaceScope.takeIf { hero },
-            workspaceCatalog = state.workspaces.takeIf { hero },
-            workspaceEditable = workspaceEditable && hero,
-            browseWorkspace = viewModel::browseWorkspaceDirectories,
-            resolveWorkspace = viewModel::resolveWorkspaceDirectory,
-            onWorkspaceSelected = viewModel::setDraftWorkspaceScope,
-        )
+        // 会话切换时重建输入法的编辑缓冲和附件浮层。加载中只显示同尺寸的空输入栏，
+        // 草稿、附件和主操作在目标会话就绪后才呈现，底部位置由同一套 inset 保持。
+        key(state.sessionKey, state.loading) {
+            Composer(
+                state = if (state.loading) LoadingComposerState else composer,
+                active = !state.loading && state.activeTurnId != null,
+                stopping = state.stoppingTurnId != null,
+                enabled = !state.loading,
+                slashCommands = state.slashCommands,
+                skills = state.skills,
+                cliApps = state.cliApps,
+                mcpPresets = state.mcpPresets,
+                isHero = hero,
+                onTextChange = viewModel::updateText,
+                onSelectSlashCommand = viewModel::selectSlashCommand,
+                onSelectSkillMention = viewModel::selectSkillMention,
+                onSelectCapabilityMention = viewModel::selectCapabilityMention,
+                onSend = viewModel::send,
+                onStop = viewModel::stop,
+                onRemoveAttachment = viewModel::removeAttachment,
+                onClearQuote = viewModel::clearQuotedContext,
+                onPickImages = {
+                    imagePicker.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                    )
+                },
+                onPickFiles = { filePicker.launch(arrayOf("*/*")) },
+                workspaceScope = activeWorkspaceScope.takeIf { hero },
+                workspaceCatalog = state.workspaces.takeIf { hero },
+                workspaceEditable = workspaceEditable && hero,
+                browseWorkspace = viewModel::browseWorkspaceDirectories,
+                resolveWorkspace = viewModel::resolveWorkspaceDirectory,
+                onWorkspaceSelected = viewModel::setDraftWorkspaceScope,
+            )
+        }
     }
 
     // 页面骨架固定为“顶部状态栏 + 中间消息区 + 底部 Composer”。
@@ -507,23 +518,31 @@ fun ChatScreen(
             } else if (hero) {
                 EmptyChat(Modifier.fillMaxSize())
             } else {
-                MessageList(
-                    listState = listState,
-                    state = state,
-                    timelineItems = visibleTimelineItems,
-                    loadOlder = viewModel::loadOlder,
-                    onQuote = { quoteDraft = normalizeQuotedContext(it) },
-                    onPreview = viewModel::previewFile,
-                    onLoadSubagentActivity = viewModel::loadSubagentActivity,
-                    onFork = { messageId, beforeUserIndex ->
-                        viewModel.fork(messageId, beforeUserIndex, forkTitle)
-                    },
-                    onRetry = viewModel::retry,
-                    resolveMediaUrl = viewModel::resolveMediaUrl,
-                    highlightedMessageId = highlightedMessageId,
-                    modifier = Modifier.fillMaxSize(),
-                    autoFollow = autoFollow,
-                )
+                // 只淡入当前会话的消息。切到另一个会话时立即卸载旧列表，避免旧内容下的操作
+                // 或滚动位置回写到新会话。流式更新不改变这个动画的身份。
+                key(sessionKey) {
+                    val timelineAlpha = remember { Animatable(0.5f) }
+                    LaunchedEffect(timelineAlpha) {
+                        timelineAlpha.animateTo(1f, NanobotMotion.effectsFast())
+                    }
+                    MessageList(
+                        listState = listState,
+                        state = state,
+                        timelineItems = visibleTimelineItems,
+                        loadOlder = viewModel::loadOlder,
+                        onQuote = { quoteDraft = normalizeQuotedContext(it) },
+                        onPreview = viewModel::previewFile,
+                        onLoadSubagentActivity = viewModel::loadSubagentActivity,
+                        onFork = { messageId, beforeUserIndex ->
+                            viewModel.fork(messageId, beforeUserIndex, forkTitle)
+                        },
+                        onRetry = viewModel::retry,
+                        resolveMediaUrl = viewModel::resolveMediaUrl,
+                        highlightedMessageId = highlightedMessageId,
+                        modifier = Modifier.fillMaxSize().graphicsLayer { alpha = timelineAlpha.value },
+                        autoFollow = autoFollow,
+                    )
+                }
             }
 
             JumpToLatestMessagesVisibility(
@@ -551,27 +570,26 @@ fun ChatScreen(
             )
         }
 
-        // 提示属于阅读列的底部布局，与输入区各自占位。输入区负责避让键盘；仅加载期间由提示补系统栏间距。
+        // 提示与输入区各自占位；系统栏和键盘边距统一由始终存在的输入区处理。
         Box(
             Modifier.align(Alignment.CenterHorizontally)
                 .widthIn(max = if (hero) NEW_TOPIC_COMPOSER_MAX_WIDTH else CHAT_COLUMN_MAX_WIDTH)
                 .fillMaxWidth()
-                .padding(horizontal = spacing.md)
-                .then(if (state.loading) Modifier.navigationBarsPadding() else Modifier),
+                .padding(horizontal = spacing.md),
         ) {
             bottomNotice()
         }
 
-        if (!state.loading) {
-            // 历史会话的输入区与正文同宽；新对话的输入区和工作区选择器一起收窄并居中。
-            // IME inset 仍由 Composer 独立处理，不在外层重复计算键盘高度。
-            Column(
-                modifier = Modifier
-                    .align(Alignment.CenterHorizontally)
-                    .widthIn(max = if (hero) NEW_TOPIC_COMPOSER_MAX_WIDTH else CHAT_COLUMN_MAX_WIDTH)
-                    .fillMaxWidth(),
-                horizontalAlignment = Alignment.End,
-            ) {
+        // 历史会话的输入区与正文同宽；新对话的输入区和工作区选择器一起收窄并居中。
+        // IME inset 仍由 Composer 独立处理，不在外层重复计算键盘高度。
+        Column(
+            modifier = Modifier
+                .align(Alignment.CenterHorizontally)
+                .widthIn(max = if (hero) NEW_TOPIC_COMPOSER_MAX_WIDTH else CHAT_COLUMN_MAX_WIDTH)
+                .fillMaxWidth(),
+            horizontalAlignment = Alignment.End,
+        ) {
+            if (!state.loading) {
                 // 选择文件遇到的问题和发送错误各自保留，优先展示直接输入产生的错误。
                 val feedbackModifier = Modifier.padding(horizontal = spacing.md).padding(top = spacing.sm)
                 val recovery = state.recovery?.takeIf { it.needsDecision }
@@ -618,8 +636,8 @@ fun ChatScreen(
                         modifier = Modifier.padding(horizontal = spacing.md).padding(top = spacing.sm),
                     )
                 }
-                composerContent()
             }
+            composerContent()
         }
     }
 
@@ -887,37 +905,40 @@ private fun ChatLoadFailure(
 internal fun EmptyChat(modifier: Modifier = Modifier) {
     val spacing = NanobotThemeDefaults.spacing
     BoxWithConstraints(modifier = modifier) {
-        // 用扣除顶栏、输入区和键盘后的内容高度选择布局，横屏、分屏和停靠键盘共用这一规则。
-        // 空间不足时先收紧装饰和留白，再隐藏不承载信息的猫标，为标题和说明留出空间。
-        // 大字体或长译文超过剩余高度时仍允许滚动，避免固定高度截断引导。
-        val compact = maxHeight < 240.dp
-        val showMark = maxHeight >= 128.dp
+        // 由扣除输入区和键盘后的实际高度驱动，跟随系统 IME 的每一帧自然收紧留白。
+        // 空间宽裕时把欢迎语放到靠近输入区的位置，空间紧张时优先缩小装饰，正文保持同一字号。
+        val room = ((maxHeight - 128.dp) / 152.dp).coerceIn(0f, 1f)
+        val markRoom = ((maxHeight - 82.dp) / 94.dp).coerceIn(0f, 1f)
+        val markSize = 56.dp * markRoom
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .heightIn(min = maxHeight)
-                .padding(vertical = if (compact) spacing.xs else spacing.lg),
-            contentAlignment = Alignment.Center,
+                .padding(vertical = spacing.xs + spacing.md * room),
+            contentAlignment = BiasAlignment(horizontalBias = 0f, verticalBias = 0.62f * room),
         ) {
             Column(
                 // 窄窗保留两侧留白；宽窗限制引导文案行长，让猫标、标题和说明形成一组。
                 modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth().padding(horizontal = spacing.lg),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                if (showMark) {
+                if (markSize > 0.dp) {
                     Icon(
                         painter = painterResource(DesignR.drawable.nanobot_mark),
                         contentDescription = null,
-                        modifier = Modifier.size(if (compact) 40.dp else 64.dp),
+                        // 窗口再缩小时让猫标在变得难以辨认前淡出，布局仍按同一高度连续收拢。
+                        modifier = Modifier.size(markSize).graphicsLayer {
+                            alpha = ((markSize - 14.dp) / 14.dp).coerceIn(0f, 1f)
+                        },
                         tint = Color.Unspecified,
                     )
-                    Spacer(Modifier.height(if (compact) spacing.xs else spacing.md))
+                    Spacer(Modifier.height(spacing.md * markRoom))
                 }
                 Text(
                     text = stringResource(R.string.empty_title),
                     modifier = Modifier.semantics { heading() },
-                    style = if (compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.headlineSmall,
+                    style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.onSurface,
                     textAlign = TextAlign.Center,
                 )

@@ -19,7 +19,8 @@ internal const val AUTOMATIONS_REFRESH_MS: Long = 3_000L
 internal class SessionAutomationState {
     var jobs: List<SessionAutomationJob> by mutableStateOf(emptyList())
         private set
-    var loading: Boolean by mutableStateOf(false)
+    // 新建展示状态尚未拿到 Gateway 结果，首帧按加载显示，避免先闪过一帧空态。
+    var loading: Boolean by mutableStateOf(true)
         private set
     var loadFailed: Boolean by mutableStateOf(false)
         private set

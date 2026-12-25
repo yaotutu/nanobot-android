@@ -1,8 +1,12 @@
 package com.nanobot.android.feature.chat.composer
 
+import android.view.WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM
+import android.view.WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
 import com.nanobot.android.feature.chat.R
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -43,7 +47,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -71,6 +77,7 @@ internal fun ComposerTextField(
     placeholder: String,
     textColor: Color,
     mutedColor: Color,
+    editable: Boolean,
     sendAllowed: Boolean,
     onTextChange: (String, Int) -> Unit,
     onSend: () -> Unit,
@@ -121,7 +128,8 @@ internal fun ComposerTextField(
             modifier.heightIn(min = 48.dp, max = 128.dp).semantics {
                 contentDescription = placeholder
             },
-        enabled = !state.sending,
+        // 与附件按钮共用调用方的编辑权限；会话加载中的占位输入栏也不会接受 IME 焦点。
+        enabled = editable,
         textStyle = MaterialTheme.typography.bodyLarge.copy(color = textColor),
         // 光标和当前主题正文使用同一前景色；焦点与外层描边共享交互源，不干预输入法的组合文本。
         cursorBrush = SolidColor(textColor),
@@ -195,10 +203,10 @@ internal fun AttachmentMenuButton(
     onPickImages: () -> Unit,
     onPickFiles: () -> Unit,
 ) {
-    var expanded by remember { mutableStateOf(false) }
+    val visibility = remember { MutableTransitionState(false) }
     Box {
         Surface(
-            onClick = { expanded = true },
+            onClick = { visibility.targetState = true },
             enabled = enabled,
             modifier = Modifier.size(48.dp),
             shape = CircleShape,
@@ -215,8 +223,13 @@ internal fun AttachmentMenuButton(
             }
         }
 
-        if (expanded) {
+        // 退场必须保留同一个 Popup 窗口和锚点，直至动效结束。快速关闭时也不能让正在退场的菜单再次执行操作。
+        if (visibility.targetState || visibility.currentState || !visibility.isIdle) {
             val density = LocalDensity.current
+            val popupOrigin = TransformOrigin(
+                pivotFractionX = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 0.12f else 0.88f,
+                pivotFractionY = 1f,
+            )
             val positionProvider =
                 remember(density) {
                     AttachmentMenuPositionProvider(
@@ -226,43 +239,55 @@ internal fun AttachmentMenuButton(
                 }
             Popup(
                 popupPositionProvider = positionProvider,
-                onDismissRequest = { expanded = false },
-                // focusable=true 使返回键和点击 Popup 外部都能触发 dismiss，行为与原菜单一致。
-                properties = PopupProperties(focusable = true),
+                onDismissRequest = { visibility.targetState = false },
+                // 非编辑菜单与 IME 脱钩，已打开的键盘保持原位，菜单不会跟着输入框一起跳到屏幕底部。
+                // 窗口仍可获得焦点以接收返回键，并保留 Compose 默认的外部触摸关闭行为和安全标记继承。
+                properties = PopupProperties(flags = FLAG_ALT_FOCUSABLE_IM or FLAG_WATCH_OUTSIDE_TOUCH),
             ) {
-                Surface(
-                    shape = MaterialTheme.shapes.large,
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    // 贴近输入区的小菜单沿用轻量浮层的高度，避免重阴影压过正在阅读的消息。
-                    tonalElevation = 1.dp,
-                    shadowElevation = 4.dp,
+                // 只缩放绘制层，菜单测量尺寸和定位不随帧变化，避免动画过程中在按钮上下反复换位。
+                AnimatedVisibility(
+                    visibleState = visibility,
+                    enter = fadeIn(NanobotMotion.effectsFast()) + scaleIn(
+                        animationSpec = NanobotMotion.spatialFast(),
+                        initialScale = 0.92f,
+                        transformOrigin = popupOrigin,
+                    ),
+                    exit = fadeOut(NanobotMotion.effectsFast()) + scaleOut(
+                        animationSpec = NanobotMotion.effectsFast(),
+                        targetScale = 0.96f,
+                        transformOrigin = popupOrigin,
+                    ),
                 ) {
-                    Column(
-                        // 菜单项会填满父容器；先限定弹层宽度再按内容测量，避免 Popup 继承整屏宽度。
-                        Modifier.widthIn(min = 196.dp, max = 280.dp)
-                            .width(IntrinsicSize.Max)
-                            .padding(vertical = 4.dp),
+                    Surface(
+                        shape = MaterialTheme.shapes.large,
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        shadowElevation = 4.dp,
                     ) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.attach_image)) },
-                            leadingIcon = {
-                                Icon(Icons.Rounded.Image, contentDescription = null)
-                            },
-                            onClick = {
-                                expanded = false
-                                onPickImages()
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.attach_file)) },
-                            leadingIcon = {
-                                Icon(Icons.Rounded.AttachFile, contentDescription = null)
-                            },
-                            onClick = {
-                                expanded = false
-                                onPickFiles()
-                            },
-                        )
+                        Column(
+                            // 菜单项会填满父容器；先限定弹层宽度再按内容测量，避免 Popup 继承整屏宽度。
+                            Modifier.widthIn(min = 196.dp, max = 280.dp)
+                                .width(IntrinsicSize.Max)
+                                .padding(vertical = 4.dp),
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.attach_image)) },
+                                leadingIcon = { Icon(Icons.Rounded.Image, contentDescription = null) },
+                                enabled = visibility.targetState,
+                                onClick = {
+                                    visibility.targetState = false
+                                    onPickImages()
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.attach_file)) },
+                                leadingIcon = { Icon(Icons.Rounded.AttachFile, contentDescription = null) },
+                                enabled = visibility.targetState,
+                                onClick = {
+                                    visibility.targetState = false
+                                    onPickFiles()
+                                },
+                            )
+                        }
                     }
                 }
             }

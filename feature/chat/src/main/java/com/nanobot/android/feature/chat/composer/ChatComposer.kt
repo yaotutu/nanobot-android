@@ -85,6 +85,7 @@ internal fun HeroComposer(
     state: ComposerUiState,
     active: Boolean,
     stopping: Boolean = false,
+    enabled: Boolean = true,
     slashCommands: List<SlashCommand>,
     skills: List<SkillSummary>,
     cliApps: List<CliAppInfo>,
@@ -109,6 +110,7 @@ internal fun HeroComposer(
         state = state,
         active = active,
         stopping = stopping,
+        enabled = enabled,
         isHero = true,
         slashCommands = slashCommands,
         skills = skills,
@@ -138,6 +140,7 @@ internal fun ConversationComposer(
     state: ComposerUiState,
     active: Boolean,
     stopping: Boolean = false,
+    enabled: Boolean = true,
     slashCommands: List<SlashCommand>,
     skills: List<SkillSummary>,
     cliApps: List<CliAppInfo>,
@@ -157,6 +160,7 @@ internal fun ConversationComposer(
         state = state,
         active = active,
         stopping = stopping,
+        enabled = enabled,
         isHero = false,
         slashCommands = slashCommands,
         skills = skills,
@@ -188,6 +192,7 @@ internal fun ComposerLayout(
     state: ComposerUiState,
     active: Boolean,
     stopping: Boolean = false,
+    enabled: Boolean = true,
     isHero: Boolean = false,
     slashCommands: List<SlashCommand>,
     skills: List<SkillSummary>,
@@ -221,7 +226,9 @@ internal fun ComposerLayout(
     // acceptance 等待期使用同一个不可编辑边界，避免按钮、IME、附件与引用对“当前 Draft
     // 是否还能变化”产生不一致判断。Active turn 和 hydration 期间仍允许输入；Coordinator 会让
     // hydration 期间产生的新 revision 优先于磁盘旧草稿。
-    val draftEditable = !state.sending
+    // 切换会话时调用方传入空草稿，仅保留输入栏的外形。输入框和附件入口共用锁定状态，
+    // 避免时间线仍在加载时通过键盘或文件选择器修改草稿。
+    val draftEditable = enabled && !state.sending
     val sendEnabled =
         !active &&
             draftEditable &&
@@ -251,20 +258,25 @@ internal fun ComposerLayout(
                 mcpPresets,
             )
     val mutedColor = MaterialTheme.colorScheme.onSurfaceVariant
-    // 浅色用纯白表面，深色用高阶灰表面。边界只由描边表达，避免阴影让空闲输入区抢过正文。
-    // 明度来自应用当前配色，使手动切换主题和动态色时的边界保持可读。
-    val isLightSurface = MaterialTheme.colorScheme.surface.luminance() > 0.5f
-    val inputContainerColor = if (isLightSurface) {
-        MaterialTheme.colorScheme.surfaceContainerLowest
-    } else {
-        MaterialTheme.colorScheme.surfaceContainerHigh
-    }
     // 焦点来自文本框本身，外接键盘也能获得反馈；附件弹窗或键盘可见性不直接驱动描边。
     // 请求发送期间即使焦点尚未释放也恢复空闲边框，与文本框不可编辑状态一致。
     val fieldInteractions = remember { MutableInteractionSource() }
     val fieldFocused by fieldInteractions.collectIsFocusedAsState()
+    val inputFocused = draftEditable && fieldFocused
+    val colors = MaterialTheme.colorScheme
+    // 用主题表面层级表现焦点。浅色聚焦时提亮输入面，深色同样提亮一阶；两种状态的描边同步过渡。
+    val inputContainerColor by animateColorAsState(
+        targetValue = when {
+            colors.surface.luminance() > 0.5f ->
+                if (inputFocused) colors.surfaceContainerLowest else colors.surfaceContainerLow
+            inputFocused -> colors.surfaceContainerHigh
+            else -> colors.surfaceContainer
+        },
+        animationSpec = NanobotMotion.effectsFast(),
+        label = "composer-focus-surface",
+    )
     val inputBorderColor by animateColorAsState(
-        targetValue = if (draftEditable && fieldFocused) {
+        targetValue = if (inputFocused) {
             mutedColor.copy(alpha = 0.76f)
         } else {
             MaterialTheme.colorScheme.outlineVariant
@@ -419,6 +431,7 @@ internal fun ComposerLayout(
                             placeholder = placeholder,
                             textColor = MaterialTheme.colorScheme.onSurface,
                             mutedColor = mutedColor,
+                            editable = draftEditable,
                             sendAllowed = sendEnabled,
                             onTextChange = onTextChange,
                             onSend = onSend,
@@ -543,6 +556,7 @@ internal fun Composer(
     state: ComposerUiState,
     active: Boolean,
     stopping: Boolean = false,
+    enabled: Boolean = true,
     slashCommands: List<SlashCommand>,
     skills: List<SkillSummary>,
     cliApps: List<CliAppInfo>,
@@ -570,6 +584,7 @@ internal fun Composer(
             state = state,
             active = active,
             stopping = stopping,
+            enabled = enabled,
             slashCommands = slashCommands,
             skills = skills,
             cliApps = cliApps,
@@ -595,6 +610,7 @@ internal fun Composer(
             state = state,
             active = active,
             stopping = stopping,
+            enabled = enabled,
             slashCommands = slashCommands,
             skills = skills,
             cliApps = cliApps,

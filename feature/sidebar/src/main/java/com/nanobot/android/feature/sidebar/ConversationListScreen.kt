@@ -295,9 +295,10 @@ private fun ConversationListContent(
     var renameTarget by remember { mutableStateOf<ConversationListItem?>(null) }
     var deleteTarget by remember { mutableStateOf<ConversationListItem?>(null) }
 
-    // 搜索仍匹配原有摘要与工作区，结果行与普通行使用同一种标题与时间布局。
+    // 搜索保留原有匹配字段；只有输入有效关键词后，结果行才把横向空间优先分给标题。
     val untitledTitle = stringResource(R.string.conversation_untitled)
     val normalizedQuery = queryState.text.toString().trim()
+    val searching = normalizedQuery.isNotEmpty()
     val filtered = items.filter { item ->
         normalizedQuery.isBlank() ||
             item.title.contains(normalizedQuery, ignoreCase = true) ||
@@ -392,6 +393,7 @@ private fun ConversationListContent(
                     ConversationRow(
                         item = item,
                         title = item.sidebarTitle ?: untitledTitle,
+                        searching = searching,
                         searchDetail = conversationSearchDetail(item, normalizedQuery, item.sidebarTitle ?: untitledTitle),
                         activityLabel = item.activityTimeMs?.let { conversationTimeLabel(it, now.value) },
                         isSelected = item.key == selectedKey,
@@ -441,9 +443,9 @@ private fun ConversationListContent(
     }
 }
 
-/** 搜索时优先解释在哪个字段命中。摘要只保留命中附近的一行，普通浏览保持紧凑。 */
+/** 标题已解释命中原因时无需副文案，否则只显示实际命中的工作区或消息摘要。 */
 private fun conversationSearchDetail(item: ConversationListItem, query: String, title: String): String? {
-    if (query.isBlank()) return null
+    if (query.isBlank() || title.contains(query, ignoreCase = true)) return null
     val workspace = item.workspaceName?.takeIf { it.isNotBlank() && it != title }
     if (workspace?.contains(query, ignoreCase = true) == true) return workspace
     val preview = item.preview.trim().takeIf { it.isNotEmpty() && it != title }
@@ -455,13 +457,14 @@ private fun conversationSearchDetail(item: ConversationListItem, query: String, 
         val suffix = if (end < preview.length) "…" else ""
         return prefix + preview.substring(start, end).replace('\n', ' ').replace('\r', ' ') + suffix
     }
-    return workspace ?: preview
+    return null
 }
 
 @Composable
 private fun ConversationRow(
     item: ConversationListItem,
     title: String,
+    searching: Boolean,
     searchDetail: String?,
     activityLabel: String?,
     isSelected: Boolean,
@@ -509,7 +512,7 @@ private fun ConversationRow(
     val openMenu = { menuOpen = true }
     val spacing = NanobotThemeDefaults.spacing
 
-    // 标题占满单行，最小触控高度保持 48dp。长按只打开菜单，与进入会话的短按分开。
+    // 最小触控高度保持 48dp。长按只打开菜单，与进入会话的短按分开。
     // 归档行的短按也打开管理菜单，只有明确执行恢复后才可打开会话。
     Row(
         modifier = Modifier
@@ -542,14 +545,14 @@ private fun ConversationRow(
             modifier = Modifier.weight(1f).padding(end = 10.dp).padding(vertical = 8.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                // 空间不足时优先缩短标题，图钉与时间仍能显示；说明在标题下方占用一行。
+                // 搜索中允许标题换行，便于区分共用前缀的会话；普通浏览仍保持单行。
                 Text(
                     text = title,
                     modifier = Modifier.weight(1f, fill = false),
                     color = headlineColor,
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = if (isSelected || item.unread) FontWeight.SemiBold else FontWeight.Normal,
-                    maxLines = 1,
+                    maxLines = if (searching) 2 else 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (item.pinned) {
@@ -561,17 +564,36 @@ private fun ConversationRow(
                     )
                 }
             }
-            searchDetail?.let { detail ->
-                Text(
-                    text = detail,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (isSelected) headlineColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+            if (searching && (searchDetail != null || activityLabel != null)) {
+                // 时间与命中摘要共用次行，避免长时间文案挤掉标题中的区分词。
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (searchDetail != null) {
+                        Text(
+                            text = searchDetail,
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (isSelected) headlineColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    activityLabel?.let { label ->
+                        Text(
+                            text = label,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
             }
         }
-        activityLabel?.let { label ->
+        activityLabel?.takeUnless { searching }?.let { label ->
             // 时间统一贴右对齐，空间不足时由标题省略，时间贴着更多操作前缘，避免同列时间随标题长短跳动。
             Text(
                 text = label,

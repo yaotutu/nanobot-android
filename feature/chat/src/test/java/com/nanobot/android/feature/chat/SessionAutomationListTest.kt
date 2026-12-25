@@ -199,6 +199,8 @@ class SessionAutomationListTest {
     @Test
     fun `initial load shows loading then jobs`() = runTest {
         val state = SessionAutomationState()
+        // Compose 的首帧早于 LaunchedEffect，尚未请求时也不能显示「暂无自动任务」。
+        assertTrue(state.loading)
         state.beginLoad()
         assertTrue(state.loading)
         assertFalse(state.loadFailed)
