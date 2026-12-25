@@ -20,6 +20,10 @@ import kotlin.math.max
 interface AttachmentEncoding {
     suspend fun encode(uri: Uri, maxFileBytes: Long): ComposerAttachment
 
+    /** 通用传输层保留原始字节，最终由现有 Gateway 上传接口决定是否接受该 MIME。 */
+    suspend fun encode(uri: Uri, maxFileBytes: Long, allowGenericBinary: Boolean): ComposerAttachment =
+        encode(uri, maxFileBytes)
+
     /** 编码失败或名额不足时尽力读取显示名。无法读取就由界面使用本地化的文件占位文案。 */
     suspend fun displayName(uri: Uri): String? = null
 }
@@ -41,6 +45,17 @@ class AttachmentEncoder @Inject constructor(
     }
 
     override suspend fun encode(uri: Uri, maxFileBytes: Long): ComposerAttachment = withContext(Dispatchers.IO) {
+        encodeInternal(uri, maxFileBytes, allowGenericBinary = true)
+    }
+
+    override suspend fun encode(uri: Uri, maxFileBytes: Long, allowGenericBinary: Boolean): ComposerAttachment =
+        withContext(Dispatchers.IO) { encodeInternal(uri, maxFileBytes, allowGenericBinary) }
+
+    private suspend fun encodeInternal(
+        uri: Uri,
+        maxFileBytes: Long,
+        allowGenericBinary: Boolean,
+    ): ComposerAttachment {
         val resolver = context.contentResolver
         val metadata = resolver.query(
             uri,
@@ -82,6 +97,8 @@ class AttachmentEncoder @Inject constructor(
                 val mime =
                     canonicalVideoMime(name, declaredMime)
                         ?: canonicalDocumentMime(name, declaredMime)
+                        ?: declaredMime?.takeIf { allowGenericBinary }
+                        ?: "application/octet-stream".takeIf { allowGenericBinary }
                         ?: error("unsupported_type")
                 metadata?.size?.let { size ->
                     require(size > 0) { "empty_file" }
@@ -97,12 +114,12 @@ class AttachmentEncoder @Inject constructor(
         require(encoded.bytes.size.toLong() <= maxFileBytes) { "too_large" }
         val dataUrl = "data:${encoded.mime};base64," +
             Base64.encodeToString(encoded.bytes, Base64.NO_WRAP)
-        ComposerAttachment(
+        return ComposerAttachment(
             uri = uri,
             name = name,
             mimeType = encoded.mime,
             bytes = encoded.bytes.size.toLong(),
-            outbound = OutboundMedia(dataUrl, name),
+            outbound = OutboundMedia(dataUrl, name, encoded.mime, encoded.bytes.size.toLong()),
         )
     }
 

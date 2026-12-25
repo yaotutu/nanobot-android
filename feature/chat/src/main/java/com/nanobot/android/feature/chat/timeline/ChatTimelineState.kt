@@ -1,6 +1,7 @@
 package com.nanobot.android.feature.chat.timeline
 
 import com.nanobot.android.core.model.OutboundMedia
+import com.nanobot.android.core.model.AttachmentDescriptor
 import com.nanobot.android.core.model.UiImage
 import com.nanobot.android.core.model.UiMessage
 import com.nanobot.android.core.model.WebUiThreadPayload
@@ -22,14 +23,14 @@ internal class ChatTimelineState {
     fun confirmsDelivery(turnId: String): Boolean =
         turnId in canonicalCompletedTurnIds || canonical.any { it.role == "user" && it.turnId == turnId }
 
-    /** 回合结束通知早于历史刷新，保留图片气泡直到规范历史接管，避免图片在刷新间隙消失。 */
+    /** 回合结束通知早于历史刷新，保留所有附件气泡直到规范历史接管，避免文件在刷新间隙消失。 */
     fun finishLocalTurn(turnId: String) {
         val outgoing = optimistic[turnId] ?: return
-        if (outgoing.message.media.orEmpty().none { it.kind == "image" }) optimistic.remove(turnId)
+        if (outgoing.message.media.isNullOrEmpty()) optimistic.remove(turnId)
     }
 
-    /** 只替换同一回合的预览来源。原始附件仍归发送载荷持有，供原有失败重试流程使用。 */
-    fun applyAcceptedImageUrls(turnId: String, mediaUrls: List<UiImage>?): Boolean {
+    /** 按服务端返回的位置替换所有附件的访问地址，图片额外保留本地预览回退。 */
+    fun applyAcceptedMediaDescriptors(turnId: String, mediaUrls: List<AttachmentDescriptor>?): Boolean {
         val outgoing = optimistic[turnId] ?: return false
         val local = outgoing.message.media ?: return false
         // Gateway 为每个发送项保留位置，签名失败的项也占位。数量不符时无法确定对应关系，继续用本地图。
@@ -37,12 +38,17 @@ internal class ChatTimelineState {
         val updated = local.mapIndexed { index, attachment ->
             val returned = mediaUrls[index]
             val url = returned.url?.takeIf { it.startsWith("/api/media/") }
-            if (attachment.kind == "image" && url != null) {
+            if (url != null) {
                 attachment.copy(
+                    kind = returned.kind.ifBlank { attachment.kind },
                     url = url,
                     name = returned.name?.takeIf(String::isNotBlank) ?: attachment.name,
-                    // 不依赖本地画面是否已经解码；回执先到或用户回滚到该气泡时仍能使用原图。
-                    localPreviewUrl = attachment.localPreviewUrl ?: attachment.url,
+                    mime = returned.mime ?: attachment.mime,
+                    size = returned.size ?: attachment.size,
+                    document = returned.document ?: attachment.document,
+                    // 文件没有图片预览，避免把大段 Base64 留在普通文件状态里。
+                    localPreviewUrl = attachment.localPreviewUrl
+                        ?: attachment.url?.takeIf { attachment.kind == "image" },
                 )
             } else {
                 attachment
@@ -52,6 +58,13 @@ internal class ChatTimelineState {
         optimistic[turnId] = outgoing.copy(message = outgoing.message.copy(media = updated))
         return true
     }
+
+    /** 兼容旧调用方和旧单测的图片专用名称。 */
+    fun applyAcceptedImageUrls(turnId: String, mediaUrls: List<UiImage>?): Boolean =
+        applyAcceptedMediaDescriptors(
+            turnId,
+            mediaUrls?.map { AttachmentDescriptor(kind = "image", url = it.url, name = it.name) },
+        )
 
     fun replaceHistory(messages: List<UiMessage>, completedTurns: Collection<String>) {
         canonicalLineageGeneration += 1L

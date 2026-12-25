@@ -364,7 +364,11 @@ constructor(
             }
             selected.forEach { uri ->
                 try {
-                    val attachment = attachmentEncoder.encode(uri, limits.maxFileBytes)
+                    val attachment = attachmentEncoder.encode(
+                        uri,
+                        limits.maxFileBytes,
+                        allowGenericBinary = true,
+                    )
                     if (requestEpoch != composerCoordinator.epoch) return@launch
                     val error =
                         validateEncodedAttachment(

@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
@@ -80,6 +81,7 @@ import androidx.media3.ui.PlayerView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import android.widget.Toast
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.nanobot.android.core.model.UiMediaAttachment
@@ -728,6 +730,16 @@ private fun FileAttachmentTile(
     resolvedUrl: String?,
 ) {
     val context = LocalContext.current
+    fun enqueueDownload() {
+        when (AttachmentFileActions.enqueueDownload(context, attachment, resolvedUrl)) {
+            is AttachmentFileActions.Result.Queued ->
+                Toast.makeText(context, R.string.media_file_download_queued, Toast.LENGTH_SHORT).show()
+            AttachmentFileActions.Result.Unavailable ->
+                Toast.makeText(context, R.string.media_file_unavailable, Toast.LENGTH_SHORT).show()
+            AttachmentFileActions.Result.Failed ->
+                Toast.makeText(context, R.string.media_file_download_failed, Toast.LENGTH_SHORT).show()
+        }
+    }
     Surface(
         modifier =
             Modifier.fillMaxWidth().let { base ->
@@ -767,13 +779,29 @@ private fun FileAttachmentTile(
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 Text(
-                    text = stringResource(R.string.media_file),
+                    text = attachment.size?.let(::formatAttachmentSize)
+                        ?: stringResource(R.string.media_file),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.labelSmall,
                 )
             }
+            if (!resolvedUrl.isNullOrBlank()) {
+                IconButton(onClick = ::enqueueDownload) {
+                    Icon(
+                        imageVector = Icons.Rounded.Download,
+                        contentDescription = stringResource(R.string.media_file_download),
+                    )
+                }
+            }
         }
     }
+}
+
+private fun formatAttachmentSize(bytes: Long): String {
+    if (bytes < 1024L) return "$bytes B"
+    if (bytes < 1024L * 1024L) return "%.1f KB".format(bytes / 1024f)
+    if (bytes < 1024L * 1024L * 1024L) return "%.1f MB".format(bytes / (1024f * 1024f))
+    return "%.1f GB".format(bytes / (1024f * 1024f * 1024f))
 }
 
 /** URL 缺失时仍显示附件身份，但不提供无效的点击行为。 */

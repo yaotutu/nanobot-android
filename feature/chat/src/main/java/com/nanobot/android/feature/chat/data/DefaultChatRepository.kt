@@ -1417,7 +1417,7 @@ class DefaultChatRepository @Inject constructor(
                     mutableState.value = current.copy(turnFailure = null, awaitingRecovery = false)
                 }
                 // 在同一会话写锁内更新原气泡。历史已经接管时没有对应本地行，迟到回执也不能重建气泡。
-                if (timeline.applyAcceptedImageUrls(event.turnId, event.mediaUrls)) publishLocked()
+                if (timeline.applyAcceptedMediaDescriptors(event.turnId, event.mediaUrls)) publishLocked()
                 return
             }
             handleCurrentChatEvent(event, eventChat, cacheRestoreGeneration)

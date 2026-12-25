@@ -23,11 +23,32 @@ class ChatWireContractTest {
             ]}""",
         ) as InboundEvent.MessageAccepted
         // 服务端签名失败时仍会返回空地址占位，客户端依靠完整顺序关联本地附件。
-        assertEquals(listOf(UiImage("", "one.png"), UiImage("/api/media/example/two.png", "two.png")), accepted.mediaUrls)
+        assertEquals(
+            listOf(
+                AttachmentDescriptor(kind = "image", url = "", name = "one.png"),
+                AttachmentDescriptor(kind = "image", url = "/api/media/example/two.png", name = "two.png"),
+            ),
+            accepted.mediaUrls,
+        )
         val legacy = json.decodeFromString<InboundEvent>(
             """{"event":"message_accepted","chat_id":"chat-1","turn_id":"turn-1"}""",
         ) as InboundEvent.MessageAccepted
         assertNull(legacy.mediaUrls)
+    }
+
+    @Test
+    fun `message acceptance preserves generic attachment metadata`() {
+        val accepted = json.decodeFromString<InboundEvent>(
+            """{"event":"message_accepted","chat_id":"chat-1","turn_id":"turn-1","media_urls":[
+                {"kind":"file","name":"payload.bin","mime":"application/octet-stream","size":4,"url":"/api/media/file"}
+            ]}""",
+        ) as InboundEvent.MessageAccepted
+        val attachment = requireNotNull(accepted.mediaUrls).single()
+        assertEquals("file", attachment.kind)
+        assertEquals("payload.bin", attachment.name)
+        assertEquals("application/octet-stream", attachment.mime)
+        assertEquals(4L, attachment.size)
+        assertEquals("/api/media/file", attachment.url)
     }
 
     @Test

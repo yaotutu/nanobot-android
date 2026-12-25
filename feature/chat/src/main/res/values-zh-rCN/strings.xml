@@ -184,6 +184,10 @@
     <string name="media_video">视频</string>
     <string name="media_audio">音频</string>
     <string name="media_file">文件</string>
+    <string name="media_file_download">下载文件</string>
+    <string name="media_file_download_queued">已开始下载文件</string>
+    <string name="media_file_download_failed">文件下载失败</string>
+    <string name="media_file_unavailable">文件不可用</string>
     <string name="automation_source">自动化 · %1$s</string>
 
     <!-- 聊天页重构：顶部状态、导航与消息操作文案。 -->

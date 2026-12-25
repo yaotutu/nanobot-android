@@ -4,6 +4,7 @@ import com.nanobot.android.feature.chat.ChatUiState
 import com.nanobot.android.feature.chat.ChatSendOptions
 import com.nanobot.android.feature.chat.data.OutgoingChatMessage
 import com.nanobot.android.core.model.OutboundMedia
+import com.nanobot.android.core.model.AttachmentDescriptor
 import com.nanobot.android.core.model.UiImage
 import com.nanobot.android.core.model.UiMessage
 import com.nanobot.android.core.model.WebUiThreadPayload
@@ -15,6 +16,39 @@ import org.junit.Test
 
 class ChatTimelineReducerTest {
     @Test
+    fun `non image attachment survives turn end until canonical history arrives`() {
+        val timeline = ChatTimelineState()
+        val turn = "turn-file"
+        val outgoing = OutgoingChatMessage(
+            "send file",
+            listOf(OutboundMedia("data:application/octet-stream;base64,YQ==", "payload.bin")),
+            null,
+            ChatSendOptions(),
+        ).local("websocket:chat", "chat", turn)
+        timeline.optimistic[turn] = outgoing
+
+        assertTrue(
+            timeline.applyAcceptedMediaDescriptors(
+                turn,
+                listOf(
+                    AttachmentDescriptor(
+                        kind = "file",
+                        url = "/api/media/example/payload.bin",
+                        name = "payload.bin",
+                        mime = "application/octet-stream",
+                        size = 1L,
+                    ),
+                ),
+            ),
+        )
+        timeline.finishLocalTurn(turn)
+
+        val message = timeline.project().messages.single()
+        assertEquals("/api/media/example/payload.bin", message.media?.single()?.url)
+        assertEquals("application/octet-stream", message.media?.single()?.mime)
+    }
+
+    @Test
     fun `image source reconciles without changing send payload or recreating canonical row`() {
         val timeline = ChatTimelineState()
         val turn = "turn-user"
@@ -25,15 +59,15 @@ class ChatTimelineReducerTest {
         val outgoing = OutgoingChatMessage("two images", media, null, ChatSendOptions())
             .local("websocket:chat", "chat", turn)
         timeline.optimistic[turn] = outgoing
-        val signed = UiImage("/api/media/example/two.png", "two.png")
+        val signed = AttachmentDescriptor("image", "/api/media/example/two.png", "two.png")
 
         // 回执先于本地首帧也能回退原图。不同回合或缺少占位的回执无法确定附件配对。
-        assertFalse(timeline.applyAcceptedImageUrls("other-turn", listOf(UiImage("", "one.png"), signed)))
-        assertFalse(timeline.applyAcceptedImageUrls(turn, listOf(signed)))
+        assertFalse(timeline.applyAcceptedMediaDescriptors("other-turn", listOf(AttachmentDescriptor("image", "", "one.png"), signed)))
+        assertFalse(timeline.applyAcceptedMediaDescriptors(turn, listOf(signed)))
         assertEquals(outgoing.message, timeline.project().messages.single())
-        val ack = listOf(UiImage("", "one.png"), signed)
-        assertTrue(timeline.applyAcceptedImageUrls(turn, ack))
-        assertFalse(timeline.applyAcceptedImageUrls(turn, ack))
+        val ack = listOf(AttachmentDescriptor("image", "", "one.png"), signed)
+        assertTrue(timeline.applyAcceptedMediaDescriptors(turn, ack))
+        assertFalse(timeline.applyAcceptedMediaDescriptors(turn, ack))
         assertEquals(media, timeline.optimistic.getValue(turn).media)
 
         // 回合结束可以先于历史提交，图像气泡仍留在对应回合，直到规范行替换它。
@@ -44,9 +78,13 @@ class ChatTimelineReducerTest {
         assertEquals(media[0].dataUrl, images[0].url)
         assertEquals(signed.url, images[1].url)
         assertEquals(media[1].dataUrl, images[1].localPreviewUrl)
-        val persisted = reconciled.copy(id = "canonical-user", media = null, images = listOf(signed))
+        val persisted = reconciled.copy(
+            id = "canonical-user",
+            media = null,
+            images = listOf(UiImage(signed.url, signed.name)),
+        )
         timeline.mergeLatestHistory(WebUiThreadPayload(schemaVersion = 1, messages = listOf(persisted)))
-        assertFalse(timeline.applyAcceptedImageUrls(turn, ack))
+        assertFalse(timeline.applyAcceptedMediaDescriptors(turn, ack))
         assertEquals(listOf(persisted), timeline.project().messages)
     }
 

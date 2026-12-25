@@ -10,17 +10,36 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 
 @Serializable
-data class OutboundMedia(@SerialName("data_url") val dataUrl: String, val name: String? = null)
+data class OutboundMedia(
+    @SerialName("data_url") val dataUrl: String,
+    val name: String? = null,
+    val mime: String? = null,
+    val size: Long? = null,
+)
 
 /** 聊天帧仅携带当前连接已上传的附件引用。 */
 @Serializable
 data class UploadedMedia(val reference: String, val name: String? = null)
 
+/** Gateway 回执和历史事件使用的通用附件描述。kind 只负责选择展示适配，不决定传输能力。 */
 @Serializable
-data class UiMediaAttachment(
-    val kind: String,
+data class AttachmentDescriptor(
+    val kind: String = "file",
     val url: String? = null,
     val name: String? = null,
+    val mime: String? = null,
+    val size: Long? = null,
+    val document: String? = null,
+)
+
+@Serializable
+data class UiMediaAttachment(
+    val kind: String = "file",
+    val url: String? = null,
+    val name: String? = null,
+    val mime: String? = null,
+    val size: Long? = null,
+    val document: String? = null,
     // 本地待确认消息的临时画面。回执可能早于首帧，保留数据供缩略图和新打开的大图回退，不写入历史。
     @kotlinx.serialization.Transient val localPreviewUrl: String? = null,
 )
@@ -270,7 +289,7 @@ sealed interface InboundEvent {
         // 新协议 ACK 区分启动回合与旁路命令；旧协议可能省略。
         @SerialName("starts_turn") val startsTurn: Boolean? = null,
         // 新版回执按发送顺序携带附件的签名地址；旧版可能不返回附件或只提供名称与地址。
-        @SerialName("media_urls") val mediaUrls: List<UiImage>? = null,
+        @SerialName("media_urls") val mediaUrls: List<AttachmentDescriptor>? = null,
     ) : InboundEvent
 
     @Serializable
@@ -280,7 +299,7 @@ sealed interface InboundEvent {
         val text: String,
         val kind: String? = null,
         val media: List<String>? = null,
-        @SerialName("media_urls") val mediaUrls: List<UiImage>? = null,
+        @SerialName("media_urls") val mediaUrls: List<AttachmentDescriptor>? = null,
         @SerialName("tool_events") val toolEvents: List<ToolProgressEvent>? = null,
         @SerialName("latency_ms") val latencyMs: Long? = null,
         @SerialName("turn_id") val turnId: String? = null,

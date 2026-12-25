@@ -3,6 +3,7 @@ package com.nanobot.android.feature.chat.timeline
 import com.nanobot.android.core.model.ToolProgressEvent
 import com.nanobot.android.core.model.UiFileEdit
 import com.nanobot.android.core.model.UiMessage
+import com.nanobot.android.core.model.UiMediaAttachment
 import com.nanobot.android.core.model.WebUiThreadPayload
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -49,6 +50,7 @@ internal fun WebUiThreadPayload.projectMessages(): WebUiThreadPayload {
                 isStreaming = streaming,
                 // 保留已有 UI 模型支持的附件和工具数据；单项格式变化不应丢掉整条消息。
                 images = event.list("media_urls"),
+                media = event.list<UiMediaAttachment>("media_urls"),
                 cliApps = event.list("cli_apps"),
                 mcpPresets = event.list("mcp_presets"),
                 toolEvents = event.list("tool_events"),

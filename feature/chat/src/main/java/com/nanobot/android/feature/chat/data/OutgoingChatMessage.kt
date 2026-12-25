@@ -53,6 +53,8 @@ internal class OutgoingChatMessage(
                         kind = inferTimelineMediaKind(attachment.dataUrl, attachment.name),
                         url = attachment.dataUrl,
                         name = attachment.name,
+                        mime = attachment.mime,
+                        size = attachment.size,
                     )
                 }.ifEmpty { null },
             ),

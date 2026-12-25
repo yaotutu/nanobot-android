@@ -2,6 +2,7 @@ package com.nanobot.android.feature.chat.timeline
 
 import com.nanobot.android.feature.chat.media.inferTimelineMediaKind
 import com.nanobot.android.core.model.InboundEvent
+import com.nanobot.android.core.model.UiImage
 import com.nanobot.android.core.model.ToolProgressEvent
 import com.nanobot.android.core.model.UiFileEdit
 import com.nanobot.android.core.model.UiMediaAttachment
@@ -159,6 +160,16 @@ internal class ChatStreamFold(
             event.media?.map { url ->
                 UiMediaAttachment(kind = inferTimelineMediaKind(url = url), url = url)
             }
+        val descriptors = event.mediaUrls?.map { descriptor ->
+            UiMediaAttachment(
+                kind = descriptor.kind,
+                url = descriptor.url,
+                name = descriptor.name,
+                mime = descriptor.mime,
+                size = descriptor.size,
+                document = descriptor.document,
+            )
+        }
         val completed = base.copy(
             content = event.text,
             kind = if (isProgress) "trace" else event.kind,
@@ -166,8 +177,9 @@ internal class ChatStreamFold(
             toolEvents = foldedTools.ifEmpty { null },
             latencyMs = event.latencyMs,
             source = event.source,
-            media = media,
-            images = event.mediaUrls,
+            media = descriptors ?: media,
+            // 保留旧 UiImage 投影，确保旧的时间线渲染和缓存仍可读取名称与 URL。
+            images = event.mediaUrls?.map { UiImage(it.url, it.name) },
             completedAt = now(),
             turnId = turnId ?: base.turnId,
             turnPhase = event.turnPhase ?: if (isProgress) "activity" else "answer",

@@ -200,6 +200,10 @@
     <string name="media_video">Video</string>
     <string name="media_audio">Audio</string>
     <string name="media_file">File</string>
+    <string name="media_file_download">Download file</string>
+    <string name="media_file_download_queued">File download started</string>
+    <string name="media_file_download_failed">File download failed</string>
+    <string name="media_file_unavailable">File is unavailable</string>
     <string name="media_play">Play</string>
     <string name="media_pause">Pause</string>
     <string name="media_play_video">Play video</string>
