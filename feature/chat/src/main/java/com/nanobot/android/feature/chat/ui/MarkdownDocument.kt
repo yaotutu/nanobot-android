@@ -129,9 +129,9 @@ internal fun parseMarkdownBlocks(markdown: String): List<MarkdownBlock> {
             continue
         }
 
-        val image = Regex("^\\s*!\\[([^]]*)]\\(([^)\\s]+)(?:\\s+\"[^\"]*\")?\\)\\s*$").matchEntire(line)
+        val image = standaloneMarkdownImage(line)
         if (image != null) {
-            result += MarkdownBlock.Image(image.groupValues[1], image.groupValues[2])
+            result += MarkdownBlock.Image(image.groupValues[1], markdownImageUrl(image))
             index += 1
             continue
         }
@@ -184,7 +184,7 @@ internal fun parseMarkdownBlocks(markdown: String): List<MarkdownBlock> {
             paragraph += lines[index]
             index += 1
         }
-        result += MarkdownBlock.Paragraph(paragraph.joinToString("\n"))
+        result += splitParagraphImages(paragraph.joinToString("\n"))
     }
     return result
 }
@@ -195,9 +195,39 @@ private fun startsMarkdownBlock(lines: List<String>, index: Int): Boolean {
         Regex("^(#{1,6})\\s+").containsMatchIn(line) ||
         line.trimStart().startsWith(">") ||
         parseListLine(line) != null ||
-        Regex("^\\s*!\\[[^]]*]\\([^)]+\\)\\s*$").matches(line) ||
+        standaloneMarkdownImage(line) != null ||
         Regex("^\\s*(?:---+|___+|\\*\\*\\*+)\\s*$").matches(line) ||
         (index + 1 < lines.size && line.contains('|') && isTableSeparator(lines[index + 1]))
+}
+
+/** WebUI 允许 Markdown 图片目的地址使用尖括号，路径中也可能包含空格。 */
+private val markdownImagePattern =
+    Regex("!\\[([^]]*)]\\((?:<([^>]+)>|([^)\\s]+))(?:\\s+\"[^\"]*\")?\\)")
+
+private fun standaloneMarkdownImage(line: String): MatchResult? =
+    markdownImagePattern.matchEntire(line.trim())
+
+private fun markdownImageUrl(match: MatchResult): String =
+    match.groupValues[2].ifBlank { match.groupValues[3] }
+
+/** 将正文中的行内图片拆成独立图片块，避免 Text 组件把图片语法当作普通文字显示。 */
+private fun splitParagraphImages(text: String): List<MarkdownBlock> {
+    val matches = markdownImagePattern.findAll(text).toList()
+    if (matches.isEmpty()) return listOf(MarkdownBlock.Paragraph(text))
+
+    val blocks = mutableListOf<MarkdownBlock>()
+    var cursor = 0
+    for (match in matches) {
+        text.substring(cursor, match.range.first).trim().takeIf(String::isNotEmpty)?.let {
+            blocks += MarkdownBlock.Paragraph(it)
+        }
+        blocks += MarkdownBlock.Image(match.groupValues[1], markdownImageUrl(match))
+        cursor = match.range.last + 1
+    }
+    text.substring(cursor).trim().takeIf(String::isNotEmpty)?.let {
+        blocks += MarkdownBlock.Paragraph(it)
+    }
+    return blocks
 }
 
 private fun parseListLine(line: String): MarkdownBlock.ListItem? {

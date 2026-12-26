@@ -56,6 +56,25 @@ class MarkdownDocumentTest {
     }
 
     @Test
+    fun `webui angle bracket image destination is normalized`() {
+        assertEquals(
+            MarkdownBlock.Image("preview", "/Users/test/photo 100300.jpg"),
+            parseMarkdownBlocks("![preview](</Users/test/photo 100300.jpg>)").single(),
+        )
+    }
+
+    @Test
+    fun `inline markdown image becomes a separate image block`() {
+        assertEquals(
+            listOf(
+                MarkdownBlock.Paragraph("Generated image"),
+                MarkdownBlock.Image("preview", "/api/media/signature/payload.jpg"),
+            ),
+            parseMarkdownBlocks("Generated image ![preview](/api/media/signature/payload.jpg)"),
+        )
+    }
+
+    @Test
     fun `kotlin 与 json 代码块按 WebUI 五色语义着色`() {
         val colors = NanobotContentColors(
             link = Color(0xFF207781),
