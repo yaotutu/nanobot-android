@@ -85,6 +85,8 @@ Composable 渲染状态并转发事件，ViewModel 编排 UI，Repository 管数
 
 每轮修改都要用当前工作区构建 Debug APK，在 USB 平板 **TB300FU / HGR496PP** 验收。纯文档至少验证安装、启动和预期首屏；行为修改需实际操作受影响路径。其他设备、模拟器、直接调用 Gateway 或旧 APK 均不能替代。
 
+平板是开发验收设备。每轮验收结束后，保留并运行当前工作区构建的最新 Debug 包，有可展示的改动时停在对应页面，方便用户直接查看和复验。除非用户明确要求，不得在收尾时卸载验收包或切回旧版本。
+
 ```bash
 adb -s HGR496PP get-state
 adb -s HGR496PP shell getprop ro.product.model

@@ -3,8 +3,10 @@ package com.nanobot.android.feature.chat.ui
 import com.nanobot.android.core.designsystem.NanobotMotion
 import com.nanobot.android.core.designsystem.NanobotThemeDefaults
 import com.nanobot.android.feature.chat.R
+import com.nanobot.android.feature.chat.media.ChatImageThumbnail
 import com.nanobot.android.feature.chat.media.FullScreenImagePreview
 import com.nanobot.android.feature.chat.media.MessageReader
+import com.nanobot.android.feature.chat.media.timelineImageRequest
 import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.compose.animation.AnimatedContent
@@ -23,12 +25,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -53,6 +54,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -627,17 +629,15 @@ private fun MarkdownImage(block: MarkdownBlock.Image, resolvedUrl: String) {
     var failed by remember(resolvedUrl) { mutableStateOf(false) }
     // 正文图片的备用描述与附件一致，缺少 alt 时仍可用读屏找到预览入口。
     val description = block.alt.ifBlank { stringResource(R.string.media_image) }
-    Surface(
-        // 缩略图保留原始比例和完整画面，不随宽屏阅读列无限放大；小图仍保留 48dp 点击区域。
-        modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp, maxWidth = 340.dp, maxHeight = 224.dp),
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+    // 正文沿用缩略图边界和等比缩放，加载失败时继续显示原有备用文字。
+    ChatImageThumbnail(
+        imageKey = resolvedUrl,
         enabled = !failed,
-        onClick = { previewOpen = true },
-    ) {
+        onOpen = { previewOpen = true },
+    ) { decodeEdge, onImageSize ->
         if (failed) {
             Box(
-                modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(12.dp),
+                modifier = Modifier.fillMaxSize().padding(12.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
@@ -647,9 +647,14 @@ private fun MarkdownImage(block: MarkdownBlock.Image, resolvedUrl: String) {
             }
         } else {
             AsyncImage(
-                model = resolvedUrl,
+                model = timelineImageRequest(resolvedUrl, decodeEdge),
                 contentDescription = description,
+                modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Fit,
+                onSuccess = {
+                    val drawable = it.result.drawable
+                    onImageSize(Size(drawable.intrinsicWidth.toFloat(), drawable.intrinsicHeight.toFloat()))
+                },
                 onError = { failed = true },
             )
         }

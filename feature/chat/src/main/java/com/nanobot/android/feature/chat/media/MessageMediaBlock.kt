@@ -189,9 +189,10 @@ internal fun MessageMediaBlock(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        // 单图使用独立缩略图宽度上限。双列始终等宽，平板上每列最多 200dp，避免多图把聊天列铺满。
         images.chunked(2).forEach { rowImages ->
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = if (images.size == 1) Modifier else Modifier.widthIn(max = 408.dp).fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 rowImages.forEach { image ->
@@ -199,7 +200,7 @@ internal fun MessageMediaBlock(
                         image = image,
                         resolvedUrl = resolveUrl(image.url),
                         onOpen = { previewSlot = image.slot },
-                        modifier = Modifier.weight(1f),
+                        modifier = if (images.size == 1) Modifier else Modifier.weight(1f),
                     )
                 }
                 // 双列网格最后一行只有一张图时保留另一列空位，避免单图突然拉伸到不同宽度。
@@ -247,16 +248,20 @@ private fun TimelineImageThumbnail(
     onOpen: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
-        modifier = modifier.aspectRatio(1f).clip(RoundedCornerShape(12.dp)).clickable(onClick = onOpen),
-        color = MaterialTheme.colorScheme.surfaceVariant,
-    ) {
+    // 本地预览仍跟随同一附件，服务端回执替换地址时保留已读到的缩略图比例。
+    ChatImageThumbnail(
+        imageKey = image.localPreviewUrl ?: resolvedUrl,
+        onOpen = onOpen,
+        modifier = modifier,
+    ) { decodeEdge, onImageSize ->
         TimelineImageContent(
             resolvedUrl = resolvedUrl,
             name = image.name,
             localPreviewUrl = image.localPreviewUrl,
-            scale = ContentScale.Crop,
+            scale = ContentScale.Fit,
             errorColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            decodeEdge = decodeEdge,
+            onImageSize = onImageSize,
         )
     }
 }
@@ -330,10 +335,10 @@ private fun TimelineImageContent(
 }
 
 @Composable
-private fun timelineImageRequest(data: Any, decodeEdge: Int?): Any {
+internal fun timelineImageRequest(data: Any, decodeEdge: Int?): Any {
     if (decodeEdge == null) return data
     val context = LocalContext.current
-    // 大图预留放大时的清晰度，同时限制解码尺寸，避免超大附件独占内存。
+    // 聊天缩略图和全屏预览分别按自己的视口解码，避免超大附件独占内存。
     return remember(context, data, decodeEdge) {
         ImageRequest.Builder(context).data(data).size(decodeEdge).build()
     }
