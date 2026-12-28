@@ -4,47 +4,22 @@
     <string name="settings_back">Back</string>
     <string name="settings_appearance">Appearance</string>
     <string name="settings_models_providers">Models &amp; Providers</string>
-    <string name="settings_image_generation">Image generation</string>
-    <string name="settings_voice">Voice</string>
-    <string name="settings_web_search">Web search</string>
     <string name="settings_gateway_system">Gateway &amp; System</string>
-    <string name="settings_app_safety">App safety</string>
 
     <!-- 设置首页分组与入口。 -->
     <string name="settings_group_general">GENERAL</string>
-    <string name="settings_group_ai">AI</string>
-    <string name="settings_group_ai_capabilities">AI &amp; CAPABILITIES</string>
-    <string name="settings_group_integrations_automation">INTEGRATIONS &amp; AUTOMATION</string>
-    <string name="settings_group_system_security">SYSTEM &amp; SECURITY</string>
     <string name="settings_group_account">ACCOUNT</string>
     <string name="settings_appearance_summary">Theme, language, density and display</string>
-    <string name="settings_models_summary">Providers, credentials and model call order</string>
     <string name="settings_apps">Apps</string>
-    <string name="settings_apps_summary">Install and manage assistant apps</string>
-    <string name="settings_skills">Skills</string>
-    <string name="settings_skills_summary">Manage assistant capabilities</string>
-    <string name="settings_image_generation_summary">Provider, model and output defaults</string>
-    <string name="settings_voice_summary">Audio transcription provider and model</string>
-    <string name="settings_web_search_summary">Search provider and credentials</string>
     <string name="settings_channels">Channels</string>
-    <string name="settings_channels_summary">Connect messaging channels to your assistant</string>
-    <string name="settings_automations">Automations</string>
-    <string name="settings_automations_summary">Create and manage scheduled tasks</string>
     <string name="settings_workspaces">Workspaces</string>
-    <string name="settings_workspaces_summary">Default workspace and access mode</string>
-    <string name="settings_gateway_system_summary">Runtime, API service and connection details</string>
-    <string name="settings_app_safety_summary">Local service and default access rules</string>
-    <string name="settings_security_pairing">Security &amp; Pairing</string>
-    <string name="settings_security_pairing_summary">Review device pairing requests</string>
     <string name="settings_about">About</string>
-    <string name="settings_about_summary">Version information and Gateway update check</string>
     <string name="settings_check_app_update">Check for App updates</string>
     <string name="settings_current_app_version">Current version %1$s (%2$s)</string>
     <string name="settings_log_out">Log out</string>
 
     <!-- Gateway 与通用状态摘要。 -->
     <string name="settings_gateway">Gateway</string>
-    <string name="settings_gateway_status">Gateway %1$s</string>
     <string name="settings_connection_connected">Connected</string>
     <string name="settings_connection_connecting">Connecting</string>
     <string name="settings_connection_disconnected">Disconnected</string>
@@ -52,23 +27,7 @@
     <string name="settings_gateway_endpoint_unavailable">Gateway endpoint unavailable</string>
     <string name="settings_manage">Manage</string>
     <string name="settings_reconnect">Reconnect</string>
-    <string name="settings_reconnect_current">Reconnect current</string>
-    <string name="settings_configure_provider">Configure provider</string>
-    <string name="settings_current_model">Current model</string>
-    <string name="settings_not_configured">Not configured</string>
-    <string name="settings_configured">Configured</string>
-    <string name="settings_no_configured_providers">No configured providers</string>
-    <string name="settings_no_key_required">No key required</string>
-    <string name="settings_enabled">Enabled</string>
-    <string name="settings_disabled">Disabled</string>
-    <string name="settings_unavailable">Unavailable</string>
-    <string name="settings_ready">Ready</string>
-    <string name="settings_not_connected">Not connected</string>
-    <string name="settings_restart_pending">Restart pending</string>
-    <string name="settings_default_workspace">Default workspace</string>
-    <string name="settings_no_workspace_selected">No workspace selected</string>
     <string name="settings_update_available_version">Update available v%1$s</string>
-    <string name="settings_token_usage">Token Usage</string>
 
     <!-- 外观页。 -->
     <string name="settings_group_interface">Interface</string>
@@ -121,10 +80,6 @@
     <string name="settings_update_retry_available">Retry available</string>
 
     <!-- 设置保存状态。 -->
-    <string name="settings_saved_restart_ready">Saved. Restart when ready.</string>
-    <string name="settings_save_restart_ready">Save changes, then restart when ready.</string>
-    <string name="settings_up_to_date">Settings are up to date.</string>
-    <string name="settings_saving">Saving</string>
     <string name="settings_save">Save</string>
 
     <!-- 设置输入组件与模型选择器。 -->
@@ -132,83 +87,12 @@
     <string name="settings_checking_ellipsis">Checking…</string>
     <string name="settings_check_for_updates">Check for updates</string>
     <string name="settings_you_are_up_to_date">You are up to date</string>
-    <string name="settings_select_image_model">Select image model</string>
-    <string name="settings_search_or_type_model_id">Search or type model ID</string>
-    <string name="settings_type_supported_model_id">Type the model ID supported by this provider.</string>
-    <string name="settings_selected">Selected</string>
-    <string name="settings_use_model_id">Use “%1$s”</string>
-    <string name="settings_hide_api_key">Hide API key</string>
-    <string name="settings_show_api_key">Show API key</string>
-    <string name="settings_edit_api_key">Edit API key</string>
-    <string name="settings_decrease">Decrease</string>
-    <string name="settings_increase">Increase</string>
+
+
 
 
     <!-- 模型、Provider 与通用输入操作文案。 -->
-    <string name="settings_models">Models</string>
-    <string name="settings_no_models_available">No models available</string>
-    <string name="settings_connect_gateway_model_presets">Connect to the gateway to load model presets.</string>
-    <string name="settings_refresh">Refresh</string>
-    <string name="settings_active">Active</string>
-    <string name="settings_edit_model">Edit model</string>
-    <string name="settings_delete_model">Delete model</string>
-    <string name="settings_add_model_configuration">Add model configuration</string>
-    <string name="settings_migrate_model_configurations">Migrate model configurations</string>
-    <string name="settings_primary_and_fallback_models">Primary and fallback models</string>
-    <string name="settings_unknown_preset">Unknown preset: %1$s</string>
-    <string name="settings_primary">Primary</string>
-    <string name="settings_fallback">Fallback %1$d</string>
-    <string name="settings_move_up">Move up</string>
-    <string name="settings_move_down">Move down</string>
-    <string name="settings_providers_unavailable">Providers unavailable</string>
-    <string name="settings_provider_settings_failed">Provider settings could not be loaded.</string>
-    <string name="settings_connected">Connected</string>
-    <string name="settings_edit_provider">Edit provider</string>
-    <string name="settings_edit_provider_title">Edit %1$s</string>
-    <string name="settings_provider_name">Provider name</string>
-    <string name="settings_keep_existing">Keep existing</string>
-    <string name="settings_clear">Clear</string>
-    <string name="settings_clear_stored_key">Clear stored key</string>
-    <string name="settings_api_base">API base</string>
-    <string name="settings_api_type">API type</string>
-    <string name="settings_proxy">Proxy</string>
-    <string name="settings_thinking_style">Thinking style</string>
-    <string name="settings_region">Region</string>
-    <string name="settings_profile">Profile</string>
-    <string name="settings_extra_headers_json">Extra headers (JSON)</string>
-    <string name="settings_extra_body_json">Extra body (JSON)</string>
-    <string name="settings_extra_query_json">Extra query (JSON)</string>
-    <string name="settings_signing_out">Signing out…</string>
-    <string name="settings_sign_out">Sign out</string>
-    <string name="settings_starting">Starting…</string>
-    <string name="settings_start_oauth_login">Start OAuth login</string>
-    <string name="settings_authorization_code">Authorization code (if requested)</string>
-    <string name="settings_completing">Completing…</string>
-    <string name="settings_complete_oauth_login">Complete OAuth login</string>
-    <string name="settings_add_custom_provider">Add custom provider</string>
-    <string name="settings_api_key_optional">API key (optional)</string>
-    <string name="settings_proxy_optional">Proxy (optional)</string>
-    <string name="settings_thinking_style_optional">Thinking style (optional)</string>
-    <string name="settings_extra_headers_json_optional">Extra headers (JSON object, optional)</string>
-    <string name="settings_extra_body_json_optional">Extra body (JSON object, optional)</string>
-    <string name="settings_extra_query_json_optional">Extra query (JSON object, optional)</string>
-    <string name="settings_create">Create</string>
     <string name="settings_cancel">Cancel</string>
-    <string name="settings_unsupported_advanced_field">Unsupported advanced field: %1$s</string>
-    <string name="settings_delete_model_configuration_title">Delete model configuration?</string>
-    <string name="settings_delete">Delete</string>
-    <string name="settings_edit_model_configuration">Edit model configuration</string>
-    <string name="settings_label">Label</string>
-    <string name="settings_name_optional">Name (optional)</string>
-    <string name="settings_name">Name</string>
-    <string name="settings_model">Model</string>
-    <string name="settings_max_tokens_optional">Max tokens (optional)</string>
-    <string name="settings_context_window_optional">Context window (optional)</string>
-    <string name="settings_temperature_optional">Temperature (0–2, optional)</string>
-    <string name="settings_reasoning_effort_optional">Reasoning effort (optional)</string>
-    <string name="settings_default">Default</string>
-    <string name="settings_numeric_values_invalid">Numeric values are invalid. Check the allowed ranges.</string>
-    <string name="settings_saving_ellipsis">Saving…</string>
 
 
     <!-- App 更新对话框文案。 -->
@@ -222,7 +106,6 @@
     <string name="settings_check">Check</string>
     <string name="settings_download">Download</string>
     <string name="settings_install">Install</string>
-    <string name="settings_retry">Retry</string>
     <string name="settings_done">Done</string>
     <string name="settings_close">Close</string>
     <string name="settings_new_version">New version: %1$s</string>
@@ -236,27 +119,7 @@
     <string name="settings_new_version_title">New version available</string>
     <string name="settings_update_failed_title">Update failed</string>
 
-    <string name="settings_open_item">Open %1$s</string>
-    <string name="settings_open">Open</string>
 
-    <string name="settings_enter_api_key">Enter API key</string>
-    <string name="settings_replacement_api_key">Replacement API key</string>
-    <string name="settings_oauth">OAuth</string>
-    <string name="settings_signed_in_as">Signed in as %1$s</string>
-    <string name="settings_interactive_oauth_description">This provider uses an interactive OAuth flow.</string>
-    <string name="settings_open_url_in_browser">Open this URL in a browser:</string>
-    <string name="settings_legacy_model_configuration">Legacy model configuration</string>
-    <string name="settings_migrate_model_description">Convert the legacy primary and fallback settings into named model presets.</string>
-    <string name="settings_migrating">Migrating…</string>
-    <string name="settings_migrate">Migrate</string>
-    <string name="settings_model_call_order">Model call order</string>
-    <string name="settings_model_call_order_description">The first model is used first; following entries are tried when a request fails.</string>
-    <string name="settings_providers">Providers</string>
-    <string name="settings_oauth_account">OAuth: %1$s</string>
-    <string name="settings_no_models_found">No models found</string>
-    <string name="settings_provider_returned_no_models">This provider returned no models.</string>
-    <string name="settings_auto">Auto</string>
-    <string name="settings_select">Select</string>
 
     <string name="settings_gateway_replace">Replace Gateway configuration</string>
     <string name="settings_gateway_replace_hint">Enter the address and bootstrap secret together. If validation fails, your current connection is kept.</string>
@@ -264,19 +127,12 @@
     <string name="settings_gateway_secret">Bootstrap secret</string>
     <string name="settings_gateway_validating">Validating…</string>
     <string name="settings_gateway_reconfigured">Gateway configuration saved.</string>
-    <string name="settings_gateway_api_service">API service</string>
-    <string name="settings_gateway_api_running">Running</string>
-    <string name="settings_gateway_api_stopped">Stopped</string>
-    <string name="settings_gateway_api_unavailable">Local API service is unavailable.</string>
-    <string name="settings_gateway_api_start">Start</string>
-    <string name="settings_gateway_api_stop">Stop</string>
     <string name="settings_gateway_connection">Server connection</string>
     <string name="settings_receive_dev_updates">Receive test builds</string>
     <string name="settings_update_channel_dev">Test build</string>
     <string name="settings_update_channel_release">Stable</string>
     <string name="settings_receive_dev_updates_summary">Check both channels and choose the newest build.</string>
     <string name="settings_log_out_confirmation">You will be disconnected and local drafts will be cleared from this device.</string>
-    <string name="settings_gateway_loading">Loading service status…</string>
     <string name="settings_update_github_token">GitHub Token</string>
     <string name="settings_update_token_configured">Configured on this device</string>
     <string name="settings_update_token_optional">Optional. Used only to check GitHub releases.</string>
@@ -292,5 +148,4 @@
     <string name="shortcut_no_conversations">No conversations to pin</string>
     <string name="shortcut_no_matches">No matching conversations</string>
     <string name="shortcut_clear_search">Clear search</string>
-    <string name="settings_provider_managed_on_gateway">Manage provider credentials in the Gateway WebUI.</string>
 </resources>

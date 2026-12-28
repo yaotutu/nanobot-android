@@ -1,9 +1,6 @@
 package com.nanobot.android.feature.workspaces
 
-import com.nanobot.android.core.model.DefaultAccessMode
 import com.nanobot.android.core.network.await
-import com.nanobot.android.core.network.GatewayMutationTransport
-import com.nanobot.android.core.network.GatewayException
 import com.nanobot.android.core.network.ApiCredentialProvider
 import com.nanobot.android.core.network.GatewayEndpointProvider
 import com.nanobot.android.core.network.GatewayApiClient
@@ -17,10 +14,6 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonObject
-import kotlinx.coroutines.withContext
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -63,30 +56,6 @@ class WorkspacesRepositoryTest {
         assertEquals("/workspace", repository.state.value.payload?.defaultScope?.projectPath)
         assertEquals("Workspace", repository.state.value.payload?.defaultScope?.projectName)
         assertEquals(repository.state.value.payload, repository.workspaces.value)
-        assertFalse(repository.state.value.loading)
-        assertNull(repository.state.value.error)
-    }
-
-    @Test
-    fun updateDefaultAccessModeUsesNetworkSafetyActionThenRefreshesWorkspacePayload() = runBlocking {
-        val requests = mutableListOf<RecordedRequest>()
-        server.dispatcher = object : Dispatcher() {
-            override fun dispatch(request: RecordedRequest): MockResponse {
-                requests += request
-                return when (request.path?.substringBefore('?')) {
-                    "/socket/settings.network_safety.update" -> jsonResponse("{}")
-                    "/api/workspaces" -> jsonResponse(workspacesJson("/workspace", "Workspace", "full"))
-                    else -> MockResponse().setResponseCode(404)
-                }
-            }
-        }
-
-        val repository = DefaultWorkspacesRepository(gateway())
-        repository.updateDefaultAccessMode(DefaultAccessMode.FULL)
-
-        val updateRequest = requests.first { it.path?.startsWith("/socket/settings.network_safety.update") == true }
-        assertEquals("full", updateRequest.fields()["webui_default_access_mode"]?.toString()?.trim('"'))
-        assertEquals("full", repository.state.value.payload?.defaultAccessMode?.name?.lowercase())
         assertFalse(repository.state.value.loading)
         assertNull(repository.state.value.error)
     }
@@ -213,32 +182,6 @@ class WorkspacesRepositoryTest {
     }
 
     @Test
-    fun clearErrorOnlyClearsErrorAndPreservesPayload() = runBlocking {
-        val requestCount = AtomicInteger(0)
-        server.dispatcher = object : Dispatcher() {
-            override fun dispatch(request: RecordedRequest): MockResponse =
-                if (requestCount.incrementAndGet() == 1) {
-                    jsonResponse(workspacesJson("/existing", "Existing"))
-                } else {
-                    MockResponse().setResponseCode(500).setBody("temporary failure")
-                }
-        }
-
-        val repository = DefaultWorkspacesRepository(gateway())
-        repository.refresh()
-        repository.refresh()
-        assertNotNull(repository.state.value.error)
-
-        repository.clearError()
-        repository.clearError()
-
-        // clearError 应是幂等的，并且只清理错误提示，不改变 payload/loading 等其他状态。
-        assertNull(repository.state.value.error)
-        assertEquals("/existing", repository.state.value.payload?.defaultScope?.projectPath)
-        assertFalse(repository.state.value.loading)
-    }
-
-    @Test
     fun newerRefreshCannotBeOverwrittenByOlderResponse() = runBlocking {
         val requestCount = AtomicInteger(0)
         val firstStarted = CountDownLatch(1)
@@ -273,23 +216,6 @@ class WorkspacesRepositoryTest {
         assertFalse(repository.state.value.loading)
     }
 
-    // 仅测试用：把动作和原始 JSON 送入同一 MockWebServer 记录器，便于验证次序和挂起期间的状态。
-    private val mutationRecorder = GatewayMutationTransport { action, payload, _, _ ->
-        withContext(Dispatchers.IO) {
-            val request = Request.Builder()
-                .url(server.url("/socket/$action"))
-                .post(payload.toString().toRequestBody())
-                .build()
-            OkHttpClient().newCall(request).await().use { response ->
-                val body = response.body?.string().orEmpty()
-                if (!response.isSuccessful) throw GatewayException.Http(response.code, body)
-                Json.parseToJsonElement(body)
-            }
-        }
-    }
-
-    private fun RecordedRequest.fields() = Json.parseToJsonElement(body.clone().readUtf8()).jsonObject
-
     private fun gateway(): GatewayApiClient = GatewayApiClient(
         OkHttpClient(),
         Json { ignoreUnknownKeys = true; explicitNulls = false },
@@ -300,7 +226,6 @@ class WorkspacesRepositoryTest {
                 override suspend fun tokenForRequest(): String = "test-api-token"
                 override suspend fun tokenAfterUnauthorized(rejectedToken: String): String = "test-api-token"
             },
-            mutationRecorder,
     )
 
     private fun workspacesJson(

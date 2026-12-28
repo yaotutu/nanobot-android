@@ -16,7 +16,7 @@ NanobotKT 对齐官方 WebUI 的 **清透中性基底 + Nanobot 暖橙品牌活�
 - Chat 以内容阅读为中心，系统活动不得压过正式回答；用户消息气泡与侧栏常用按钮保持清透中性灰阶（`surfaceContainer` / `secondaryContainer`）配合细描边，绝不大面积染黄或染棕。
 - Settings 是清晰的系统面板，正常状态保持低强调，异常状态才提升视觉权重。
 - 会话列表是高效切换器，优先保证扫描速度和首屏信息量。
-- Apps、Skills、Automations、Channels、Security、Workspaces 使用统一的能力列表与配置语言，避免工程后台感。
+- 工作区选择与会话自动化使用统一的列表与状态表达，低频高级配置交由 Gateway WebUI。
 - 层级优先通过排版、留白、对齐、中性灰阶对比与轻描边建立，不通过重复 Card 或重阴影堆叠建立。
 
 ### 原生与一致性验收
@@ -108,7 +108,7 @@ Chat Composer、User Message、Assistant Message、Agent Activity、Conversation
 
 ### Capability Pages
 
-- Apps、Skills、Automations、Channels 等默认使用平面列表，不为每个条目套 `ElevatedCard`。
+- 工作区候选和会话自动化默认使用平面列表，避免嵌套卡片。
 - 列表条目只有一个主要操作时可以直接使用 Button 或 Switch；存在多个次级操作时使用 `IconButton` + `DropdownMenu`，不要在尾部横向或纵向堆叠按钮。
 - 状态优先使用统一 Status Label；FilterChip 只用于筛选。互斥配置优先使用 `SingleChoiceSegmentedButtonRow`，不要用多个 FilterChip 模拟单选。
 - Loading、Empty、Error 必须是不同状态；错误状态提供恢复入口。

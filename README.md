@@ -118,13 +118,8 @@ feature/chat/            聊天状态与对外入口
   timeline/              历史读取、重连补读、流式折叠与投影
   ui/                    聊天界面、消息展示和会话详情
 feature/sidebar/         会话列表及其管理入口
-feature/workspaces/      Workspace 管理
+feature/workspaces/      聊天工作区数据
 feature/settings/        设置、运行状态与应用更新
-feature/apps/            Apps 管理
-feature/skills/          Skills 管理
-feature/automations/     Automations 管理
-feature/channels/        Channels 管理
-feature/security/        Security 管理
 ```
 
 ```text

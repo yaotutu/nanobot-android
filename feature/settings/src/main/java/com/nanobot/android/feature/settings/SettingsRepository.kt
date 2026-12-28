@@ -1,11 +1,8 @@
 package com.nanobot.android.feature.settings
 
-import com.nanobot.android.core.model.ProviderModelsPayload
-import com.nanobot.android.core.model.ProviderOAuthResult
 import com.nanobot.android.core.model.SettingsPayload
 import com.nanobot.android.core.model.VersionCheckResult
 import com.nanobot.android.core.network.GatewayApiClient
-import com.nanobot.android.core.network.GatewayMutation
 import com.nanobot.android.core.network.GatewayRead
 import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
@@ -16,125 +13,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.jsonObject
-
-data class SettingsUpdate(
-    val modelPreset: String? = null,
-    val model: String? = null,
-    val provider: String? = null,
-    val contextWindowTokens: Int? = null,
-    val timezone: String? = null,
-    val botName: String? = null,
-    val botIcon: String? = null,
-    val toolHintMaxLength: Int? = null,
-)
-
-data class ProviderUpdate(
-    val provider: String,
-    val displayName: String? = null,
-    val apiKey: String? = null,
-    val apiBase: String? = null,
-    val apiType: String? = null,
-    val proxy: String? = null,
-    val thinkingStyle: String? = null,
-    val region: String? = null,
-    val profile: String? = null,
-    /** JSON object 文本；空字符串表示显式清空，null 表示不修改。 */
-    val extraHeaders: String? = null,
-    val extraBody: String? = null,
-    val extraQuery: String? = null,
-)
-
-/**
- * 自定义模型配置的创建参数。
- *
- * 服务端将这些字段写入 named model preset；可选参数为空时由服务端沿用
- * 当前默认模型配置，避免 Android 端擅自猜测上下文窗口或采样参数。
- */
-data class ModelConfigurationCreate(
-    val label: String,
-    val name: String? = null,
-    val model: String,
-    val provider: String,
-    val maxTokens: Int? = null,
-    val contextWindowTokens: Int? = null,
-    val temperature: Double? = null,
-    val reasoningEffort: String? = null,
-)
-
-/** 模型配置的逐字段更新参数；null 表示本次不发送该字段。 */
-data class ModelConfigurationUpdate(
-    val name: String,
-    val label: String? = null,
-    val model: String? = null,
-    val provider: String? = null,
-    val maxTokens: Int? = null,
-    val contextWindowTokens: Int? = null,
-    val temperature: Double? = null,
-    val reasoningEffort: String? = null,
-)
-
-/**
- * 模型 fallback 调用顺序。服务端要求 JSON 数组字符串，而不是重复 query 参数。
- */
-data class ModelCallOrderUpdate(val presetNames: List<String>)
-
-/** 创建自定义 Provider 时可写入的最小安全字段集合。 */
-data class CustomProviderCreate(
-    val displayName: String,
-    val apiBase: String,
-    val apiKey: String? = null,
-    val proxy: String? = null,
-    val thinkingStyle: String? = null,
-    /** JSON object 文本；空字符串不写入该字段。 */
-    val extraHeaders: String? = null,
-    val extraBody: String? = null,
-    val extraQuery: String? = null,
-)
-
-/**
- * Web Search 更新请求。
- *
- * 服务端按字段执行 patch：未提供的字段应保持原值，因此 nullable 字段表示“本次不修改”。
- */
-data class WebSearchSettingsUpdate(
-    val provider: String,
-    val apiKey: String? = null,
-    val baseUrl: String? = null,
-    val maxResults: Int? = null,
-    val timeout: Int? = null,
-    val useJinaReader: Boolean? = null,
-)
-
-/** 图片生成设置的逐字段 patch 请求。 */
-data class ImageGenerationSettingsUpdate(
-    val enabled: Boolean? = null,
-    val provider: String? = null,
-    val model: String? = null,
-    val defaultAspectRatio: String? = null,
-    val defaultImageSize: String? = null,
-    val maxImagesPerTurn: Int? = null,
-)
-
-/** 语音转写设置的逐字段 patch 请求。 */
-data class TranscriptionSettingsUpdate(
-    val enabled: Boolean? = null,
-    val provider: String? = null,
-    val model: String? = null,
-    val language: String? = null,
-    val maxDurationSec: Int? = null,
-    val maxUploadMb: Int? = null,
-)
 
 data class SettingsUiState(
     val payload: SettingsPayload? = null,
     val versionCheck: VersionCheckResult? = null,
-    val providerModels: ProviderModelsPayload? = null,
-    val oauth: ProviderOAuthResult? = null,
     val loading: Boolean = false,
     val pending: Set<String> = emptySet(),
     val error: String? = null,
@@ -143,37 +25,20 @@ data class SettingsUiState(
 interface SettingsRepository {
     val state: StateFlow<SettingsUiState>
 
-    /** 清理当前登录会话的设置，并使所有在途 refresh/mutation 响应失效。 */
+    /** 清理当前登录会话的设置，并使所有在途设置读取和版本检查响应失效。 */
     fun reset()
 
     suspend fun refresh()
-    suspend fun update(update: SettingsUpdate)
-    suspend fun updateProvider(update: ProviderUpdate)
-    suspend fun createModelConfiguration(create: ModelConfigurationCreate)
-    suspend fun updateModelConfiguration(update: ModelConfigurationUpdate)
-    suspend fun deleteModelConfiguration(name: String)
-    suspend fun updateModelCallOrder(update: ModelCallOrderUpdate)
-    suspend fun migrateModelConfigurations()
-    suspend fun createProvider(create: CustomProviderCreate)
-    suspend fun providerModels(provider: String)
-    suspend fun oauthLogin(provider: String)
-    suspend fun oauthComplete(provider: String, flowId: String, code: String?)
-    suspend fun oauthLogout(provider: String)
     suspend fun checkVersion()
-    suspend fun networkSafety(local: Boolean, mode: String)
-    suspend fun updateWebSearch(update: WebSearchSettingsUpdate)
-    suspend fun updateImage(update: ImageGenerationSettingsUpdate)
-    suspend fun updateTranscription(update: TranscriptionSettingsUpdate)
 }
 
 @Singleton
 class DefaultSettingsRepository @Inject constructor(
     private val api: GatewayApiClient,
-    private val json: Json,
 ) : SettingsRepository {
     private val refreshGeneration = AtomicLong(0)
     private val sessionGeneration = AtomicLong(0)
-    private val mutationMutex = Mutex()
+    private val versionCheckMutex = Mutex()
     private val mutable = MutableStateFlow(SettingsUiState())
     override val state: StateFlow<SettingsUiState> = mutable.asStateFlow()
 
@@ -215,232 +80,6 @@ class DefaultSettingsRepository @Inject constructor(
         mutable.value = SettingsUiState()
     }
 
-    override suspend fun update(update: SettingsUpdate) = mutate("settings") { session ->
-        val query = buildMap<String, Any?> {
-            update.modelPreset?.let { put("model_preset", it) }
-            update.model?.let { put("model", it) }
-            update.provider?.let { put("provider", it) }
-            update.contextWindowTokens?.let { put("context_window_tokens", it) }
-            update.timezone?.let { put("timezone", it) }
-            update.botName?.let { put("bot_name", it) }
-            update.botIcon?.let { put("bot_icon", it) }
-            update.toolHintMaxLength?.let { put("tool_hint_max_length", it) }
-        }
-        replace(session, api.mutate(GatewayMutation.SETTINGS_AGENT_UPDATE, SettingsPayload.serializer(), values = query))
-    }
-
-    override suspend fun updateProvider(update: ProviderUpdate) = mutate("provider:${update.provider}") { session ->
-        val values = buildMap<String, String> {
-            update.displayName?.let { put("displayName", it) }
-            update.apiKey?.let { put("apiKey", it) }
-            update.apiBase?.let { put("apiBase", it) }
-            update.apiType?.let { put("apiType", it) }
-            update.proxy?.let { put("proxy", it) }
-            update.thinkingStyle?.let { put("thinkingStyle", it) }
-            update.region?.let { put("region", it) }
-            update.profile?.let { put("profile", it) }
-            update.extraHeaders?.let { put("extraHeaders", it) }
-            update.extraBody?.let { put("extraBody", it) }
-            update.extraQuery?.let { put("extraQuery", it) }
-        }
-        replace(
-            session,
-            api.mutate(GatewayMutation.SETTINGS_PROVIDER_UPDATE, SettingsPayload.serializer(), values + ("provider" to update.provider)),
-        )
-    }
-
-    override suspend fun createModelConfiguration(create: ModelConfigurationCreate) = mutate("model-configuration") { session ->
-        val query = buildMap<String, Any?> {
-            put("label", create.label)
-            create.name?.let { put("name", it) }
-            put("model", create.model)
-            put("provider", create.provider)
-            create.maxTokens?.let { put("max_tokens", it) }
-            create.contextWindowTokens?.let { put("context_window_tokens", it) }
-            create.temperature?.let { put("temperature", it) }
-            create.reasoningEffort?.let { put("reasoning_effort", it) }
-        }
-        replace(
-            session,
-            api.mutate(GatewayMutation.SETTINGS_MODEL_CONFIGURATION_CREATE, SettingsPayload.serializer(), values = query),
-        )
-    }
-
-    override suspend fun updateModelConfiguration(update: ModelConfigurationUpdate) = mutate("model-configuration") { session ->
-        val query = buildMap<String, Any?> {
-            put("name", update.name)
-            update.label?.let { put("label", it) }
-            update.model?.let { put("model", it) }
-            update.provider?.let { put("provider", it) }
-            update.maxTokens?.let { put("max_tokens", it) }
-            update.contextWindowTokens?.let { put("context_window_tokens", it) }
-            update.temperature?.let { put("temperature", it) }
-            // 空字符串是显式清除 reasoning effort 的协议值，因此不能用 isNullOrBlank 过滤。
-            update.reasoningEffort?.let { put("reasoning_effort", it) }
-        }
-        replace(
-            session,
-            api.mutate(GatewayMutation.SETTINGS_MODEL_CONFIGURATION_UPDATE, SettingsPayload.serializer(), values = query),
-        )
-    }
-
-    override suspend fun deleteModelConfiguration(name: String) = mutate("model-configuration") { session ->
-        replace(
-            session,
-            api.mutate(
-                GatewayMutation.SETTINGS_MODEL_CONFIGURATION_DELETE,
-                SettingsPayload.serializer(),
-                values = mapOf("name" to name),
-            ),
-        )
-    }
-
-    override suspend fun migrateModelConfigurations() = mutate("model-configuration-migration") { session ->
-        // 旧版 inline primary/fallback 配置必须由服务端迁移，客户端不复制其推断逻辑。
-        replace(
-            session,
-            api.mutate(
-                GatewayMutation.SETTINGS_MODEL_CONFIGURATION_MIGRATE,
-                SettingsPayload.serializer(),
-            ),
-        )
-    }
-
-    override suspend fun updateModelCallOrder(update: ModelCallOrderUpdate) = mutate("model-call-order") { session ->
-        require(update.presetNames.isNotEmpty()) { "model call order must not be empty" }
-        val query = mapOf("order" to update.presetNames)
-        replace(
-            session,
-            api.mutate(GatewayMutation.SETTINGS_MODEL_CALL_ORDER_UPDATE, SettingsPayload.serializer(), values = query),
-        )
-    }
-
-    override suspend fun createProvider(create: CustomProviderCreate) = mutate("provider:create") { session ->
-        val values = buildMap<String, String> {
-            put("apiBase", create.apiBase)
-            create.apiKey?.let { put("apiKey", it) }
-            create.proxy?.let { put("proxy", it) }
-            create.thinkingStyle?.let { put("thinkingStyle", it) }
-            create.extraHeaders?.let { put("extraHeaders", it) }
-            create.extraBody?.let { put("extraBody", it) }
-            create.extraQuery?.let { put("extraQuery", it) }
-        }
-        replace(
-            session,
-            api.mutate(GatewayMutation.SETTINGS_PROVIDER_CREATE, SettingsPayload.serializer(), values + ("name" to create.displayName)),
-        )
-    }
-
-    override suspend fun providerModels(provider: String) = mutate("provider-models", refreshAfter = false) { session ->
-        val models = api.read<ProviderModelsPayload>(GatewayRead.PROVIDER_MODELS, mapOf("provider" to provider))
-        updateIfSession(session) { it.copy(providerModels = models) }
-    }
-
-    override suspend fun oauthLogin(provider: String) = mutate("oauth:$provider", refreshAfter = false) { session ->
-        val result = api.mutate<JsonElement>(GatewayMutation.SETTINGS_PROVIDER_OAUTH_LOGIN, mapOf("provider" to provider))
-        applyOAuthResponse(session, result)
-    }
-
-    override suspend fun oauthComplete(provider: String, flowId: String, code: String?) =
-        mutate("oauth:$provider", refreshAfter = false) { session ->
-            val result = api.mutate<JsonElement>(
-                GatewayMutation.SETTINGS_PROVIDER_OAUTH_COMPLETE,
-                mapOf("provider" to provider, "flow_id" to flowId, "authorization_response" to code),
-            )
-            applyOAuthResponse(session, result)
-        }
-
-    override suspend fun oauthLogout(provider: String) = mutate("oauth:$provider") { session ->
-        replace(session, api.mutate(GatewayMutation.SETTINGS_PROVIDER_OAUTH_LOGOUT, mapOf("provider" to provider)))
-        updateIfSession(session) { it.copy(oauth = null) }
-    }
-
-    override suspend fun checkVersion() = mutate("version", refreshAfter = false) { session ->
-        val result = api.read<VersionCheckResult>(GatewayRead.VERSION_CHECK)
-        updateIfSession(session) { it.copy(versionCheck = result) }
-    }
-
-    override suspend fun networkSafety(local: Boolean, mode: String) = mutate("network") { session ->
-        replace(session, api.updateNetworkSafety(mode, allowLocalServices = local))
-    }
-
-    override suspend fun updateWebSearch(update: WebSearchSettingsUpdate) = mutate("web") { session ->
-        val query = buildMap<String, Any?> {
-            // provider 是该接口定位当前配置的必填字段；其他字段只在调用方明确提供时发送。
-            put("provider", update.provider)
-            update.apiKey?.let { put("api_key", it) }
-            update.baseUrl?.let { put("base_url", it) }
-            update.maxResults?.let { put("max_results", it) }
-            update.timeout?.let { put("timeout", it) }
-            update.useJinaReader?.let { put("use_jina_reader", it) }
-        }
-        replace(session, api.mutate(GatewayMutation.SETTINGS_WEB_SEARCH_UPDATE, SettingsPayload.serializer(), values = query))
-    }
-
-    override suspend fun updateImage(update: ImageGenerationSettingsUpdate) = mutate("image") { session ->
-        val query = buildMap<String, Any?> {
-            update.enabled?.let { put("enabled", it) }
-            update.provider?.let { put("provider", it) }
-            update.model?.let { put("model", it) }
-            update.defaultAspectRatio?.let { put("default_aspect_ratio", it) }
-            update.defaultImageSize?.let { put("default_image_size", it) }
-            update.maxImagesPerTurn?.let { put("max_images_per_turn", it) }
-        }
-        replace(
-            session,
-            api.mutate(
-                GatewayMutation.SETTINGS_IMAGE_GENERATION_UPDATE,
-                SettingsPayload.serializer(),
-                values = query,
-            ),
-        )
-    }
-
-    override suspend fun updateTranscription(update: TranscriptionSettingsUpdate) = mutate("voice") { session ->
-        val query = buildMap<String, Any?> {
-            update.enabled?.let { put("enabled", it) }
-            update.provider?.let { put("provider", it) }
-            update.model?.let { put("model", it) }
-            update.language?.let { put("language", it) }
-            update.maxDurationSec?.let { put("max_duration_sec", it) }
-            update.maxUploadMb?.let { put("max_upload_mb", it) }
-        }
-        replace(
-            session,
-            api.mutate(
-                GatewayMutation.SETTINGS_TRANSCRIPTION_UPDATE,
-                SettingsPayload.serializer(),
-                values = query,
-            ),
-        )
-    }
-
-    /** OAuth 接口可能返回中间流程对象，也可能直接返回完整 settings payload。 */
-    private fun applyOAuthResponse(expectedSession: Long, element: JsonElement) {
-        if (!isCurrent(expectedSession)) return
-        val objectValue: JsonObject = element.jsonObject
-        val settingsKeys = setOf(
-            "agent",
-            "providers",
-            "runtime",
-            "runtime_surface",
-            "model_presets",
-            "apply_state",
-        )
-        if (objectValue.keys.any(settingsKeys::contains)) {
-            replace(expectedSession, json.decodeFromJsonElement(SettingsPayload.serializer(), element))
-            updateIfSession(expectedSession) { it.copy(oauth = null) }
-        } else {
-            updateIfSession(expectedSession) {
-                it.copy(oauth = json.decodeFromJsonElement(ProviderOAuthResult.serializer(), element))
-            }
-        }
-    }
-
-    private fun replace(expectedSession: Long, payload: SettingsPayload) {
-        updateIfSession(expectedSession) { it.copy(payload = payload) }
-    }
-
     private fun updateIfSession(
         expectedSession: Long,
         transform: (SettingsUiState) -> SettingsUiState,
@@ -460,34 +99,19 @@ class DefaultSettingsRepository @Inject constructor(
         sessionGeneration.get() == expectedSession &&
             (expectedRefresh == null || refreshGeneration.get() == expectedRefresh)
 
-    private suspend fun mutate(
-        key: String,
-        refreshAfter: Boolean = true,
-        block: suspend (Long) -> Unit,
-    ) = mutationMutex.withLock {
+    override suspend fun checkVersion() = versionCheckMutex.withLock {
         val expectedSession = sessionGeneration.get()
-        if (!isCurrent(expectedSession)) return@withLock
-
-        mutable.value = mutable.value.copy(
-            pending = mutable.value.pending + key,
-            error = null,
-        )
+        // Gateway 的版本检查是只读请求。序列化重复点击，注销后只允许当前认证代次更新结果。
+        updateIfSession(expectedSession) { it.copy(pending = it.pending + "version", error = null) }
         try {
-            block(expectedSession)
-            if (refreshAfter && isCurrent(expectedSession)) refreshForMutation(expectedSession)
+            val result = api.read<VersionCheckResult>(GatewayRead.VERSION_CHECK)
+            updateIfSession(expectedSession) { it.copy(versionCheck = result) }
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            updateIfSession(expectedSession) {
-                it.copy(error = error.message ?: "settings_action_failed")
-            }
+            updateIfSession(expectedSession) { it.copy(error = error.message ?: "settings_action_failed") }
         } finally {
-            updateIfSession(expectedSession) { it.copy(pending = it.pending - key) }
+            updateIfSession(expectedSession) { it.copy(pending = it.pending - "version") }
         }
-    }
-
-    /** mutation 持有同一把锁，自动 refresh 不会与另一个 mutation 交错。 */
-    private suspend fun refreshForMutation(expectedSession: Long) {
-        if (isCurrent(expectedSession)) refresh()
     }
 }

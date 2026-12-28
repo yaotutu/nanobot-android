@@ -2,14 +2,9 @@ package com.nanobot.android
 
 import com.nanobot.android.core.persistence.ComposerDraftStore
 import com.nanobot.android.core.persistence.StartupCacheStore
-import com.nanobot.android.feature.apps.AppsRepository
-import com.nanobot.android.feature.automations.AutomationsRepository
-import com.nanobot.android.feature.channels.ChannelsRepository
 import com.nanobot.android.feature.chat.ChatRepository
-import com.nanobot.android.feature.security.SecurityRepository
 import com.nanobot.android.feature.settings.SettingsRepository
 import com.nanobot.android.feature.sidebar.SidebarRepository
-import com.nanobot.android.feature.skills.SkillsRepository
 import com.nanobot.android.feature.workspaces.data.WorkspacesRepository
 import com.nanobot.android.core.transport.NanobotTransport
 import javax.inject.Inject
@@ -26,12 +21,7 @@ import javax.inject.Singleton
 class GatewaySessionLifecycle @Inject constructor(
     private val transport: NanobotTransport,
     private val chatRepository: ChatRepository,
-    private val channelsRepository: ChannelsRepository,
     private val sidebarRepository: SidebarRepository,
-    private val appsRepository: AppsRepository,
-    private val skillsRepository: SkillsRepository,
-    private val automationsRepository: AutomationsRepository,
-    private val securityRepository: SecurityRepository,
     private val workspacesRepository: WorkspacesRepository,
     private val settingsRepository: SettingsRepository,
     private val composerDraftStore: ComposerDraftStore,
@@ -86,12 +76,7 @@ class GatewaySessionLifecycle @Inject constructor(
      */
     fun resetAll() {
         chatRepository.reset()
-        channelsRepository.reset()
         sidebarRepository.reset()
-        appsRepository.reset()
-        skillsRepository.reset()
-        automationsRepository.reset()
-        securityRepository.reset()
         workspacesRepository.reset()
         settingsRepository.reset()
     }

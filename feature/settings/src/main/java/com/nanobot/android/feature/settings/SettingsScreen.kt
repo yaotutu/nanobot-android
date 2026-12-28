@@ -53,24 +53,16 @@ import com.nanobot.android.core.designsystem.NanobotThemeDefaults
 /** 保留旧 Overview wire value，确保已保存的 Root 状态升级后仍能恢复到新的 Settings Home。 */
 const val SETTINGS_SECTION_OVERVIEW = "Overview"
 internal const val SETTINGS_SECTION_APPEARANCE = "Appearance"
-internal const val SETTINGS_SECTION_IMAGE = "Image"
-internal const val SETTINGS_SECTION_VOICE = "Voice"
-internal const val SETTINGS_SECTION_WEB = "Web"
 const val SETTINGS_SECTION_SYSTEM = "System"
 const val SETTINGS_SECTION_CONVERSATION_SHORTCUTS = "ConversationShortcuts"
-internal const val SETTINGS_SECTION_SECURITY = "Security"
 
-/** Settings 内部详情白名单；独立 Apps、Skills 等页面仍由 app 组合根负责。 */
+/** 设置详情白名单对应 Android 首页的可达入口，旧分区由同一白名单回退。 */
 internal val settingsSections =
     setOf(
         SETTINGS_SECTION_OVERVIEW,
         SETTINGS_SECTION_APPEARANCE,
         SETTINGS_SECTION_CONVERSATION_SHORTCUTS,
-        SETTINGS_SECTION_IMAGE,
-        SETTINGS_SECTION_VOICE,
-        SETTINGS_SECTION_WEB,
         SETTINGS_SECTION_SYSTEM,
-        SETTINGS_SECTION_SECURITY,
     )
 
 /**
@@ -101,8 +93,7 @@ fun SettingsScreen(
     val appearance by viewModel.appearance.collectAsStateWithLifecycle()
     val appUpdateState by viewModel.appUpdateState.collectAsStateWithLifecycle()
     val appUpdateDialogVisible by viewModel.appUpdateDialogVisible.collectAsStateWithLifecycle()
-    // 旧版本可能保存了 Models 详情，升级后由同一白名单回到设置首页。
-    val section = initialSection.takeIf(settingsSections::contains) ?: SETTINGS_SECTION_OVERVIEW
+    val section = resolveSettingsSection(initialSection)
     val navigationState = rememberLazyListState()
     val detailStates = rememberSaveableStateHolder()
     // 分类与详情共用页面边距；切换显示密度时一起收缩，详情标题与分组边缘保持对齐。
@@ -251,24 +242,6 @@ fun SettingsScreen(
                                 when (detailSection) {
                                     SETTINGS_SECTION_OVERVIEW -> home()
                                     SETTINGS_SECTION_APPEARANCE -> AppearancePage(appearance, viewModel, valuesOnEnd = twoPane)
-                                    SETTINGS_SECTION_IMAGE ->
-                                        ImageGenerationPage(
-                                            state = state,
-                                            showBrandLogos = appearance.showBrandLogos,
-                                            onSave = viewModel::updateImage,
-                                        )
-                                    SETTINGS_SECTION_VOICE ->
-                                        TranscriptionPage(
-                                            state = state,
-                                            showBrandLogos = appearance.showBrandLogos,
-                                            onSave = viewModel::updateTranscription,
-                                        )
-                                    SETTINGS_SECTION_WEB ->
-                                        WebSearchPage(
-                                            state = state,
-                                            showBrandLogos = appearance.showBrandLogos,
-                                            onSave = viewModel::updateWebSearch,
-                                        )
                                     SETTINGS_SECTION_SYSTEM -> GatewaySystemPage(
                                         state = state,
                                         viewModel = viewModel,
@@ -281,7 +254,6 @@ fun SettingsScreen(
                                         reconfigurationError = gatewayReconfigurationError,
                                         reconfigurationSuccessGeneration = gatewayReconfigurationSuccessGeneration,
                                     )
-                                    SETTINGS_SECTION_SECURITY -> SecurityPage(state, viewModel)
                                 }
                             }
                         }
@@ -304,6 +276,10 @@ fun SettingsScreen(
         )
     }
 }
+
+/** 旧任务栈里的高级设置分区回到首页，让根导航和设置画面使用同一返回目标。 */
+fun resolveSettingsSection(section: String?): String =
+    section?.takeIf(settingsSections::contains) ?: SETTINGS_SECTION_OVERVIEW
 
 /** 表单至少保留 440dp，放大字体时为分类标题额外留宽，再决定是否分栏。 */
 internal fun showsSettingsPanes(widthDp: Float, fontScale: Float, heightDp: Float): Boolean =
@@ -359,11 +335,7 @@ internal fun settingsSectionTitleResource(section: String): Int =
         SETTINGS_SECTION_OVERVIEW -> R.string.settings_title
         SETTINGS_SECTION_APPEARANCE -> R.string.settings_appearance
         SETTINGS_SECTION_CONVERSATION_SHORTCUTS -> R.string.settings_conversation_shortcuts
-        SETTINGS_SECTION_IMAGE -> R.string.settings_image_generation
-        SETTINGS_SECTION_VOICE -> R.string.settings_voice
-        SETTINGS_SECTION_WEB -> R.string.settings_web_search
         SETTINGS_SECTION_SYSTEM -> R.string.settings_gateway_system
-        SETTINGS_SECTION_SECURITY -> R.string.settings_app_safety
         else -> R.string.settings_title
     }
 

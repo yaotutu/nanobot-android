@@ -2,6 +2,7 @@ package com.nanobot.android.navigation
 
 import androidx.lifecycle.SavedStateHandle
 import com.nanobot.android.feature.settings.SETTINGS_SECTION_OVERVIEW
+import com.nanobot.android.feature.settings.resolveSettingsSection
 import java.util.UUID
 
 /** 根页面标识也写入已保存的任务栈，旧标识由读取逻辑兼容。 */
@@ -16,7 +17,7 @@ internal data class RootUiState(
     /**
      * 当前非聊天页面的返回目标。
      *
-     * Settings Home 打开的独立 feature 页面需要回到 Settings，而聊天页的连接排障入口
+     * 设置首页打开的详情需要回到 Settings，而聊天页的连接排障入口
      * 需要直接回到 Chat。把来源写入 SavedStateHandle，保证同一进程内重建 Activity 时返回行为不漂移。
      */
     val returnDestination: AppDestination = AppDestination.CHAT,
@@ -61,8 +62,11 @@ internal fun SavedStateHandle.readRootUiState(): RootUiState {
         AppDestination.CHAT
     }
     val settingsSection = if (retiredSettingsChild) SETTINGS_SECTION_OVERVIEW else
-        get<String>(ROOT_SETTINGS_SECTION)?.takeIf(String::isNotBlank) ?: SETTINGS_SECTION_OVERVIEW
-    val returnDestination = if (!retiredSettingsChild && get<String>(ROOT_RETURN_DESTINATION) == AppDestination.SETTINGS.name) {
+        resolveSettingsSection(get<String>(ROOT_SETTINGS_SECTION))
+    // 回到首页时消除已失效的详情返回栈，下一次返回直接进入聊天。
+    val returnDestination = if (destination == AppDestination.SETTINGS && settingsSection != SETTINGS_SECTION_OVERVIEW &&
+        get<String>(ROOT_RETURN_DESTINATION) == AppDestination.SETTINGS.name
+    ) {
         AppDestination.SETTINGS
     } else {
         AppDestination.CHAT

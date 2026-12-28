@@ -24,14 +24,16 @@ class SettingsNavigationTest {
         // 旧模型配置页已退出 Android 导航，从保存状态恢复时回到首页。
         assertFalse("Models" in settingsSections)
         assertTrue(SETTINGS_SECTION_CONVERSATION_SHORTCUTS in settingsSections)
-        assertTrue(SETTINGS_SECTION_IMAGE in settingsSections)
-        assertTrue(SETTINGS_SECTION_SECURITY in settingsSections)
+        // 高级配置由 Gateway WebUI 管理，旧任务栈里的分区标识走首页回退。
+        listOf("Image", "Voice", "Web", "Security").forEach { section ->
+            assertFalse(section in settingsSections)
+            assertEquals(R.string.settings_title, settingsSectionTitleResource(section))
+        }
     }
 
     @Test
     fun siblingFeaturesAreNotTreatedAsInternalSettingsSections() {
-        // Channels、Apps 等由 app 组合根导航，不能成为 Settings feature 内部 section，
-        // 否则会重新引入兄弟 feature 依赖或空白占位页面。
+        // 以前的独立管理页面已经退役，旧标识不能被当成有效的设置详情。
         assertFalse("Channels" in settingsSections)
         assertFalse("Apps" in settingsSections)
         assertFalse("Workspaces" in settingsSections)
@@ -51,14 +53,6 @@ class SettingsNavigationTest {
         // Compose 展示层必须传入当前 Locale 的空值资源；纯函数原样使用调用方文案，
         // 不允许再通过默认参数把英文哨兵值泄漏回中文界面。
         assertEquals("Gateway 地址不可用", gatewayEndpointLabel("   ", "Gateway 地址不可用"))
-    }
-
-
-    @Test
-    fun shortPathUsesCallerProvidedLocalizedEmptyLabel() {
-        // 路径格式化函数不得内置英文回退；空值文案必须由当前 Locale 的展示边界传入。
-        assertEquals("未选择工作区", shortPath(null, "未选择工作区"))
-        assertEquals("/tmp/workspace", shortPath("/tmp/workspace", "未选择工作区"))
     }
 
     @Test

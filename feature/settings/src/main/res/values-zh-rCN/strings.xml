@@ -4,47 +4,22 @@
     <string name="settings_back">返回</string>
     <string name="settings_appearance">外观</string>
     <string name="settings_models_providers">模型与提供商</string>
-    <string name="settings_image_generation">图像生成</string>
-    <string name="settings_voice">语音</string>
-    <string name="settings_web_search">网页搜索</string>
     <string name="settings_gateway_system">Gateway 与系统</string>
-    <string name="settings_app_safety">应用安全</string>
 
     <!-- 设置首页分组和入口。 -->
     <string name="settings_group_general">常规</string>
-    <string name="settings_group_ai">AI</string>
-    <string name="settings_group_ai_capabilities">AI 与能力</string>
-    <string name="settings_group_integrations_automation">集成与自动化</string>
-    <string name="settings_group_system_security">系统与安全</string>
     <string name="settings_group_account">账户</string>
     <string name="settings_appearance_summary">主题、语言、密度与显示</string>
-    <string name="settings_models_summary">提供商、凭据与模型调用顺序</string>
     <string name="settings_apps">应用</string>
-    <string name="settings_apps_summary">安装和管理助手应用</string>
-    <string name="settings_skills">技能</string>
-    <string name="settings_skills_summary">管理助手能力</string>
-    <string name="settings_image_generation_summary">提供商、模型与输出默认值</string>
-    <string name="settings_voice_summary">音频转写提供商与模型</string>
-    <string name="settings_web_search_summary">搜索提供商与凭据</string>
     <string name="settings_channels">渠道</string>
-    <string name="settings_channels_summary">将消息渠道连接到你的助手</string>
-    <string name="settings_automations">自动化</string>
-    <string name="settings_automations_summary">创建和管理定时任务</string>
     <string name="settings_workspaces">工作区</string>
-    <string name="settings_workspaces_summary">默认工作区与访问模式</string>
-    <string name="settings_gateway_system_summary">运行时、API 服务与连接详情</string>
-    <string name="settings_app_safety_summary">本地服务与默认访问规则</string>
-    <string name="settings_security_pairing">安全与配对</string>
-    <string name="settings_security_pairing_summary">查看设备配对请求</string>
     <string name="settings_about">关于</string>
-    <string name="settings_about_summary">版本信息与 Gateway 更新检查</string>
     <string name="settings_check_app_update">检查 App 更新</string>
     <string name="settings_current_app_version">当前版本 %1$s（%2$s）</string>
     <string name="settings_log_out">退出登录</string>
 
     <!-- Gateway 和状态摘要。 -->
     <string name="settings_gateway">Gateway</string>
-    <string name="settings_gateway_status">Gateway %1$s</string>
     <string name="settings_connection_connected">已连接</string>
     <string name="settings_connection_connecting">连接中</string>
     <string name="settings_connection_disconnected">已断开</string>
@@ -52,23 +27,7 @@
     <string name="settings_gateway_endpoint_unavailable">Gateway 地址不可用</string>
     <string name="settings_manage">管理</string>
     <string name="settings_reconnect">重新连接</string>
-    <string name="settings_reconnect_current">重新连接当前 Gateway</string>
-    <string name="settings_configure_provider">配置提供商</string>
-    <string name="settings_current_model">当前模型</string>
-    <string name="settings_not_configured">未配置</string>
-    <string name="settings_configured">已配置</string>
-    <string name="settings_no_configured_providers">没有已配置的提供商</string>
-    <string name="settings_no_key_required">无需密钥</string>
-    <string name="settings_enabled">已启用</string>
-    <string name="settings_disabled">已停用</string>
-    <string name="settings_unavailable">不可用</string>
-    <string name="settings_ready">就绪</string>
-    <string name="settings_not_connected">未连接</string>
-    <string name="settings_restart_pending">等待重启</string>
-    <string name="settings_default_workspace">默认工作区</string>
-    <string name="settings_no_workspace_selected">未选择工作区</string>
     <string name="settings_update_available_version">可更新至 v%1$s</string>
-    <string name="settings_token_usage">Token 用量</string>
 
     <!-- 外观页。 -->
     <string name="settings_group_interface">界面</string>
@@ -121,10 +80,6 @@
     <string name="settings_update_retry_available">可重试</string>
 
     <!-- 设置保存状态。 -->
-    <string name="settings_saved_restart_ready">已保存，可在方便时重启。</string>
-    <string name="settings_save_restart_ready">保存更改后，可在方便时重启。</string>
-    <string name="settings_up_to_date">设置已是最新状态。</string>
-    <string name="settings_saving">正在保存</string>
     <string name="settings_save">保存</string>
 
     <!-- 设置输入组件与模型选择器。 -->
@@ -132,83 +87,12 @@
     <string name="settings_checking_ellipsis">正在检查…</string>
     <string name="settings_check_for_updates">检查更新</string>
     <string name="settings_you_are_up_to_date">已是最新版本</string>
-    <string name="settings_select_image_model">选择图片模型</string>
-    <string name="settings_search_or_type_model_id">搜索或输入模型 ID</string>
-    <string name="settings_type_supported_model_id">输入此提供商支持的模型 ID。</string>
-    <string name="settings_selected">已选择</string>
-    <string name="settings_use_model_id">使用“%1$s”</string>
-    <string name="settings_hide_api_key">隐藏 API 密钥</string>
-    <string name="settings_show_api_key">显示 API 密钥</string>
-    <string name="settings_edit_api_key">编辑 API 密钥</string>
-    <string name="settings_decrease">减少</string>
-    <string name="settings_increase">增加</string>
+
+
 
 
     <!-- 模型、Provider 与通用输入操作文案。 -->
-    <string name="settings_models">模型</string>
-    <string name="settings_no_models_available">暂无可用模型</string>
-    <string name="settings_connect_gateway_model_presets">连接 Gateway 以加载模型预设。</string>
-    <string name="settings_refresh">刷新</string>
-    <string name="settings_active">当前使用</string>
-    <string name="settings_edit_model">编辑模型</string>
-    <string name="settings_delete_model">删除模型</string>
-    <string name="settings_add_model_configuration">添加模型配置</string>
-    <string name="settings_migrate_model_configurations">迁移模型配置</string>
-    <string name="settings_primary_and_fallback_models">主模型与备用模型</string>
-    <string name="settings_unknown_preset">未知预设：%1$s</string>
-    <string name="settings_primary">主模型</string>
-    <string name="settings_fallback">备用模型 %1$d</string>
-    <string name="settings_move_up">上移</string>
-    <string name="settings_move_down">下移</string>
-    <string name="settings_providers_unavailable">提供商不可用</string>
-    <string name="settings_provider_settings_failed">无法加载提供商设置。</string>
-    <string name="settings_connected">已连接</string>
-    <string name="settings_edit_provider">编辑提供商</string>
-    <string name="settings_edit_provider_title">编辑 %1$s</string>
-    <string name="settings_provider_name">提供商名称</string>
-    <string name="settings_keep_existing">保留现有密钥</string>
-    <string name="settings_clear">清除</string>
-    <string name="settings_clear_stored_key">清除已保存的密钥</string>
-    <string name="settings_api_base">API 地址</string>
-    <string name="settings_api_type">API 类型</string>
-    <string name="settings_proxy">代理</string>
-    <string name="settings_thinking_style">思考风格</string>
-    <string name="settings_region">区域</string>
-    <string name="settings_profile">配置文件</string>
-    <string name="settings_extra_headers_json">额外请求头（JSON）</string>
-    <string name="settings_extra_body_json">额外请求体（JSON）</string>
-    <string name="settings_extra_query_json">额外查询参数（JSON）</string>
-    <string name="settings_signing_out">正在退出…</string>
-    <string name="settings_sign_out">退出登录</string>
-    <string name="settings_starting">正在启动…</string>
-    <string name="settings_start_oauth_login">开始 OAuth 登录</string>
-    <string name="settings_authorization_code">授权码（如果需要）</string>
-    <string name="settings_completing">正在完成…</string>
-    <string name="settings_complete_oauth_login">完成 OAuth 登录</string>
-    <string name="settings_add_custom_provider">添加自定义提供商</string>
-    <string name="settings_api_key_optional">API 密钥（可选）</string>
-    <string name="settings_proxy_optional">代理（可选）</string>
-    <string name="settings_thinking_style_optional">思考风格（可选）</string>
-    <string name="settings_extra_headers_json_optional">额外请求头（JSON 对象，可选）</string>
-    <string name="settings_extra_body_json_optional">额外请求体（JSON 对象，可选）</string>
-    <string name="settings_extra_query_json_optional">额外查询参数（JSON 对象，可选）</string>
-    <string name="settings_create">创建</string>
     <string name="settings_cancel">取消</string>
-    <string name="settings_unsupported_advanced_field">不支持的高级字段：%1$s</string>
-    <string name="settings_delete_model_configuration_title">删除模型配置？</string>
-    <string name="settings_delete">删除</string>
-    <string name="settings_edit_model_configuration">编辑模型配置</string>
-    <string name="settings_label">标签</string>
-    <string name="settings_name_optional">名称（可选）</string>
-    <string name="settings_name">名称</string>
-    <string name="settings_model">模型</string>
-    <string name="settings_max_tokens_optional">最大令牌数（可选）</string>
-    <string name="settings_context_window_optional">上下文窗口（可选）</string>
-    <string name="settings_temperature_optional">温度（0–2，可选）</string>
-    <string name="settings_reasoning_effort_optional">推理强度（可选）</string>
-    <string name="settings_default">默认</string>
-    <string name="settings_numeric_values_invalid">数值无效，请检查允许的范围。</string>
-    <string name="settings_saving_ellipsis">正在保存…</string>
 
 
     <!-- App 更新对话框文案。 -->
@@ -222,7 +106,6 @@
     <string name="settings_check">检查</string>
     <string name="settings_download">下载</string>
     <string name="settings_install">安装</string>
-    <string name="settings_retry">重试</string>
     <string name="settings_done">完成</string>
     <string name="settings_close">关闭</string>
     <string name="settings_new_version">新版本：%1$s</string>
@@ -236,27 +119,7 @@
     <string name="settings_new_version_title">发现新版本</string>
     <string name="settings_update_failed_title">更新失败</string>
 
-    <string name="settings_open_item">打开 %1$s</string>
-    <string name="settings_open">打开</string>
 
-    <string name="settings_enter_api_key">输入 API 密钥</string>
-    <string name="settings_replacement_api_key">替换 API 密钥</string>
-    <string name="settings_oauth">OAuth</string>
-    <string name="settings_signed_in_as">已登录：%1$s</string>
-    <string name="settings_interactive_oauth_description">此提供商使用交互式 OAuth 流程。</string>
-    <string name="settings_open_url_in_browser">在浏览器中打开此 URL：</string>
-    <string name="settings_legacy_model_configuration">旧版模型配置</string>
-    <string name="settings_migrate_model_description">将旧版主模型和备用模型设置转换为具名模型预设。</string>
-    <string name="settings_migrating">正在迁移…</string>
-    <string name="settings_migrate">迁移</string>
-    <string name="settings_model_call_order">模型调用顺序</string>
-    <string name="settings_model_call_order_description">优先使用第一个模型；请求失败时依次尝试后续模型。</string>
-    <string name="settings_providers">提供商</string>
-    <string name="settings_oauth_account">OAuth：%1$s</string>
-    <string name="settings_no_models_found">未找到模型</string>
-    <string name="settings_provider_returned_no_models">此提供商没有返回模型。</string>
-    <string name="settings_auto">自动</string>
-    <string name="settings_select">选择</string>
 
     <string name="settings_gateway_replace">更换 Gateway 配置</string>
     <string name="settings_gateway_replace_hint">同时填写地址和引导密钥。验证失败时会保留当前连接。</string>
@@ -264,19 +127,12 @@
     <string name="settings_gateway_secret">引导密钥</string>
     <string name="settings_gateway_validating">正在验证…</string>
     <string name="settings_gateway_reconfigured">Gateway 配置已保存。</string>
-    <string name="settings_gateway_api_service">API 服务</string>
-    <string name="settings_gateway_api_running">运行中</string>
-    <string name="settings_gateway_api_stopped">已停止</string>
-    <string name="settings_gateway_api_unavailable">本地 API 服务不可用。</string>
-    <string name="settings_gateway_api_start">启动</string>
-    <string name="settings_gateway_api_stop">停止</string>
     <string name="settings_gateway_connection">服务器连接</string>
     <string name="settings_receive_dev_updates">接收测试版</string>
     <string name="settings_update_channel_dev">测试版</string>
     <string name="settings_update_channel_release">正式版</string>
     <string name="settings_receive_dev_updates_summary">同时检查正式版和测试版，并选择版本最高的安装包。</string>
     <string name="settings_log_out_confirmation">退出后将断开连接，并清除此设备上的本地草稿。</string>
-    <string name="settings_gateway_loading">正在加载服务状态…</string>
     <string name="settings_update_github_token">GitHub Token</string>
     <string name="settings_update_token_configured">已在此设备配置</string>
     <string name="settings_update_token_optional">可选。仅用于查询 GitHub 发布版本。</string>
@@ -292,5 +148,4 @@
     <string name="shortcut_no_conversations">暂无可固定的会话</string>
     <string name="shortcut_no_matches">没有匹配的会话</string>
     <string name="shortcut_clear_search">清除搜索</string>
-    <string name="settings_provider_managed_on_gateway">提供商凭据在 Gateway WebUI 中管理。</string>
 </resources>

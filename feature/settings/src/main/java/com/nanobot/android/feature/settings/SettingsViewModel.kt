@@ -140,22 +140,6 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    fun network(local: Boolean, mode: String) = viewModelScope.launch {
-        repository.networkSafety(local, mode)
-    }
-
-    fun updateWebSearch(update: WebSearchSettingsUpdate) = viewModelScope.launch {
-        repository.updateWebSearch(update)
-    }
-
-    fun updateImage(update: ImageGenerationSettingsUpdate) = viewModelScope.launch {
-        repository.updateImage(update)
-    }
-
-    fun updateTranscription(update: TranscriptionSettingsUpdate) = viewModelScope.launch {
-        repository.updateTranscription(update)
-    }
-
     fun setTheme(value: ThemePreference) = viewModelScope.launch { preferences.setTheme(value) }
     // 和主题明暗共享 DataStore 的状态流，使页面开关与应用根主题一起收到已保存的值。
     fun setDynamicColor(enabled: Boolean) = viewModelScope.launch { preferences.setUseDynamicColor(enabled) }

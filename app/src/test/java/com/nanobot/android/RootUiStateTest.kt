@@ -86,7 +86,7 @@ class RootUiStateTest {
                 "root.selectedKey" to "websocket:restored",
                 "root.destination" to AppDestination.SETTINGS.name,
                 "root.draftingNewTopic" to true,
-                "root.settingsSection" to "Image",
+                "root.settingsSection" to SETTINGS_SECTION_SYSTEM,
                 "root.returnDestination" to AppDestination.SETTINGS.name,
             ),
         ).readRootUiState()
@@ -94,8 +94,24 @@ class RootUiStateTest {
         assertEquals("websocket:restored", restored.selectedKey)
         assertEquals(AppDestination.SETTINGS, restored.destination)
         assertEquals(true, restored.draftingNewTopic)
-        assertEquals("Image", restored.settingsSection)
+        assertEquals(SETTINGS_SECTION_SYSTEM, restored.settingsSection)
         assertEquals(AppDestination.SETTINGS, restored.returnDestination)
+    }
+
+    @Test
+    fun retiredSettingsDetailRestoresTheSettingsHome() {
+        // Android 重建活动可能带回旧设置详情。根状态在恢复时归一化，返回键直接离开设置首页。
+        val restored = SavedStateHandle(
+            mapOf(
+                "root.destination" to AppDestination.SETTINGS.name,
+                "root.settingsSection" to "Image",
+                "root.returnDestination" to AppDestination.SETTINGS.name,
+            ),
+        ).readRootUiState()
+
+        assertEquals(AppDestination.SETTINGS, restored.destination)
+        assertEquals(SETTINGS_SECTION_OVERVIEW, restored.settingsSection)
+        assertEquals(AppDestination.CHAT, restored.navigateBackState().destination)
     }
 
     @Test

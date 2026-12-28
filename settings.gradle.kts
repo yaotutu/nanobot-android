@@ -37,10 +37,5 @@ include(
     ":feature:sidebar",
     ":feature:workspaces",
     ":feature:settings",
-    ":feature:apps",
-    ":feature:skills",
-    ":feature:automations",
-    ":feature:channels",
-    ":feature:security",
 )
 

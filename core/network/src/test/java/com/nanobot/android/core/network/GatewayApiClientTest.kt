@@ -50,8 +50,8 @@ class GatewayApiClientTest {
         val api = GatewayApiClient(
             OkHttpClient(), json, endpoint, credentials,
             GatewayMutationTransport { action, payload, timeout, stillCurrent ->
-                assertEquals("settings.channel.configure", action)
-                assertEquals(150_000L, timeout)
+                assertEquals("sidebar.update", action)
+                assertEquals(20_000L, timeout)
                 assertTrue(stillCurrent())
                 assertEquals(
                     json.parseToJsonElement("""{"name":"demo","enable":false,"values":{"items":[1,"two"]}}"""),
@@ -61,7 +61,7 @@ class GatewayApiClientTest {
             },
         )
         val result = api.mutate<TestPayload>(
-            GatewayMutation.SETTINGS_CHANNEL_CONFIGURE,
+            GatewayMutation.SIDEBAR_UPDATE,
             mapOf("name" to "demo", "enable" to false, "values" to mapOf("items" to listOf(1, "two")), "instance_id" to null),
         )
         assertEquals("ok", result.value)

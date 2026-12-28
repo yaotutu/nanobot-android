@@ -166,11 +166,6 @@ dependencies {
     implementation(project(":feature:sidebar"))
     implementation(project(":feature:workspaces"))
     implementation(project(":feature:settings"))
-    implementation(project(":feature:apps"))
-    implementation(project(":feature:skills"))
-    implementation(project(":feature:automations"))
-    implementation(project(":feature:channels"))
-    implementation(project(":feature:security"))
 
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.core.ktx)

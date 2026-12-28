@@ -59,7 +59,7 @@ Android 优先支持 Gateway 连接、对话收发、实时回复与 Agent Activ
 | `core/model`、`core/network`、`core/transport`、`core/persistence` | 共享数据、Gateway HTTP、实时传输、持久化 |
 | `core/designsystem` | 共享设计令牌与稳定的跨 Feature 界面组合 |
 | `feature/auth`、`feature/chat`、`feature/sidebar` | 认证、聊天与时间线、会话列表与管理 |
-| `feature/settings`、`feature/workspaces`、`feature/apps`、`feature/skills`、`feature/automations`、`feature/channels`、`feature/security` | 设置、更新和各自管理能力 |
+| `feature/settings`、`feature/workspaces` | 应用设置、更新、Gateway 连接管理和聊天工作区数据 |
 
 Composable 渲染状态并转发事件，ViewModel 编排 UI，Repository 管数据、缓存和会话生命周期。网络、磁盘和实时副作用放在清晰的数据或业务边界。优先不可变模型、单向数据流和只读 `StateFlow`。Feature 专属绑定放在所属 `di/`，复杂 Feature 可按 `data/`、`domain/`、`ui/` 拆分，按实际职责建目录并使包名与之匹配。只把稳定且跨 Feature 的产品组合放入设计系统。
 

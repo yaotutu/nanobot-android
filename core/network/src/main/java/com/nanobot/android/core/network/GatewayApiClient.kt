@@ -2,7 +2,6 @@ package com.nanobot.android.core.network
 
 import com.nanobot.android.core.model.SessionDeleteResult
 import com.nanobot.android.core.model.SidebarStatePayload
-import com.nanobot.android.core.model.SettingsPayload
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -80,16 +79,6 @@ class GatewayApiClient @Inject constructor(
     suspend fun <T> read(
         operation: GatewayRead, deserializer: DeserializationStrategy<T>, values: Map<String, Any?>,
     ): T = request(operation.path, deserializer, query = values)
-
-    /** 设置页与工作区共用同一写入契约；工作区只修改默认模式，省略局域网访问字段。 */
-    suspend fun updateNetworkSafety(mode: String, allowLocalServices: Boolean? = null): SettingsPayload =
-        mutate(
-            GatewayMutation.SETTINGS_NETWORK_SAFETY_UPDATE,
-            mapOf(
-                "webui_default_access_mode" to mode,
-                "webui_allow_local_service_access" to allowLocalServices,
-            ),
-        )
 
     /** 会话键是原始业务标识，删除选项仅在调用方主动勾选时发送。 */
     suspend fun deleteSession(key: String, deleteAutomations: Boolean): SessionDeleteResult =
