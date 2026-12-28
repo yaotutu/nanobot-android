@@ -845,7 +845,7 @@ class DefaultChatRepositoryTest {
 
     @Test
     fun `late new chat receipt cannot replace a session opened again`() = runBlocking {
-        val creation = CompletableDeferred<WebSocket>()
+        val creation = CompletableDeferred<Pair<WebSocket, kotlinx.serialization.json.JsonElement>>()
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse =
                 if (request.path?.substringBefore('?') == "/ws") {
@@ -854,8 +854,10 @@ class DefaultChatRepositoryTest {
                             webSocket.close(code, reason)
                         }
                         override fun onMessage(webSocket: WebSocket, text: String) {
-                            val type = json.parseToJsonElement(text).jsonObject["type"]?.jsonPrimitive?.content
-                            if (type == "new_chat") creation.complete(webSocket)
+                            val frame = json.parseToJsonElement(text).jsonObject
+                            if (frame["type"]?.jsonPrimitive?.content == "new_chat") {
+                                creation.complete(webSocket to frame.getValue("request_id"))
+                            }
                         }
                     })
                 } else MockResponse().setResponseCode(404)
@@ -865,12 +867,12 @@ class DefaultChatRepositoryTest {
         withTimeout(2_000) { transport.state.first { it.status == TransportStatus.OPEN } }
         repository.openSession("webui:a", "a")
         val creating = async { runCatching { repository.newChat() } }
-        val socket = withTimeout(2_000) { creation.await() }
+        val (socket, requestId) = withTimeout(2_000) { creation.await() }
 
         // 同一个 key 再次打开已经是另一代选择，仍不能接受旧创建回执。
         repository.openSession("webui:b", "b")
         repository.openSession("webui:a", "a")
-        socket.send("""{"event":"attached","chat_id":"stale-created"}""")
+        socket.send("""{"event":"attached","chat_id":"stale-created","request_id":$requestId}""")
 
         assertEquals("session_changed", withTimeout(2_000) { creating.await() }.exceptionOrNull()?.message)
         assertEquals("webui:a", repository.state.value.sessionKey)
@@ -987,7 +989,7 @@ class DefaultChatRepositoryTest {
                                                 .jsonPrimitive
                                                 .content,
                                         )
-                                        webSocket.send("""{"event":"attached","chat_id":"draft-workspace-chat"}""")
+                                        webSocket.send("""{"event":"attached","chat_id":"draft-workspace-chat","request_id":${frame.getValue("request_id")}}""")
                                     }
                                     "message" -> {
                                         messageScope.set(
@@ -1825,6 +1827,31 @@ class DefaultChatRepositoryTest {
         // 全模块测试同时编译/执行时，宿主机线程调度偶尔会超过原来的 3 秒；这里放宽的是测试夹具上限，
         // 断言仍然等待同一个精确状态，不通过 delay 或重试掩盖生产状态机错误。
         withTimeout(ASYNC_STATE_TIMEOUT_MS) { currentRepository.state.first(predicate) }
+
+    @Test
+    fun `gateway acknowledgement switches from local input to the actual running owner`() = runBlocking {
+        val socket = connectModelCommandSocket()
+        val repository = newRepository()
+        repository.openSession("websocket:shared", "shared")
+        awaitState { !it.loading }
+        val send = async { repository.send("synthetic queued follow-up") }
+        val frame = receiveModelCommand()
+        val inputId = frame.getValue("turn_id")
+        // 预占期间不能误停服务端上另一个客户端创建的回合。
+        assertNull(repository.captureStopRequest())
+        socket.send("""{"event":"message_accepted","chat_id":"shared","turn_id":$inputId,
+            "starts_turn":false,"waiting_for_model":true,"active_turn_id":"remote-run"}""")
+        assertEquals(ChatSendOutcome.Accepted, withTimeout(ASYNC_STATE_TIMEOUT_MS) { send.await() })
+        awaitState { it.activeTurnId == "remote-run" }
+        assertEquals("remote-run", repository.captureStopRequest()?.turnId)
+
+        // 旧输入的终态不能结束真实 owner。另一个设备启动下一轮时，running 事件接管归属。
+        val next = async(start = CoroutineStart.UNDISPATCHED) { awaitState { it.activeTurnId == "next-run" } }
+        assertTrue(socket.send("""{"event":"turn_end","chat_id":"shared","turn_id":$inputId}"""))
+        assertTrue(socket.send("""{"event":"goal_status","chat_id":"shared","status":"running","turn_id":"next-run","started_at":1700000000.5}"""))
+        next.await()
+        assertEquals("next-run", repository.captureStopRequest()?.turnId)
+    }
 
     /** 测试按真实 Socket 帧分开接收和回复，由各用例控制回执与会话切换的顺序。 */
     private suspend fun connectModelCommandSocket(createdChatId: String? = null): WebSocket {

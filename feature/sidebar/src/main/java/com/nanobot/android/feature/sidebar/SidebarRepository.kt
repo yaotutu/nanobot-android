@@ -736,12 +736,21 @@ class DefaultSidebarRepository private constructor(
             InboundEvent.SessionsChanged,
             InboundEvent.SidebarStateUpdated -> scheduleActivityRefresh()
             is InboundEvent.MessageAccepted -> {
-                // 侧信道 ACK 可能没有启动新回合，运行状态由后续事件与会话快照确认。
-                if (event.startsTurn != false) updateActivity(event.chatId, running = true, completed = false)
+                // 只在 Gateway 宣告 owner 或明确启动回合时标为运行中，单纯接收不代表正在执行。
+                if (event.activeTurnId != null || (event.startsTurn == true && !event.waitingForModel)) {
+                    updateActivity(event.chatId, running = true, completed = false)
+                }
+                scheduleActivityRefresh()
+            }
+            is InboundEvent.UserMessage -> {
+                if (event.activeTurnId != null || (event.startsTurn == true && !event.waitingForModel)) {
+                    updateActivity(event.chatId, running = true, completed = false)
+                }
                 scheduleActivityRefresh()
             }
             is InboundEvent.GoalStatus -> {
-                val running = !event.status.equals("idle", ignoreCase = true)
+                if (event.status != "running" && event.status != "idle") return
+                val running = event.status == "running"
                 updateActivity(event.chatId, running = running, completed = !running)
                 if (!running) scheduleActivityRefresh()
             }

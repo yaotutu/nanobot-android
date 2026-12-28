@@ -42,6 +42,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.nanobot.android.core.designsystem.nanobotElevatedGroupColor
+import com.nanobot.android.core.network.WebUiCompatibilityIssue
 import com.nanobot.android.core.network.GatewayServerAddressError
 import com.nanobot.android.core.network.GatewayServerAddressResult
 import com.nanobot.android.core.network.normalizeGatewayServerAddress
@@ -203,6 +204,12 @@ fun gatewayConfigurationErrorMessage(error: GatewayConfigurationError): String =
     GatewayConfigurationError.HtmlResponse -> stringResource(R.string.error_gateway_html)
     GatewayConfigurationError.NonJsonResponse -> stringResource(R.string.error_gateway_non_json)
     GatewayConfigurationError.InvalidResponse -> stringResource(R.string.error_gateway_invalid_response)
+    // 明确显示需要更新的一端；仅在协议声明无效时显示契约错误。
+    is GatewayConfigurationError.IncompatibleWebUi -> stringResource(when (error.issue) {
+        WebUiCompatibilityIssue.UPDATE_GATEWAY -> R.string.error_gateway_update_required
+        WebUiCompatibilityIssue.UPDATE_ANDROID -> R.string.error_android_update_required
+        WebUiCompatibilityIssue.INVALID_CONTRACT -> R.string.error_gateway_webui_contract
+    })
     is GatewayConfigurationError.Http -> stringResource(R.string.error_gateway_http, error.status)
     GatewayConfigurationError.StorageFailure -> stringResource(R.string.error_gateway_storage)
     GatewayConfigurationError.Cancelled -> stringResource(R.string.error_gateway_cancelled)

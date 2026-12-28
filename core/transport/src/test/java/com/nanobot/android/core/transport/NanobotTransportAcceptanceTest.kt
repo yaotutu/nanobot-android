@@ -525,7 +525,8 @@ class NanobotTransportAcceptanceTest {
         connectWebSocket()
 
         val newChat = async(SupervisorJob()) { transport.newChat(timeoutMs = 5_000) }
-        assertEquals("new_chat", receiveFrame().getValue("type").jsonPrimitive.content)
+        val creation = receiveFrame()
+        assertEquals("new_chat", creation.getValue("type").jsonPrimitive.content)
         val error = async(start = CoroutineStart.UNDISPATCHED) {
             transport.errors.first { it is TransportError.WorkspaceScopeRejected }
         }
@@ -533,7 +534,7 @@ class NanobotTransportAcceptanceTest {
         // new_chat 被拒绝时服务端还没有 chat_id/turn_id。Transport 必须直接结束 pending
         // 创建请求，不能让首次发送一直等到 20 秒超时后才恢复 Composer。
         serverSocket.get()!!.send(
-            """{"event":"error","detail":"workspace_scope_rejected","reason":"workspace controls are localhost-only"}""",
+            """{"event":"error","detail":"workspace_scope_rejected","reason":"workspace controls are localhost-only","request_id":${creation.getValue("request_id")}}""",
         )
 
         awaitIllegalStateMessage("workspace_scope_rejected: workspace controls are localhost-only") {

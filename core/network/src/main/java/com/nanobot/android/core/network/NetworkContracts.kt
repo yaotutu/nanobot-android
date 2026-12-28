@@ -52,6 +52,13 @@ annotation class RestClient
 @Retention(AnnotationRetention.BINARY)
 annotation class WebSocketClient
 
+/** 协议不兼容属于版本问题，不能按 Secret 错误清理已保存的连接配置。 */
+enum class WebUiCompatibilityIssue {
+    UPDATE_GATEWAY,
+    UPDATE_ANDROID,
+    INVALID_CONTRACT,
+}
+
 sealed class GatewayException(message: String, cause: Throwable? = null) : Exception(message, cause) {
     class Http(val status: Int, message: String) : GatewayException(message)
     class AuthenticationRequired(message: String = "authentication_required") : GatewayException(message)
@@ -60,6 +67,7 @@ sealed class GatewayException(message: String, cause: Throwable? = null) : Excep
         GatewayException("webui_mutation_delivery_unknown", cause)
 
     class MutationNotConnected : GatewayException("webui_mutation_not_connected")
+    class IncompatibleWebUi(val issue: WebUiCompatibilityIssue) : GatewayException("gateway_webui_incompatible")
     class HtmlResponse : GatewayException("gateway_html_response")
     class NonJsonResponse : GatewayException("non_json_response")
     class InvalidPayload(cause: Throwable) : GatewayException("invalid_payload", cause)

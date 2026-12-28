@@ -89,10 +89,12 @@ class NanobotTransport @Inject constructor(
     private val mutableState = MutableStateFlow(TransportState())
     private val mutableEvents = MutableSharedFlow<InboundEvent>(extraBufferCapacity = 128)
     private val mutableErrors = MutableSharedFlow<TransportError>(extraBufferCapacity = 32)
-    private val knownChats = linkedSetOf<String>()
     // 重连只恢复当前会话及仍在执行的订阅，避免逐个 hydrate 本次登录打开过的所有历史会话。
     private var selectedChatId: String? = null
     private val activeChats = linkedMapOf<String, String?>()
+    // 完成事件可能先于 ACK 到达。保留最近结束的回合，后到的接收回执仍可确认送达，
+    // 但不能重新打开已结束的运行状态或成为重连时要自动挂接的目标。
+    private val finishedRuns = linkedSetOf<Pair<String, String>>()
     private val outbound = ArrayDeque<QueuedFrame>()
     /** pending 请求统一由关联表管理，避免协议路由、超时和断线各自维护一份清理规则。 */
     private val requests = TransportRequestRegistry()
@@ -224,18 +226,11 @@ class NanobotTransport @Inject constructor(
         mutableState.value = mutableState.value.copy(status = TransportStatus.CLOSED)
     }
 
-    /**
-     * 清除当前认证会话登记的聊天连接。
-     *
-     * `knownChats` 不能在普通断线或后台切换时清空，因为这些场景需要在同一
-     * 认证会话恢复 WebSocket 后重新发送 Attach。Logout 则不同：认证主体已经
-     * 发生变化，旧账号的 chat id 不得被新账号的连接再次 attach，因此由
-     * AppViewModel 在注销前显式清理这份会话级登记。
-     */
+    /** 认证主体变化时清除挂接目标及回合状态，避免新连接订阅旧 Gateway 的会话。 */
     @Synchronized fun clearAttachments() {
-        knownChats.clear()
         selectedChatId = null
         activeChats.clear()
+        finishedRuns.clear()
     }
 
     @Synchronized fun onBackground() {
@@ -315,7 +310,6 @@ class NanobotTransport @Inject constructor(
     fun attach(chatId: String) {
         if (chatId.isBlank()) return
         synchronized(this) {
-            knownChats += chatId
             selectedChatId = chatId
             sendIfOpen(OutboundFrame.Attach(chatId))
         }
@@ -326,15 +320,8 @@ class NanobotTransport @Inject constructor(
     fun updateDialogueUnread(sessionKey: String, unread: Boolean): Boolean =
         state.value.status == TransportStatus.OPEN && sendIfOpen(OutboundFrame.UpdateDialogueUnread(sessionKey, unread))
 
-    suspend fun newChat(scope: WorkspaceScope? = null, timeoutMs: Long = 20_000): String {
-        check(networkAvailable) { "network_unavailable" }
-        val request = CompletableDeferred<String>()
-        requests.registerNewChat(request)
-        synchronized(this) { enqueue("new-chat", OutboundFrame.NewChat(scope)) }
-        return awaitWithTimeout(request, timeoutMs, "new chat timeout") {
-            if (requests.removeNewChat(request)) removeQueued("new-chat")
-        }
-    }
+    suspend fun newChat(scope: WorkspaceScope? = null, timeoutMs: Long = 20_000): String =
+        requestChat(timeoutMs, "new chat timeout") { requestId -> OutboundFrame.NewChat(scope, requestId) }
 
     suspend fun forkChat(
         sourceChatId: String,
@@ -342,22 +329,35 @@ class NanobotTransport @Inject constructor(
         title: String? = null,
         timeoutMs: Long = 5_000,
     ): String {
-        check(networkAvailable) { "network_unavailable" }
         require(sourceChatId.isNotBlank() && beforeUserIndex >= 0) { "invalid_fork_position" }
-        val request = CompletableDeferred<String>()
-        requests.registerNewChat(request)
-        synchronized(this) {
-            enqueue(
-                "new-chat",
-                OutboundFrame.ForkChat(
-                    sourceChatId = sourceChatId,
-                    beforeUserIndex = beforeUserIndex,
-                    title = title?.trim()?.takeIf(String::isNotEmpty),
-                ),
+        return requestChat(timeoutMs, "fork timeout") { requestId ->
+            OutboundFrame.ForkChat(
+                sourceChatId = sourceChatId,
+                beforeUserIndex = beforeUserIndex,
+                title = title?.trim()?.takeIf(String::isNotEmpty),
+                requestId = requestId,
             )
         }
-        return awaitWithTimeout(request, timeoutMs, "fork timeout") {
-            if (requests.removeNewChat(request)) removeQueued("new-chat")
+    }
+
+    /** 连接锁同时保护登记与写入，断线清理无法插入两步之间，阻止已取消的创建帧进入新连接。 */
+    private suspend fun requestChat(
+        timeoutMs: Long,
+        timeoutMessage: String,
+        frame: (String) -> OutboundFrame,
+    ): String {
+        val requestId = UUID.randomUUID().toString()
+        val request = CompletableDeferred<String>()
+        val queueId = chatRequestQueueId(requestId)
+        synchronized(this) {
+            check(networkAvailable) { "network_unavailable" }
+            requests.registerNewChat(requestId, request)
+            enqueue(queueId, frame(requestId))
+        }
+        return awaitWithTimeout(request, timeoutMs, timeoutMessage) {
+            synchronized(this) {
+                if (requests.takeNewChat(requestId) != null) removeQueued(queueId)
+            }
         }
     }
 
@@ -403,7 +403,6 @@ class NanobotTransport @Inject constructor(
                 "queue_not_connected"
             }
             requests.registerMessage(key, pending)
-            knownChats += chatId
             if (media == null && !queuedSend) enqueue("message:$key", frame, encoded)
             else if (!sendIfOpen(frame, encoded)) {
                 requests.removeMessage(key, pending)
@@ -499,7 +498,7 @@ class NanobotTransport @Inject constructor(
      * Transport 私自启动协程后吞掉异常。重复点击的幂等保护属于 Chat 状态机，Transport 只负责
      * 一次明确的协议请求。
      */
-    suspend fun stopTurn(chatId: String, expectedConnection: Long) {
+    suspend fun stopTurn(chatId: String, expectedConnection: Long, expectedTurnId: String? = null) {
         val turnId = SYSTEM_TURN_PREFIX + UUID.randomUUID()
         val pending = CompletableDeferred<SystemCommandResult?>()
         synchronized(this) {
@@ -507,6 +506,11 @@ class NanobotTransport @Inject constructor(
             check(state.value.canonicalRefreshGeneration == expectedConnection && state.value.status == TransportStatus.OPEN) {
                 "stop_turn_not_connected"
             }
+            // 命令在 Gateway 侧针对当下回合，写帧前再次核对 Transport 已观察到的 owner。
+            val owner = activeChats[chatId]
+            check(expectedTurnId == null ||
+                ((chatId to expectedTurnId) !in finishedRuns && (owner == null || owner == expectedTurnId))
+            ) { "stop_turn_changed" }
             requests.registerSystemCommand(turnId, pending)
             if (!sendIfOpen(OutboundFrame.Message(chatId, "/stop", turnId = turnId, webui = true))) {
                 requests.removeSystemCommand(turnId, pending)
@@ -664,10 +668,15 @@ class NanobotTransport @Inject constructor(
                 requests.rejectTranscriptions(error, event.requestId)
             }
             is InboundEvent.MessageAccepted -> {
-                if (event.startsTurn == true) activeChats[event.chatId] = event.turnId
+                val owner = event.activeTurnId ?: event.turnId.takeIf { event.startsTurn == true && !event.waitingForModel }
+                val active = observeRun(event.chatId, owner)
                 acceptMessage(event.chatId, event.turnId)
-                // ACK 即使晚于本地超时，也要交给会话核对原草稿。
-                publishEvent(event)
+                // 已结束回合的迟到 ACK 仍用于对账，只去掉会让 UI 重启回合的归属字段。
+                publishEvent(if (owner != null && !active) event.copy(activeTurnId = null, startsTurn = false) else event)
+            }
+            is InboundEvent.UserMessage -> {
+                val owner = event.activeTurnId ?: event.turnId.takeIf { event.startsTurn == true && !event.waitingForModel }
+                if (owner == null || observeRun(event.chatId, owner)) publishEvent(event)
             }
             // `ready` 表示 WebSocket 握手完成，并携带服务端分配的默认会话；
             // 它不是 `new_chat`/`fork_chat` 的响应。只有 `attached` 才能完成
@@ -680,13 +689,27 @@ class NanobotTransport @Inject constructor(
                 sendIfOpen(OutboundFrame.GetActiveDialogues)
             }
             is InboundEvent.Attached -> {
+                event.requestId?.let { id ->
+                    val pending = requests.takeNewChat(id) ?: return
+                    removeQueued(chatRequestQueueId(id))
+                    pending.complete(event.chatId)
+                }
                 event.liveTurnIds?.let { turns ->
                     turns.lastOrNull()?.let { activeChats[event.chatId] = it } ?: activeChats.remove(event.chatId)
                 }
-                resolveNewChat(event.chatId)
                 publishEvent(event.copy(connectionGeneration = state.value.canonicalRefreshGeneration))
             }
             is InboundEvent.Error -> {
+                event.requestId?.let { id ->
+                    val pending = requests.takeNewChat(id) ?: return
+                    removeQueued(chatRequestQueueId(id))
+                    val failure = listOfNotNull(event.detail, event.reason).joinToString(": ")
+                    pending.completeExceptionally(IllegalStateException(failure.ifBlank { "chat_request_rejected" }))
+                    if (event.detail == "workspace_scope_rejected") {
+                        mutableErrors.tryEmit(TransportError.WorkspaceScopeRejected(event.chatId, null, event.reason))
+                    }
+                    return
+                }
                 val chatId = event.chatId
                 val turnId = event.turnId
                 if (chatId != null && turnId != null) {
@@ -698,15 +721,7 @@ class NanobotTransport @Inject constructor(
                     chatId == null &&
                     turnId == null
                 ) {
-                    // 创建新会话尚未分配 chat_id，服务端只能返回无路由字段的拒绝事件。
-                    // 如果不在这里结束 pending new_chat，首次发送会错误地等待超时，表现为“切换
-                    // Workspace 后无法发送”；同时移除队列，避免迟到的 attached 再次误绑定。
-                    val failure = IllegalStateException(
-                        listOfNotNull(event.detail, event.reason)
-                            .joinToString(": ")
-                            .ifBlank { "workspace_scope_rejected" },
-                    )
-                    if (requests.failNewChat(failure)) removeQueued("new-chat")
+                    // 无关联编号的工作区错误只用于全局反馈，不能终止正在等待的创建请求。
                     mutableErrors.tryEmit(
                         TransportError.WorkspaceScopeRejected(
                             chatId = null,
@@ -722,7 +737,7 @@ class NanobotTransport @Inject constructor(
                 publishEvent(event)
             }
             is InboundEvent.TurnEnd -> {
-                if (event.turnId == null || activeChats[event.chatId] == event.turnId) activeChats.remove(event.chatId)
+                finishRun(event.chatId, event.turnId)
                 event.turnId?.let { acceptMessage(event.chatId, it) }
                 publishEvent(event)
             }
@@ -731,7 +746,7 @@ class NanobotTransport @Inject constructor(
             is InboundEvent.StreamEnd -> { event.turnId?.let { acceptMessage(event.chatId, it) }; publishEvent(event) }
             is InboundEvent.GoalStatus -> {
                 if (event.status == "running") {
-                    activeChats[event.chatId] = event.turnId
+                    if (!observeRun(event.chatId, event.turnId)) return
                     // 新协议带有 turn_id 时必须精确匹配；旧服务端未提供 turn_id 时，
                     // 只有该会话恰好存在一个待确认的新回合，才允许安全回退。
                     val turnId = event.turnId
@@ -741,26 +756,29 @@ class NanobotTransport @Inject constructor(
                         acceptUnambiguousForChat(event.chatId, startsNewRun = true)
                     }
                 }
-                if (event.status == "idle" && (event.turnId == null || activeChats[event.chatId] == event.turnId)) {
-                    activeChats.remove(event.chatId)
-                }
+                if (event.status == "idle") finishRun(event.chatId, event.turnId)
                 publishEvent(event)
             }
             else -> publishEvent(event)
         }
     }
 
-    private fun resolveNewChat(chatId: String) {
-        synchronized(this) {
-            // 普通 attach 的回执也使用 attached 事件。若当前正在等待 new_chat/fork_chat，
-            // 已知会话的回执只能属于普通 attach，不能误完成“创建新会话”的 deferred；
-            // 否则真正的新会话回执到达时，调用方已经停止等待并丢失新 chat id。
-            if (requests.hasPendingNewChat() && chatId in knownChats) return
-            knownChats += chatId
-            // 仅交付服务端回执。是否切换订阅由 Repository 校验打开代次后通过 attach 决定。
-            if (requests.completeNewChat(chatId)) removeQueued("new-chat")
-        }
+    /** Gateway 提供明确归属时覆盖旧观测，已结束回合的迟到状态不改变挂接目标。 */
+    private fun observeRun(chatId: String, turnId: String?): Boolean {
+        if (turnId != null && (chatId to turnId) in finishedRuns) return false
+        if (turnId != null || chatId !in activeChats) activeChats[chatId] = turnId
+        return true
     }
+
+    private fun finishRun(chatId: String, turnId: String?) {
+        val owner = activeChats[chatId]
+        (turnId ?: owner)?.let {
+            finishedRuns += chatId to it
+            if (finishedRuns.size > 256) finishedRuns.remove(finishedRuns.first())
+        }
+        if (turnId == null || turnId == owner) activeChats.remove(chatId)
+    }
+
     private fun acceptMessage(chatId: String, turnId: String) {
         val key = messageKey(chatId, turnId)
         requests.takeMessage(key)?.accepted?.complete(Unit) ?: return
@@ -943,6 +961,7 @@ private const val HANDSHAKE_TIMEOUT_MS = 20_000L
 
 private fun InboundEvent.turnIdOrNull(): String? = when (this) {
     is InboundEvent.MessageAccepted -> turnId
+    is InboundEvent.UserMessage -> turnId
     is InboundEvent.Message -> turnId
     is InboundEvent.FileEdit -> turnId
     is InboundEvent.Delta -> turnId

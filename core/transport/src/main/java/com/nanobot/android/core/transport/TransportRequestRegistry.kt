@@ -14,51 +14,26 @@ import java.util.concurrent.ConcurrentHashMap
  */
 internal class TransportRequestRegistry {
     private val newChatLock = Any()
-    private var pendingNewChat: CompletableDeferred<String>? = null
+    private var pendingNewChat: Pair<String, CompletableDeferred<String>>? = null
     private val messages = ConcurrentHashMap<String, PendingTransportMessage>()
     private val transcriptions = ConcurrentHashMap<String, CompletableDeferred<String>>()
     private val webUiMutations = ConcurrentHashMap<String, CompletableDeferred<JsonElement>>()
     // 停止命令允许空结果；模型切换由调用方核对结构化回执。
     private val systemCommands = ConcurrentHashMap<String, CompletableDeferred<SystemCommandResult?>>()
 
-    fun registerNewChat(request: CompletableDeferred<String>) {
+    fun registerNewChat(requestId: String, request: CompletableDeferred<String>) {
         synchronized(newChatLock) {
             check(pendingNewChat == null) { "new_chat_pending" }
-            pendingNewChat = request
+            pendingNewChat = requestId to request
         }
     }
 
-    fun hasPendingNewChat(): Boolean = synchronized(newChatLock) { pendingNewChat != null }
-
-    fun completeNewChat(chatId: String): Boolean {
-        val request = synchronized(newChatLock) {
-            pendingNewChat.also { pendingNewChat = null }
-        } ?: return false
-        request.complete(chatId)
-        return true
-    }
-
-    fun removeNewChat(expected: CompletableDeferred<String>): Boolean {
-        synchronized(newChatLock) {
-            if (pendingNewChat !== expected) return false
-            pendingNewChat = null
-            return true
-        }
-    }
-
-    /**
-     * 原子领取并失败新会话请求。
-     *
-     * `new_chat` 的服务端拒绝事件没有 chat_id/turn_id，不能沿用 message 请求的关联键；
-     * 必须在同一把锁下摘除 pending，再完成 Deferred，避免它与超时、断线或 attached 回执
-     * 同时到达时互相覆盖。调用方拿到 true 后还应移除对应的出站队列项。
-     */
-    fun failNewChat(error: Throwable): Boolean {
-        val request = synchronized(newChatLock) {
-            pendingNewChat.also { pendingNewChat = null }
-        } ?: return false
-        request.completeExceptionally(error)
-        return true
+    /** 只领取同编号的创建请求。旧回执、普通 attach 和超时清理不能完成后发请求。 */
+    fun takeNewChat(requestId: String): CompletableDeferred<String>? = synchronized(newChatLock) {
+        val pending = pendingNewChat ?: return@synchronized null
+        if (pending.first != requestId) return@synchronized null
+        pendingNewChat = null
+        pending.second
     }
 
     fun registerMessage(key: String, pending: PendingTransportMessage) {
@@ -144,8 +119,8 @@ internal class TransportRequestRegistry {
             pendingNewChat.also { pendingNewChat = null }
         }
         if (newChat != null) {
-            queueIds += NEW_CHAT_QUEUE_ID
-            newChat.completeExceptionally(
+            queueIds += chatRequestQueueId(newChat.first)
+            newChat.second.completeExceptionally(
                 IllegalStateException(if (messageTooBig) "message_too_big" else "connection_closed"),
             )
         }
@@ -181,10 +156,10 @@ internal class TransportRequestRegistry {
         return PendingDisconnectResult(queueIds, deliveryUnknown)
     }
 
-    private companion object {
-        const val NEW_CHAT_QUEUE_ID = "new-chat"
-    }
 }
+
+/** 排队和回执使用同一请求编号，取消时只移除本次尚未发送的帧。 */
+internal fun chatRequestQueueId(requestId: String): String = "new-chat:$requestId"
 
 internal data class PendingTransportMessage(
     val chatId: String,

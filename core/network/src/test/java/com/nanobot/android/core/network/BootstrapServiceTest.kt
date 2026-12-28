@@ -57,6 +57,18 @@ class BootstrapServiceTest {
     }
 
     @Test
+    fun `bootstrap reads the gateway declared protocol and capabilities`() = runBlocking {
+        // QA 同一路径返回 terminal.webui，按区间判定兼容，不依赖 Nanobot 的发行版本字符串。
+        val payload = bootstrapJson().trim().dropLast(1) +
+            ""","terminal":{"webui":{"version":"synthetic","min_protocol":1,"max_protocol":2,"capabilities":["webui.core.v1"]}}}"""
+        server.enqueue(jsonResponse(payload))
+
+        val response = service().fetch(server.url("/").toString(), "secret")
+        response.requireCompatibleWebUi()
+        assertEquals(setOf("webui.core.v1"), response.terminal?.webui?.capabilities)
+    }
+
+    @Test
     fun `fetch omits auth header for blank secret`() = runBlocking {
         server.enqueue(jsonResponse(bootstrapJson()))
 

@@ -9,6 +9,7 @@ import com.nanobot.android.core.model.WebUiIngressLimits
 import com.nanobot.android.core.network.ApiCredentialProvider
 import com.nanobot.android.core.network.GatewayEndpointProvider
 import com.nanobot.android.core.network.GatewayException
+import com.nanobot.android.core.network.requireCompatibleWebUi
 import com.nanobot.android.core.network.GatewayServerAddressResult
 import com.nanobot.android.core.network.GatewayServerUrl
 import com.nanobot.android.core.network.normalizeGatewayServerAddress
@@ -26,9 +27,10 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-/** 鉴权系统只向登录会话发布当前活动配置已经被服务端拒绝的不可恢复事件。 */
+/** 只有当前活动配置的确定失败能改变登录状态，候选配置失败直接返回给调用方。 */
 internal sealed interface CredentialEvent {
     data class AuthenticationRejected(val serverUrl: String) : CredentialEvent
+    data class WebUiIncompatible(val requestGeneration: Long, val error: GatewayConfigurationError) : CredentialEvent
 }
 
 /**
@@ -281,6 +283,9 @@ class GatewayCredentialManager @Inject internal constructor(
                 throw error
             } catch (error: GatewayException.AuthenticationRequired) {
                 throw error
+            } catch (error: GatewayException.IncompatibleWebUi) {
+                // 已知不兼容时不能按网络抖动继续使用旧 Token。
+                throw error
             } catch (error: Exception) {
                 // 提前刷新失败时，只要旧 Token 尚未硬过期就继续使用；临时网络错误不能被
                 // 解释成配置失效。硬过期后必须抛出真实错误，禁止发送确定失效的 Token。
@@ -383,6 +388,13 @@ class GatewayCredentialManager @Inject internal constructor(
     } catch (error: GatewayException.AuthenticationRequired) {
         rejectActiveConfigurationLocked(expectedGeneration)
         throw error
+    } catch (error: GatewayException.IncompatibleWebUi) {
+        // 升级问题可以恢复。撤销当前短期凭据并报告原因，保留配置及本地缓存供升级后重试。
+        if (authGeneration.isCurrent(expectedGeneration) && currentSnapshot != null) {
+            currentSnapshot = null
+            mutableEvents.tryEmit(CredentialEvent.WebUiIncompatible(expectedGeneration, error.toGatewayConfigurationError()))
+        }
+        throw error
     }
 
     /** 只执行指定配置的 Bootstrap，不读取或修改活动配置。 */
@@ -398,6 +410,8 @@ class GatewayCredentialManager @Inject internal constructor(
         if (!authGeneration.isCurrent(expectedGeneration)) {
             throw GatewayException.AuthenticationRequired()
         }
+        // 校验放在活动和候选共用的凭据边界，验证前不发布 Token、能力或新配置。
+        payload.requireCompatibleWebUi()
         return FetchedBootstrap(payload = payload, issuedAtEstimateMillis = requestStartedAt)
     }
 
@@ -426,6 +440,7 @@ class GatewayCredentialManager @Inject internal constructor(
                 modelName = payload.modelName,
                 runtimeSurface = payload.runtimeSurface,
                 runtimeCapabilities = payload.runtimeCapabilities,
+                webUiCapabilities = payload.terminal?.webui?.capabilities,
             ),
         )
     }

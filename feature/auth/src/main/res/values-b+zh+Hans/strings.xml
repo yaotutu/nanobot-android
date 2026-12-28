@@ -23,4 +23,7 @@
     <string name="error_address_credentials">不要在 Gateway 地址中包含用户名或密码。</string>
     <string name="error_address_query">Gateway 地址不能包含查询参数。</string>
     <string name="error_address_fragment">Gateway 地址不能包含片段。</string>
+    <string name="error_gateway_update_required">请更新 Nanobot Gateway 后重试。</string>
+    <string name="error_android_update_required">请更新 Nanobot Android 后连接此 Gateway。</string>
+    <string name="error_gateway_webui_contract">Gateway 返回的 WebUI 协议声明无效。</string>
 </resources>

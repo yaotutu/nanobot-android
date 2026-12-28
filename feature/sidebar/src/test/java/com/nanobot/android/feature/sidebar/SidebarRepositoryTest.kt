@@ -457,7 +457,7 @@ class SidebarRepositoryTest {
         val repository = newRepository(events)
         withTimeout(2_000) { events.subscriptionCount.first { it > 0 } }
 
-        events.emit(InboundEvent.MessageAccepted(chatId = "other-chat", turnId = "turn-1"))
+        events.emit(InboundEvent.MessageAccepted(chatId = "other-chat", turnId = "turn-1", startsTurn = true))
         awaitSidebarState(repository) { "other-chat" in it.runningChatIds }
         // 开始事件已经明确 running，即使紧随其后的 sessions 快照尚未写入 run_started_at，
         // refresh 也不能让列表 spinner 闪退。
@@ -674,7 +674,7 @@ class SidebarRepositoryTest {
         val repository = newRepository(events)
         withTimeout(2_000) { events.subscriptionCount.first { it > 0 } }
 
-        events.emit(InboundEvent.MessageAccepted(chatId = "other-chat", turnId = "turn-1"))
+        events.emit(InboundEvent.MessageAccepted(chatId = "other-chat", turnId = "turn-1", startsTurn = true))
         awaitSidebarState(repository) { "other-chat" in it.runningChatIds }
         assertFalse("other-chat" in repository.state.value.unreadChatIds)
 
@@ -697,7 +697,7 @@ class SidebarRepositoryTest {
         repository.markRead(null)
         events.emit(InboundEvent.TurnEnd(chatId = "other-chat", turnId = "turn-3"))
         awaitSidebarState(repository) { "other-chat" in it.unreadChatIds }
-        events.emit(InboundEvent.MessageAccepted(chatId = "other-chat", turnId = "turn-4"))
+        events.emit(InboundEvent.MessageAccepted(chatId = "other-chat", turnId = "turn-4", startsTurn = true))
         awaitSidebarState(repository) { "other-chat" in it.runningChatIds }
         assertTrue("other-chat" in repository.state.value.unreadChatIds)
         repository.markRead("other-chat")

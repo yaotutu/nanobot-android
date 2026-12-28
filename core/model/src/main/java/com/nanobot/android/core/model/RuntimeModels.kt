@@ -31,6 +31,17 @@ data class WebUiIngressLimits(
 @Serializable
 data class GoalStatePayload(val active: Boolean, @SerialName("ui_summary") val uiSummary: String? = null, val objective: String? = null)
 
+/** Bootstrap 的 terminal.webui 契约。版本号用于诊断，能否连接由协议区间和核心能力决定。 */
+@Serializable
+data class WebUiProtocolContract(
+    @SerialName("min_protocol") val minProtocol: Int,
+    @SerialName("max_protocol") val maxProtocol: Int,
+    val capabilities: Set<String>,
+)
+
+@Serializable
+data class GatewayTerminalIdentity(val webui: WebUiProtocolContract? = null)
+
 @Serializable
 data class BootstrapResponse(
     val token: String,
@@ -42,6 +53,8 @@ data class BootstrapResponse(
     @SerialName("model_name") val modelName: String? = null,
     @SerialName("runtime_surface") val runtimeSurface: RuntimeSurface? = null,
     @SerialName("runtime_capabilities") val runtimeCapabilities: RuntimeCapabilities? = null,
+    // 旧 Gateway 没有 terminal；保留对未声明协议的连接，已声明的契约必须通过校验。
+    val terminal: GatewayTerminalIdentity? = null,
 )
 
 interface IngressLimitsProvider {
@@ -59,6 +72,8 @@ data class GatewayRuntimeSnapshot(
     val modelName: String? = null,
     val runtimeSurface: RuntimeSurface? = null,
     val runtimeCapabilities: RuntimeCapabilities? = null,
+    /** null 表示旧 Gateway 未声明能力，调用方可沿用原有的兼容路径。 */
+    val webUiCapabilities: Set<String>? = null,
 )
 
 interface GatewayRuntimeSnapshotProvider {

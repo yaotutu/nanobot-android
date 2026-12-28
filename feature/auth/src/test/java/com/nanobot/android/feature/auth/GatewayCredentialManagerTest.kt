@@ -1,7 +1,10 @@
 package com.nanobot.android.feature.auth
 
 import com.nanobot.android.core.model.BootstrapResponse
+import com.nanobot.android.core.model.GatewayTerminalIdentity
+import com.nanobot.android.core.model.WebUiProtocolContract
 import com.nanobot.android.core.network.GatewayException
+import com.nanobot.android.core.network.WebUiCompatibilityIssue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
@@ -45,6 +48,55 @@ class GatewayCredentialManagerTest {
         assertEquals(OLD_URL, manager.baseUrl)
         assertEquals("old-token", manager.tokenForRequest())
         assertEquals(activeConfig, store.config)
+    }
+
+    @Test
+    fun incompatibleCandidateKeepsExistingConfigurationAndPublishedCapabilities() = runTest {
+        val supported = setOf("webui.core.v1", "webui.subagents.v1")
+        val gateway = FakeBootstrapGateway().apply {
+            enqueue(testBootstrap(apiToken = "active-token").copy(
+                terminal = GatewayTerminalIdentity(WebUiProtocolContract(1, 2, supported)),
+            ))
+            enqueue(testBootstrap().copy(
+                terminal = GatewayTerminalIdentity(WebUiProtocolContract(2, 3, supported)),
+            ))
+        }
+        val store = FakeGatewayConfigStore()
+        val manager = managerFor(gateway, store)
+        manager.configure(config(OLD_URL, "old-secret"))
+        val saved = store.config
+
+        // 候选协议不兼容时不得写入配置或调用旧会话清理，仍使用活动配置的凭据和能力。
+        val result = manager.configure(config(NEW_URL, "new-secret")) { error("unexpected activation") }
+        assertEquals(GatewayConfigurationResult.Failure(
+            GatewayConfigurationError.IncompatibleWebUi(WebUiCompatibilityIssue.UPDATE_ANDROID),
+        ), result)
+        assertEquals(saved, store.config)
+        assertEquals("active-token", manager.tokenForRequest())
+        assertEquals(supported, manager.currentRuntimeSnapshot()?.webUiCapabilities)
+    }
+
+    @Test
+    fun activeProtocolRejectionRevokesTokensWithoutDeletingSavedConfiguration() = runTest {
+        val gateway = FakeBootstrapGateway().apply {
+            enqueue(testBootstrap(apiToken = "active-token"))
+            enqueue(testBootstrap().copy(
+                terminal = GatewayTerminalIdentity(WebUiProtocolContract(1, 1, emptySet())),
+            ))
+        }
+        val store = FakeGatewayConfigStore()
+        val manager = managerFor(gateway, store)
+        manager.configure(config(OLD_URL, "old-secret"))
+        val saved = store.config
+        val event = async(start = CoroutineStart.UNDISPATCHED) { manager.events.first() }
+
+        // 服务端更换版本后，刷新碰到确定的能力缺失，应停用短期凭据并提示更新 Gateway。
+        val error = runCatching { manager.tokenAfterUnauthorized("active-token") }.exceptionOrNull()
+        assertEquals(WebUiCompatibilityIssue.UPDATE_GATEWAY, (error as GatewayException.IncompatibleWebUi).issue)
+        assertTrue(event.await() is CredentialEvent.WebUiIncompatible)
+        assertEquals(saved, store.config)
+        assertNull(manager.currentRuntimeSnapshot())
+        assertNull(manager.freshWebSocketUrl())
     }
 
     @Test

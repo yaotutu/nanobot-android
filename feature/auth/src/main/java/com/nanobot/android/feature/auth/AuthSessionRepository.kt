@@ -93,6 +93,13 @@ class AuthSessionRepository @Inject constructor(
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             credentials.events.collect { event ->
                 when (event) {
+                    is CredentialEvent.WebUiIncompatible -> synchronized(operationLock) {
+                        // 避免正在刷新旧 Gateway 时的协议错误覆盖刚激活的另一套配置。
+                        val current = mutableState.value as? AuthState.Ready
+                        if (current != null && credentials.requestGeneration == event.requestGeneration) {
+                            mutableState.value = current.copy(connection = GatewayConnectionState.OFFLINE, error = event.error)
+                        }
+                    }
                     is CredentialEvent.AuthenticationRejected -> {
                         synchronized(operationLock) {
                             // 活动配置被明确拒绝属于新的会话边界。先废止所有正在等待的操作，
@@ -271,6 +278,7 @@ internal fun Throwable.toGatewayConfigurationError(): GatewayConfigurationError 
     is GatewayException.HtmlResponse -> GatewayConfigurationError.HtmlResponse
     is GatewayException.NonJsonResponse -> GatewayConfigurationError.NonJsonResponse
     is GatewayException.InvalidPayload -> GatewayConfigurationError.InvalidResponse
+    is GatewayException.IncompatibleWebUi -> GatewayConfigurationError.IncompatibleWebUi(issue)
     is GatewayException.Timeout -> GatewayConfigurationError.Timeout
     is GatewayException.Network -> GatewayConfigurationError.NetworkUnavailable
     is GatewayException.Http -> GatewayConfigurationError.Http(status, message)

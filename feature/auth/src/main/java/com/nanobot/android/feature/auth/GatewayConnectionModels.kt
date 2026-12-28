@@ -1,6 +1,7 @@
 package com.nanobot.android.feature.auth
 
 import com.nanobot.android.core.network.GatewayServerAddressError
+import com.nanobot.android.core.network.WebUiCompatibilityIssue
 
 /**
  * 用户可配置的 Gateway 连接信息。
@@ -25,6 +26,8 @@ sealed interface GatewayConfigurationError {
     data object HtmlResponse : GatewayConfigurationError
     data object NonJsonResponse : GatewayConfigurationError
     data object InvalidResponse : GatewayConfigurationError
+    /** 保留升级方向，配置页和断线提示共用相同的本地化映射。 */
+    data class IncompatibleWebUi(val issue: WebUiCompatibilityIssue) : GatewayConfigurationError
     data class Http(val status: Int, val message: String?) : GatewayConfigurationError
     data object StorageFailure : GatewayConfigurationError
     data object Cancelled : GatewayConfigurationError

@@ -12,6 +12,26 @@ import java.io.InterruptedIOException
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/**
+ * Android 使用 Gateway WebUI 协议 v1。与服务端 client_contract 一致，先校验区间，
+ * 再检查双方是否共享本协议以及 Gateway 是否声明核心能力。
+ */
+fun BootstrapResponse.requireCompatibleWebUi() {
+    val identity = terminal ?: return
+    val contract = identity.webui
+    val issue = when {
+        contract == null || contract.minProtocol < 1 || contract.maxProtocol < contract.minProtocol ->
+            WebUiCompatibilityIssue.INVALID_CONTRACT
+        contract.minProtocol > ANDROID_WEBUI_PROTOCOL -> WebUiCompatibilityIssue.UPDATE_ANDROID
+        contract.maxProtocol < ANDROID_WEBUI_PROTOCOL || "webui.core.v1" !in contract.capabilities ->
+            WebUiCompatibilityIssue.UPDATE_GATEWAY
+        else -> return
+    }
+    throw GatewayException.IncompatibleWebUi(issue)
+}
+
+private const val ANDROID_WEBUI_PROTOCOL = 1
+
 @Singleton
 class BootstrapService @Inject constructor(
     @param:RestClient client: OkHttpClient,

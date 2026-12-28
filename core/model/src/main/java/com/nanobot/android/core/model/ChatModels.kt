@@ -277,6 +277,8 @@ sealed interface InboundEvent {
         // Gateway 挂接时给出当前仍活跃的回合，用于纠正断线期间已结束的本地订阅。
         @SerialName("live_turn_ids") val liveTurnIds: List<String>? = null,
         @SerialName("recovery_state") val recovery: ChatRecoveryState? = null,
+        // 只有新建和分支回执携带请求编号，普通会话挂接仍使用同一事件名。
+        @SerialName("request_id") val requestId: String? = null,
         // 由传输层在验明 Socket 后标记，避免旧连接的回执释放新连接上的队列。
         @kotlinx.serialization.Transient val connectionGeneration: Long? = null,
     ) : InboundEvent
@@ -290,6 +292,20 @@ sealed interface InboundEvent {
         @SerialName("starts_turn") val startsTurn: Boolean? = null,
         // 新版回执按发送顺序携带附件的签名地址；旧版可能不返回附件或只提供名称与地址。
         @SerialName("media_urls") val mediaUrls: List<AttachmentDescriptor>? = null,
+        // turn_id 标识本次输入，active_turn_id 可以是同会话中更早启动的另一个回合。
+        @SerialName("active_turn_id") val activeTurnId: String? = null,
+        @SerialName("waiting_for_model") val waitingForModel: Boolean = false,
+    ) : InboundEvent
+
+    /** 其他 WebUI 客户端发送消息时，Gateway 用该事件广播输入和当前运行归属。 */
+    @Serializable
+    @SerialName("user_message")
+    data class UserMessage(
+        @SerialName("chat_id") val chatId: String,
+        @SerialName("turn_id") val turnId: String? = null,
+        @SerialName("active_turn_id") val activeTurnId: String? = null,
+        @SerialName("starts_turn") val startsTurn: Boolean? = null,
+        @SerialName("waiting_for_model") val waitingForModel: Boolean = false,
     ) : InboundEvent
 
     @Serializable
@@ -431,7 +447,8 @@ sealed interface InboundEvent {
     data class GoalStatus(
         @SerialName("chat_id") val chatId: String,
         val status: String,
-        @SerialName("started_at") val startedAt: Long? = null,
+        // Gateway 的运行开始时间保留秒的小数部分；整型解码会丢弃整条 running 事件。
+        @SerialName("started_at") val startedAt: Double? = null,
         @SerialName("turn_id") val turnId: String? = null,
     ) : InboundEvent
 
@@ -486,6 +503,8 @@ sealed interface InboundEvent {
         val detail: String? = null,
         val reason: String? = null,
         @SerialName("turn_id") val turnId: String? = null,
+        // 创建失败可能没有 chat_id，必须使用原创建请求的编号关联。
+        @SerialName("request_id") val requestId: String? = null,
     ) : InboundEvent
 }
 
@@ -503,8 +522,10 @@ sealed interface OutboundFrame {
 
     @Serializable
     @SerialName("new_chat")
-    data class NewChat(@SerialName("workspace_scope") val workspaceScope: WorkspaceScope? = null) :
-        OutboundFrame
+    data class NewChat(
+        @SerialName("workspace_scope") val workspaceScope: WorkspaceScope? = null,
+        @SerialName("request_id") val requestId: String,
+    ) : OutboundFrame
 
     @Serializable
     @SerialName("fork_chat")
@@ -512,6 +533,7 @@ sealed interface OutboundFrame {
         @SerialName("source_chat_id") val sourceChatId: String,
         @SerialName("before_user_index") val beforeUserIndex: Int,
         val title: String? = null,
+        @SerialName("request_id") val requestId: String,
     ) : OutboundFrame
 
     @Serializable

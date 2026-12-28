@@ -23,4 +23,7 @@
     <string name="error_address_credentials">Do not put a username or password in the Gateway address.</string>
     <string name="error_address_query">The Gateway address cannot contain query parameters.</string>
     <string name="error_address_fragment">The Gateway address cannot contain a fragment.</string>
+    <string name="error_gateway_update_required">Update Nanobot Gateway to continue.</string>
+    <string name="error_android_update_required">Update Nanobot Android to connect to this Gateway.</string>
+    <string name="error_gateway_webui_contract">The Gateway returned an invalid WebUI protocol contract.</string>
 </resources>

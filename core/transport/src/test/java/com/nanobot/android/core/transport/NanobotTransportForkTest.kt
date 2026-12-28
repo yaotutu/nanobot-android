@@ -81,7 +81,7 @@ class NanobotTransportForkTest {
             """{"event":"ready","chat_id":"default-chat","client_id":"server"}""",
         )
         assertNull(withTimeoutOrNull(100) { request.await() })
-        serverSocket.get()!!.send("""{"event":"attached","chat_id":"forked-chat"}""")
+        serverSocket.get()!!.send("""{"event":"attached","chat_id":"forked-chat","request_id":${payload.getValue("request_id")}}""")
         assertEquals("forked-chat", withTimeout(2_000) { request.await() })
     }
 
@@ -95,12 +95,11 @@ class NanobotTransportForkTest {
         val payload = receiveFrame()
         assertEquals("fork_chat", payload.getValue("type").jsonPrimitive.content)
 
-        // 普通会话 attach 的回执与 fork 回执共用 attached 事件名；已知 chat id
-        // 必须被忽略，避免错误完成 pending fork。
+        // 普通 attach 没有请求编号，不能完成正在等待的分支请求。
         serverSocket.get()!!.send("""{"event":"attached","chat_id":"existing-chat"}""")
         assertNull(withTimeoutOrNull(200) { request.await() })
 
-        serverSocket.get()!!.send("""{"event":"attached","chat_id":"forked-chat"}""")
+        serverSocket.get()!!.send("""{"event":"attached","chat_id":"forked-chat","request_id":${payload.getValue("request_id")}}""")
         assertEquals("forked-chat", withTimeout(2_000) { request.await() })
     }
 
@@ -112,8 +111,26 @@ class NanobotTransportForkTest {
         val payload = json.parseToJsonElement(withTimeout(2_000) { receivedFrames.receive() }).jsonObject
         assertFalse(payload.containsKey("title"))
 
-        serverSocket.get()!!.send("""{"event":"attached","chat_id":"forked-chat"}""")
+        serverSocket.get()!!.send("""{"event":"attached","chat_id":"forked-chat","request_id":${payload.getValue("request_id")}}""")
         assertEquals("forked-chat", withTimeout(2_000) { request.await() })
+    }
+
+    @Test
+    fun `late success and error cannot claim a later chat request`() = runBlocking {
+        connectWebSocket()
+        val first = async { runCatching { transport.newChat(timeoutMs = 500) } }
+        val staleId = receiveFrame().getValue("request_id")
+        assertEquals("new chat timeout", first.await().exceptionOrNull()?.message)
+
+        val second = async { transport.forkChat("source-chat", beforeUserIndex = 1) }
+        val currentId = receiveFrame().getValue("request_id")
+        // 将过期成功、过期失败与普通挂接交叉送达，只有第二个请求自己的回执能完成它。
+        serverSocket.get()!!.send("""{"event":"attached","chat_id":"old","request_id":$staleId}""")
+        serverSocket.get()!!.send("""{"event":"error","detail":"workspace_scope_rejected","request_id":$staleId}""")
+        serverSocket.get()!!.send("""{"event":"attached","chat_id":"unrelated"}""")
+        assertNull(withTimeoutOrNull(200) { second.await() })
+        serverSocket.get()!!.send("""{"event":"attached","chat_id":"actual-fork","request_id":$currentId}""")
+        assertEquals("actual-fork", withTimeout(2_000) { second.await() })
     }
 
     @Test
