@@ -5,14 +5,19 @@ import com.nanobot.android.feature.chat.composer.Composer
 import com.nanobot.android.feature.chat.composer.ComposerLayout
 import com.nanobot.android.feature.chat.composer.ComposerPrimaryActionButton
 import com.nanobot.android.feature.chat.composer.ComposerUiState
+import com.nanobot.android.feature.chat.composer.SlashCommandPickerHost
+import com.nanobot.android.feature.chat.composer.SlashCommandPickerState
+import com.nanobot.android.feature.chat.composer.canChooseSlashCommand
 import com.nanobot.android.feature.chat.media.ComposerAttachment
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.testTag
@@ -21,6 +26,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -33,12 +39,14 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.nanobot.android.core.designsystem.NanobotTheme
 import com.nanobot.android.core.model.OutboundMedia
+import com.nanobot.android.core.model.SlashCommand
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
@@ -78,7 +86,8 @@ class ChatComposerUiTest {
                     ComposerLayout(
                         state = composerState.value,
                         active = false,
-                        slashCommands = emptyList(),
+                        commandChoices = emptyList(),
+                        commandPicker = remember { SlashCommandPickerState() },
                         skills = emptyList(),
                         cliApps = emptyList(),
                         mcpPresets = emptyList(),
@@ -87,7 +96,6 @@ class ChatComposerUiTest {
                             composerState.value =
                                 composerState.value.copy(text = text, cursorPosition = cursor)
                         },
-                        onSelectSlashCommand = {},
                         onSelectSkillMention = {},
                         onSelectCapabilityMention = {},
                         onSend = {},
@@ -174,6 +182,105 @@ class ChatComposerUiTest {
             context.resources.getQuantityString(R.plurals.composer_attachment_count, 5, 5),
         ).assertIsDisplayed()
         composeRule.runOnIdle { assertEquals(files.dropLast(1), composerState.value.attachments) }
+    }
+
+    @Test
+    fun slashPickerStaysInsideConversationAndPreservesDraftOnCancel() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val composerState = mutableStateOf(ComposerUiState())
+        val sends = AtomicInteger()
+        val status = SlashCommand(
+            command = "/status",
+            title = "Status",
+            description = "Show status",
+            icon = "terminal",
+            lifecycle = "side_channel",
+        )
+        val conversation = mutableStateOf(0)
+        val chatPaneTag = "chat-pane"
+        composeRule.setContent {
+            NanobotTheme(darkTheme = false, dynamicColor = false) {
+                Row(Modifier.fillMaxSize()) {
+                    // 真实宿主与侧栏同级。左侧点击切换会话时，旧状态应立即丢弃，不恢复旧文本的焦点。
+                    androidx.compose.material3.TextButton(onClick = { conversation.value += 1 }) {
+                        androidx.compose.material3.Text("Other conversation")
+                    }
+                    val picker = remember(conversation.value) { SlashCommandPickerState() }
+                    val commands = listOf(status)
+                    SlashCommandPickerHost(
+                        state = picker,
+                        commands = commands,
+                        visible = picker.isOpen && composerState.value.canChooseSlashCommand(editable = true),
+                        onSelect = { selected ->
+                            composerState.value = composerState.value.copy(
+                                text = selected.command,
+                                cursorPosition = selected.command.length,
+                            )
+                        },
+                        modifier = Modifier.weight(1f).testTag(chatPaneTag),
+                    ) {
+                        Spacer(Modifier.weight(1f))
+                        ComposerLayout(
+                            state = composerState.value,
+                            active = false,
+                            commandChoices = commands,
+                            commandPicker = picker,
+                            skills = emptyList(),
+                            cliApps = emptyList(),
+                            mcpPresets = emptyList(),
+                            placeholder = context.getString(R.string.composer_placeholder),
+                            onTextChange = { text, cursor ->
+                                composerState.value = composerState.value.copy(text = text, cursorPosition = cursor)
+                            },
+                            onSelectSkillMention = {},
+                            onSelectCapabilityMention = {},
+                            onSend = { sends.incrementAndGet() },
+                            onStop = {},
+                            onRemoveAttachment = {},
+                            onPickImages = {},
+                            onPickFiles = {},
+                        )
+                    }
+                }
+            }
+        }
+
+        val input = composeRule.onNodeWithContentDescription(context.getString(R.string.composer_placeholder))
+        val add = composeRule.onNodeWithContentDescription(context.getString(R.string.composer_add_options))
+        val menuCommand = composeRule.onNodeWithText(context.getString(R.string.composer_commands))
+        val option = composeRule.onNodeWithText(status.command)
+        val close = composeRule.onNodeWithContentDescription(context.getString(R.string.close))
+        // 点击打开面板不会写入触发字符；输入 "/" 后取消仍要保留字符，允许继续输入普通路径。
+        add.performClick()
+        menuCommand.performClick()
+        option.assertIsDisplayed()
+        val pane = composeRule.onNode(hasTestTag(chatPaneTag)).getUnclippedBoundsInRoot()
+        val heading = composeRule.onNodeWithText(context.getString(R.string.slash_commands_label))
+        assertTrue(heading.getUnclippedBoundsInRoot().left > pane.left)
+        composeRule.onNodeWithText("Other conversation").performTouchInput { click() }
+        option.assertDoesNotExist()
+        composeRule.runOnIdle { assertEquals("", composerState.value.text) }
+        input.performTextInput("/")
+        option.assertIsDisplayed()
+        close.performClick()
+        composeRule.runOnIdle { assertEquals("/", composerState.value.text) }
+        input.performTextInput("tmp/child")
+        option.assertDoesNotExist()
+        add.performClick()
+        menuCommand.assertIsNotEnabled()
+        composeRule.onNodeWithText(context.getString(R.string.attach_file)).assertIsEnabled()
+        // 透过菜单之外的会话区点击关闭 Popup，再清理文本重新访问命令入口。
+        composeRule.onNodeWithText("Other conversation").performTouchInput { click() }
+        composeRule.runOnIdle { assertEquals("/tmp/child", composerState.value.text) }
+        // 选择后只更新草稿，不走发送回调。
+        input.performTextClearance()
+        add.performClick()
+        menuCommand.performClick()
+        option.performClick()
+        composeRule.runOnIdle {
+            assertEquals("/status", composerState.value.text)
+            assertEquals(0, sends.get())
+        }
     }
 
     @Test

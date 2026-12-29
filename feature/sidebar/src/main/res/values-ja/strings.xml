@@ -3,6 +3,7 @@
     <string name="conversation_list_title">会話</string>
     <string name="conversation_search_hint">会話を検索</string>
     <string name="clear_search">検索をクリア</string>
+    <string name="close_conversation_search">会話検索を閉じる</string>
     <string name="conversation_empty">まだ会話はありません。</string>
     <string name="conversation_no_results">一致する会話はありません。</string>
     <string name="conversation_new_topic">新しいトピック</string>

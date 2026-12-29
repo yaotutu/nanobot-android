@@ -74,6 +74,8 @@
         <item quantity="one">%d tool</item>
         <item quantity="other">%d tools</item>
     </plurals>
+    <string name="composer_add_options">Add options</string>
+    <string name="composer_commands">Commands</string>
     <string name="slash_commands_label">Slash commands</string>
     <string name="slash_command_suggestion">%1$s. %2$s</string>
     <string name="skills_mentions_label">Skills</string>

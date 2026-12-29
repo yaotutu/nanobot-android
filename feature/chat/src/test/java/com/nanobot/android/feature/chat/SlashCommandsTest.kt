@@ -3,8 +3,7 @@ package com.nanobot.android.feature.chat
 import com.nanobot.android.feature.chat.composer.ResolvedSlashCommandLifecycle
 import com.nanobot.android.feature.chat.composer.matchingSlashCommand
 import com.nanobot.android.feature.chat.composer.slashCommandLifecycle
-import com.nanobot.android.feature.chat.composer.slashQuery
-import com.nanobot.android.feature.chat.composer.visibleSlashCommands
+import com.nanobot.android.feature.chat.composer.slashCommandChoices
 import com.nanobot.android.core.model.SlashCommand
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -47,64 +46,33 @@ class SlashCommandsTest {
     }
 
     @Test
-    fun `slash query rejects whitespace in current token`() {
-        assertEquals("mod", slashQuery("/MoD"))
-        assertNull(slashQuery(" /mod"))
-        assertNull(slashQuery("/model fast"))
-    }
-
-    @Test
-    fun `empty palette hides restart and inactive stop`() {
-        val commands = listOf(
-            command("/restart", "side_channel"),
-            command("/stop", "stop_active_turn"),
-            command("/status", "side_channel"),
-        )
-
-        assertEquals(
-            listOf("/status"),
-            visibleSlashCommands("/", commands, turnActive = false).map(SlashCommand::command),
-        )
-    }
-
-    @Test
-    fun `active palette places stop first`() {
-        val commands = listOf(
-            command("/status", "side_channel"),
-            command("/help", "side_channel"),
-            command("/stop", "stop_active_turn"),
-        )
-
-        assertEquals(
-            listOf("/stop", "/status", "/help"),
-            visibleSlashCommands("/", commands, turnActive = true).map(SlashCommand::command),
-        )
-    }
-
-    @Test
-    fun `palette searches command metadata`() {
-        val commands = listOf(
-            command("/status", "side_channel", title = "Runtime state"),
-            command("/model", "agent_turn", description = "Choose provider"),
-            command("/web", "agent_turn", argHint = "query terms", acceptsArgs = true),
-        )
-
-        assertEquals(listOf("/status"), visibleSlashCommands("/runtime", commands, false).map(SlashCommand::command))
-        assertEquals(listOf("/model"), visibleSlashCommands("/provider", commands, false).map(SlashCommand::command))
-        assertEquals(listOf("/web"), visibleSlashCommands("/terms", commands, false).map(SlashCommand::command))
-    }
-
-    @Test
-    fun `palette caps results at eight and removes unsupported lifecycle`() {
+    fun `picker lists the full supported catalog alphabetically without recents`() {
         val commands = buildList {
-            add(command("/invalid", "unknown"))
-            repeat(10) { index -> add(command("/command$index", "side_channel")) }
+            add(command("/restart", "side_channel"))
+            add(command("/stop", "stop_active_turn"))
+            add(command("/halt", "stop_active_turn"))
+            add(command("/unrecognized", "unknown"))
+            repeat(10) { index -> add(command("/command${9 - index}", "side_channel")) }
         }
 
-        val visible = visibleSlashCommands("/command", commands, turnActive = false)
+        // 列表自己负责滚动，目录无需再为内嵌建议限制 8 项，也不能绕过专用停止操作。
+        assertEquals(
+            (0..9).map { "/command$it" },
+            slashCommandChoices(commands, emptyList()).map(SlashCommand::command),
+        )
+    }
 
-        assertEquals(8, visible.size)
-        assertEquals((0..7).map { "/command$it" }, visible.map(SlashCommand::command))
+    @Test
+    fun `picker ranks available recent commands first without duplicates`() {
+        val commands = listOf("/status", "/beta", "/model", "/Alpha", "/beta", "/restart", "/compact")
+            .map { command(it, "side_channel") }
+        // 旧 Gateway 的命令、Skill 和重复记录都不能变成额外的列表行。
+        val recents = listOf("/removed", "/status", "\$review", "/model", "/status", "/restart")
+
+        assertEquals(
+            listOf("/status", "/model", "/Alpha", "/beta", "/compact"),
+            slashCommandChoices(commands, recents).map(SlashCommand::command),
+        )
     }
 
     private fun command(

@@ -6,6 +6,7 @@
     <string name="conversation_archive_back">返回会话列表</string>
     <string name="conversation_search_hint">搜索会话</string>
     <string name="clear_search">清除搜索</string>
+    <string name="close_conversation_search">关闭会话搜索</string>
     <string name="conversation_empty">还没有会话</string>
     <string name="conversation_no_results">没有匹配的会话</string>
     <string name="conversation_new_topic">新建会话</string>

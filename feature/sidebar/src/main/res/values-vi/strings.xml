@@ -3,6 +3,7 @@
     <string name="conversation_list_title">Cuộc trò chuyện</string>
     <string name="conversation_search_hint">Tìm kiếm cuộc trò chuyện</string>
     <string name="clear_search">Xóa tìm kiếm</string>
+    <string name="close_conversation_search">Đóng tìm kiếm cuộc trò chuyện</string>
     <string name="conversation_empty">Chưa có cuộc trò chuyện nào.</string>
     <string name="conversation_no_results">Không có cuộc trò chuyện phù hợp.</string>
     <string name="conversation_new_topic">Chủ đề mới</string>

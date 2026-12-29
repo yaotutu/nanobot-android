@@ -15,13 +15,16 @@ import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -56,10 +59,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -78,6 +87,7 @@ import com.nanobot.android.core.model.WorkspaceDirectories
 import com.nanobot.android.core.model.WorkspaceDirectory
 import com.nanobot.android.core.designsystem.NanobotMotion
 import com.nanobot.android.core.designsystem.NanobotThemeDefaults
+import kotlinx.coroutines.flow.first
 
 /** Composer 只编排输入、附件、引用和发送状态；网络、文件与会话副作用仍由 ViewModel/Repository 承担。 */
 @Composable
@@ -86,12 +96,12 @@ internal fun HeroComposer(
     active: Boolean,
     stopping: Boolean = false,
     enabled: Boolean = true,
-    slashCommands: List<SlashCommand>,
+    commandChoices: List<SlashCommand>,
+    commandPicker: SlashCommandPickerState,
     skills: List<SkillSummary>,
     cliApps: List<CliAppInfo>,
     mcpPresets: List<McpPresetInfo>,
     onTextChange: (String, Int) -> Unit,
-    onSelectSlashCommand: (SlashCommand) -> Unit,
     onSelectSkillMention: (SkillMentionCandidate) -> Unit,
     onSelectCapabilityMention: (CapabilityMentionCandidate) -> Unit,
     onSend: () -> Unit,
@@ -112,13 +122,13 @@ internal fun HeroComposer(
         stopping = stopping,
         enabled = enabled,
         isHero = true,
-        slashCommands = slashCommands,
+        commandChoices = commandChoices,
+        commandPicker = commandPicker,
         skills = skills,
         cliApps = cliApps,
         mcpPresets = mcpPresets,
         placeholder = stringResource(R.string.composer_placeholder),
         onTextChange = onTextChange,
-        onSelectSlashCommand = onSelectSlashCommand,
         onSelectSkillMention = onSelectSkillMention,
         onSelectCapabilityMention = onSelectCapabilityMention,
         onSend = onSend,
@@ -141,12 +151,12 @@ internal fun ConversationComposer(
     active: Boolean,
     stopping: Boolean = false,
     enabled: Boolean = true,
-    slashCommands: List<SlashCommand>,
+    commandChoices: List<SlashCommand>,
+    commandPicker: SlashCommandPickerState,
     skills: List<SkillSummary>,
     cliApps: List<CliAppInfo>,
     mcpPresets: List<McpPresetInfo>,
     onTextChange: (String, Int) -> Unit,
-    onSelectSlashCommand: (SlashCommand) -> Unit,
     onSelectSkillMention: (SkillMentionCandidate) -> Unit,
     onSelectCapabilityMention: (CapabilityMentionCandidate) -> Unit,
     onSend: () -> Unit,
@@ -162,13 +172,13 @@ internal fun ConversationComposer(
         stopping = stopping,
         enabled = enabled,
         isHero = false,
-        slashCommands = slashCommands,
+        commandChoices = commandChoices,
+        commandPicker = commandPicker,
         skills = skills,
         cliApps = cliApps,
         mcpPresets = mcpPresets,
         placeholder = stringResource(R.string.composer_placeholder),
         onTextChange = onTextChange,
-        onSelectSlashCommand = onSelectSlashCommand,
         onSelectSkillMention = onSelectSkillMention,
         onSelectCapabilityMention = onSelectCapabilityMention,
         onSend = onSend,
@@ -186,7 +196,7 @@ internal fun ConversationComposer(
  * 这里把“附件/引用等临时上下文”和“可编辑输入框”分成两个层级：上层只承载当前草稿上下文，
  * 下层负责输入与主操作。队列入口由 ChatScreen 独立呈现，Composer 只维护一份可恢复 Draft。
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun ComposerLayout(
     state: ComposerUiState,
@@ -194,13 +204,13 @@ internal fun ComposerLayout(
     stopping: Boolean = false,
     enabled: Boolean = true,
     isHero: Boolean = false,
-    slashCommands: List<SlashCommand>,
+    commandChoices: List<SlashCommand>,
+    commandPicker: SlashCommandPickerState,
     skills: List<SkillSummary>,
     cliApps: List<CliAppInfo>,
     mcpPresets: List<McpPresetInfo>,
     placeholder: String,
     onTextChange: (String, Int) -> Unit,
-    onSelectSlashCommand: (SlashCommand) -> Unit,
     onSelectSkillMention: (SkillMentionCandidate) -> Unit,
     onSelectCapabilityMention: (CapabilityMentionCandidate) -> Unit,
     onSend: () -> Unit,
@@ -238,9 +248,7 @@ internal fun ComposerLayout(
             !state.voice.isRecording &&
             !state.voice.isTranscribing &&
             hasDraft
-    val slashSuggestions =
-        if (state.slashMenuDismissed) emptyList()
-        else visibleSlashCommands(state.text, slashCommands, active)
+    val canChooseCommand = commandChoices.isNotEmpty() && state.canChooseSlashCommand(draftEditable)
     val skillSuggestions =
         if (state.slashMenuDismissed) emptyList()
         else
@@ -263,6 +271,35 @@ internal fun ComposerLayout(
     val fieldInteractions = remember { MutableInteractionSource() }
     val fieldFocused by fieldInteractions.collectIsFocusedAsState()
     val inputFocused = draftEditable && fieldFocused
+    val keyboard = LocalSoftwareKeyboardController.current
+    val imeVisible = WindowInsets.isImeVisible
+    val focusManager = LocalFocusManager.current
+    val fieldFocusRequester = remember { FocusRequester() }
+    val composerWindow = LocalWindowInfo.current
+    fun openCommandPicker(fromTextField: Boolean) {
+        if (!canChooseCommand || commandPicker.isOpen) return
+        // 打开局部面板前结束输入会话。取消时根据来源恢复原焦点及键盘，不改变编辑缓冲。
+        val focusOnCancel = when {
+            (fromTextField || fieldFocused) && imeVisible -> ComposerFocusReturn.Keyboard
+            fromTextField || fieldFocused -> ComposerFocusReturn.Focus
+            else -> null
+        }
+        keyboard?.hide()
+        focusManager.clearFocus()
+        commandPicker.open(focusOnCancel)
+    }
+    LaunchedEffect(commandPicker, canChooseCommand) {
+        if (!canChooseCommand) commandPicker.dismiss(restoreInput = false)
+    }
+    LaunchedEffect(commandPicker, commandPicker.focusRequest, draftEditable) {
+        val target = commandPicker.focusRequest ?: return@LaunchedEffect
+        if (draftEditable) {
+            // “+”弹层和输入法可能仍在交接窗口焦点，等待主窗口就绪后才恢复输入。
+            snapshotFlow { composerWindow.isWindowFocused }.first { it }
+            if (fieldFocusRequester.requestFocus() && target == ComposerFocusReturn.Keyboard) keyboard?.show()
+        }
+        commandPicker.consumeFocusRequest()
+    }
     val colors = MaterialTheme.colorScheme
     // 用主题表面层级表现焦点。浅色聚焦时提亮输入面，深色同样提亮一阶；两种状态的描边同步过渡。
     val inputContainerColor by animateColorAsState(
@@ -314,8 +351,6 @@ internal fun ComposerLayout(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             when {
-                slashSuggestions.isNotEmpty() ->
-                    SlashCommandSuggestions(slashSuggestions, onSelectSlashCommand)
                 skillSuggestions.isNotEmpty() ->
                     SkillMentionSuggestions(skillSuggestions, onSelectSkillMention)
                 capabilitySuggestions.isNotEmpty() ->
@@ -415,17 +450,18 @@ internal fun ComposerLayout(
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.Bottom,
                     ) {
-                        AttachmentMenuButton(
-                            enabled =
-                                draftEditable &&
-                                    !state.voice.isRecording &&
-                                    !state.voice.isTranscribing,
+                        ComposerAddMenuButton(
+                            enabled = draftEditable && !state.voice.isRecording && !state.voice.isTranscribing,
                             onPickImages = onPickImages,
                             onPickFiles = onPickFiles,
+                            commandEnabled = canChooseCommand,
+                            onOpenCommands = if (commandChoices.isNotEmpty()) {
+                                { openCommandPicker(fromTextField = false) }
+                            } else null,
                         )
                         ComposerTextField(
                             state = state,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).focusRequester(fieldFocusRequester),
                             interactionSource = fieldInteractions,
                             // Active turn 期间可以准备下一条 Draft；只有显式点击独立队列入口才会入队。
                             placeholder = placeholder,
@@ -434,6 +470,7 @@ internal fun ComposerLayout(
                             editable = draftEditable,
                             sendAllowed = sendEnabled,
                             onTextChange = onTextChange,
+                            onFirstSlash = { openCommandPicker(fromTextField = true) },
                             onSend = onSend,
                         )
                         ComposerPrimaryActionButton(
@@ -557,13 +594,13 @@ internal fun Composer(
     active: Boolean,
     stopping: Boolean = false,
     enabled: Boolean = true,
-    slashCommands: List<SlashCommand>,
+    commandChoices: List<SlashCommand>,
+    commandPicker: SlashCommandPickerState,
     skills: List<SkillSummary>,
     cliApps: List<CliAppInfo>,
     mcpPresets: List<McpPresetInfo>,
     isHero: Boolean,
     onTextChange: (String, Int) -> Unit,
-    onSelectSlashCommand: (SlashCommand) -> Unit,
     onSelectSkillMention: (SkillMentionCandidate) -> Unit,
     onSelectCapabilityMention: (CapabilityMentionCandidate) -> Unit,
     onSend: () -> Unit,
@@ -585,12 +622,12 @@ internal fun Composer(
             active = active,
             stopping = stopping,
             enabled = enabled,
-            slashCommands = slashCommands,
+            commandChoices = commandChoices,
+            commandPicker = commandPicker,
             skills = skills,
             cliApps = cliApps,
             mcpPresets = mcpPresets,
             onTextChange = onTextChange,
-            onSelectSlashCommand = onSelectSlashCommand,
             onSelectSkillMention = onSelectSkillMention,
             onSelectCapabilityMention = onSelectCapabilityMention,
             onSend = onSend,
@@ -611,12 +648,12 @@ internal fun Composer(
             active = active,
             stopping = stopping,
             enabled = enabled,
-            slashCommands = slashCommands,
+            commandChoices = commandChoices,
+            commandPicker = commandPicker,
             skills = skills,
             cliApps = cliApps,
             mcpPresets = mcpPresets,
             onTextChange = onTextChange,
-            onSelectSlashCommand = onSelectSlashCommand,
             onSelectSkillMention = onSelectSkillMention,
             onSelectCapabilityMention = onSelectCapabilityMention,
             onSend = onSend,

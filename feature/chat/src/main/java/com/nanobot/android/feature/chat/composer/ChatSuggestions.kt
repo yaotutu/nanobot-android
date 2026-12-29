@@ -15,8 +15,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -24,67 +22,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.nanobot.android.core.model.SlashCommand
 
-/** 斜杠命令、Skill 与能力提及建议列表。 */
-@Composable
-internal fun SlashCommandSuggestions(
-    commands: List<SlashCommand>,
-    onSelect: (SlashCommand) -> Unit,
-) {
-    Card(
-        colors =
-            CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)
-    ) {
-        Column(Modifier.fillMaxWidth()) {
-            Text(
-                text = stringResource(R.string.slash_commands_label),
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            commands.forEachIndexed { index, command ->
-                val commandLabel =
-                    listOf(command.command, command.argHint)
-                        .filter(String::isNotBlank)
-                        .joinToString(" ")
-                val supportingText = command.description.ifBlank { command.title }
-                val accessibilityLabel =
-                    stringResource(R.string.slash_command_suggestion, commandLabel, supportingText)
-                if (index > 0) HorizontalDivider()
-                Surface(
-                    onClick = { onSelect(command) },
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    modifier =
-                        Modifier.fillMaxWidth().semantics {
-                            contentDescription = accessibilityLabel
-                        },
-                ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        Text(
-                            text = commandLabel,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                        if (supportingText.isNotBlank()) {
-                            Text(
-                                text = supportingText,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
+/** 输入区的 Skill 与能力提及建议列表。 */
 @Composable
 internal fun SkillMentionSuggestions(
     candidates: List<SkillMentionCandidate>,

@@ -406,6 +406,14 @@ class ConversationListScreenUiTest {
         composeRule.onNodeWithContentDescription(searchHint).performClick()
         val input = composeRule.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.SetText))
         input.assertIsFocused()
+        // 空搜索也能直接退出，且清除和退出不会同时占用两个触控入口。
+        val closeSearch = context.getString(R.string.close_conversation_search)
+        composeRule.onNodeWithContentDescription(closeSearch).performTouchInput { click() }
+        input.assertDoesNotExist()
+        composeRule.onNodeWithText("Alpha topic").assertIsDisplayed()
+        composeRule.onNodeWithText("Beta topic").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription(searchHint).performClick()
+        input.assertIsFocused()
         // 筛选结果显示实际命中的简介，名称不含查询词时仍能看出对应关系。
         input.performTextInput("First")
         composeRule.onNodeWithText("Alpha topic").assertIsDisplayed()

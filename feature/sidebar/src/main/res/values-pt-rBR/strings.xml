@@ -3,6 +3,7 @@
     <string name="conversation_list_title">Conversas</string>
     <string name="conversation_search_hint">Pesquisar conversas</string>
     <string name="clear_search">Limpar pesquisa</string>
+    <string name="close_conversation_search">Fechar busca de conversas</string>
     <string name="conversation_empty">Ainda não há conversas.</string>
     <string name="conversation_no_results">Nenhuma conversa correspondente.</string>
     <string name="conversation_new_topic">Novo tópico</string>

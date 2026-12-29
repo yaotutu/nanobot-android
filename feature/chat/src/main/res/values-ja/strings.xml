@@ -40,6 +40,8 @@
         <item quantity="one">%d tool</item>
         <item quantity="other">%d tools</item>
     </plurals>
+    <string name="composer_add_options">追加オプション</string>
+    <string name="composer_commands">コマンド</string>
     <string name="slash_commands_label">スラッシュコマンド</string>
     <string name="slash_command_suggestion">%1$s。%2$s</string>
     <string name="skills_mentions_label">スキル</string>

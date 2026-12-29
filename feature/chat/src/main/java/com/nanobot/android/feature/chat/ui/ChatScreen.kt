@@ -6,6 +6,10 @@ import com.nanobot.android.feature.chat.composer.ChatQueueControls
 import com.nanobot.android.feature.chat.composer.Composer
 import com.nanobot.android.feature.chat.composer.ComposerUiState
 import com.nanobot.android.feature.chat.composer.MAX_QUOTED_CONTEXT_CHARS
+import com.nanobot.android.feature.chat.composer.SlashCommandPickerHost
+import com.nanobot.android.feature.chat.composer.SlashCommandPickerState
+import com.nanobot.android.feature.chat.composer.canChooseSlashCommand
+import com.nanobot.android.feature.chat.composer.slashCommandChoices
 import com.nanobot.android.feature.chat.composer.normalizeQuotedContext
 import com.nanobot.android.feature.chat.timeline.extractPromptAnchors
 import com.nanobot.android.feature.chat.timeline.ChatTimelineItem
@@ -53,6 +57,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -128,6 +133,8 @@ fun ChatScreen(
     onLatestSessionRevealed: () -> Unit = {},
     networkAvailable: Boolean = true,
     onOpenConnectionSettings: (() -> Unit)? = null,
+    selectedConversationKey: String? = null,
+    onCommandPickerVisibilityChange: (Boolean) -> Unit = {},
     bottomNotice: @Composable () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -406,6 +413,19 @@ fun ChatScreen(
             state.activeTurnId == null &&
             !composer.sending
 
+    // 根导航的选择先于 Repository 的加载结果。任意一个会话标识或加载阶段变化都丢弃旧面板和焦点请求。
+    val commandPicker = remember(selectedConversationKey, state.sessionKey, state.loading) { SlashCommandPickerState() }
+    val commandChoices = remember(state.slashCommands, composer.recentCommands) {
+        slashCommandChoices(state.slashCommands, composer.recentCommands)
+    }
+    val commandPickerVisible = commandPicker.isOpen && commandChoices.isNotEmpty() &&
+        composer.canChooseSlashCommand(!state.loading && !composer.sending)
+    DisposableEffect(commandPickerVisible) {
+        // 根界面的快捷切换胶囊悬在聊天上方，面板可见时暂时收起；左侧列表仍保有自己的点击与滚动。
+        onCommandPickerVisibilityChange(commandPickerVisible)
+        onDispose { if (commandPickerVisible) onCommandPickerVisibilityChange(false) }
+    }
+
     val composerContent: @Composable () -> Unit = {
         // 只在会话身份一致时展示持久化队列，避免切换后的首帧出现上一会话的操作。
         if (!state.loading && state.sessionKey != null && queue.sessionKey == state.sessionKey) {
@@ -429,13 +449,13 @@ fun ChatScreen(
                 active = !state.loading && state.activeTurnId != null,
                 stopping = state.stoppingTurnId != null,
                 enabled = !state.loading,
-                slashCommands = state.slashCommands,
+                commandChoices = commandChoices,
+                commandPicker = commandPicker,
                 skills = state.skills,
                 cliApps = state.cliApps,
                 mcpPresets = state.mcpPresets,
                 isHero = hero,
                 onTextChange = viewModel::updateText,
-                onSelectSlashCommand = viewModel::selectSlashCommand,
                 onSelectSkillMention = viewModel::selectSkillMention,
                 onSelectCapabilityMention = viewModel::selectCapabilityMention,
                 onSend = viewModel::send,
@@ -461,7 +481,13 @@ fun ChatScreen(
     // 页面骨架固定为“顶部状态栏 + 中间消息区 + 底部 Composer”。
     // Composer 不再覆盖消息列表，因此消息区只需要负责自己的滚动和跳转。
     // 与双栏会话区和标准顶部栏共用 surface，动态色下也保持整页底色连续。
-    Column(modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
+    SlashCommandPickerHost(
+        state = commandPicker,
+        commands = commandChoices,
+        visible = commandPickerVisible,
+        onSelect = viewModel::selectSlashCommand,
+        modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface),
+    ) {
         ChatTopStatusBar(
             title = title,
             transportStatus = transportStatus,

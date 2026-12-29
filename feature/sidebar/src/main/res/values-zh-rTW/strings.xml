@@ -3,6 +3,7 @@
     <string name="conversation_list_title">會話</string>
     <string name="conversation_search_hint">搜尋會話</string>
     <string name="clear_search">清除搜尋</string>
+    <string name="close_conversation_search">關閉會話搜尋</string>
     <string name="conversation_empty">還沒有會話</string>
     <string name="conversation_no_results">沒有符合的會話</string>
     <string name="conversation_new_topic">建立新會話</string>

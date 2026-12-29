@@ -40,6 +40,8 @@
         <item quantity="one">%d tool</item>
         <item quantity="other">%d tools</item>
     </plurals>
+    <string name="composer_add_options">Opciones para añadir</string>
+    <string name="composer_commands">Comandos</string>
     <string name="slash_commands_label">Comandos con barra</string>
     <string name="slash_command_suggestion">%1$s. %2$s</string>
     <string name="skills_mentions_label">Habilidades</string>

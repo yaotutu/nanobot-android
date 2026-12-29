@@ -183,7 +183,7 @@ fun ConversationListDrawerContent(
                 }
             },
             actions = {
-                // 放大镜只负责打开搜索。展开以后由搜索框末尾唯一的清除按钮恢复完整列表。
+                // 放大镜只负责打开搜索。展开后始终可以用输入框末尾的按钮退出并恢复完整列表。
                 if (!searchVisible) {
                     IconButton(onClick = {
                         searchExpanded = true
@@ -355,7 +355,12 @@ private fun ConversationListContent(
                 state = queryState,
                 placeholder = stringResource(R.string.conversation_search_hint),
                 clearContentDescription = stringResource(R.string.clear_search),
-                onClear = onClearSearch,
+                closeContentDescriptionWhenEmpty = stringResource(R.string.close_conversation_search),
+                onClear = {
+                    // 点击尾部按钮时立即收起键盘，避免等待搜索栏退场动画才恢复列表高度。
+                    keyboard?.hide()
+                    onClearSearch()
+                },
                 containerColor = searchContainerColor,
                 // 关闭时立即撤销输入资格，退场中的编辑框仅用于绘制，避免残留焦点拖住键盘。
                 inputModifier = Modifier.focusRequester(focusRequester).focusProperties {

@@ -365,7 +365,9 @@ private fun ReadyRoot(
     val canUseDrawer = destination == AppDestination.CHAT && !wideChat
     val conversationDrawer = rememberConversationDrawer(canUseDrawer)
     val drawerState = conversationDrawer.state
-    val reminderVisible = showsConversationReminder(
+    // 命令面板属于聊天窗格，悬浮在窗格之上的快捷胶囊暂时让出交互层。
+    var commandPickerVisible by remember(authState.sessionEpoch) { mutableStateOf(false) }
+    val reminderVisible = !commandPickerVisible && showsConversationReminder(
         destination = destination,
         drawerAvailable = canUseDrawer,
         drawerCurrent = drawerState.currentValue,
@@ -574,6 +576,8 @@ private fun ReadyRoot(
                             conversationDrawer.dismissKeyboard()
                             appViewModel.openSettings(SETTINGS_SECTION_SYSTEM)
                         },
+                        selectedConversationKey = selectedKey,
+                        onCommandPickerVisibilityChange = { commandPickerVisible = it },
                         bottomNotice = { conversationNotice(Modifier.fillMaxWidth()) },
                     )
                 }

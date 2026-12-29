@@ -40,6 +40,8 @@
         <item quantity="one">%d tool</item>
         <item quantity="other">%d tools</item>
     </plurals>
+    <string name="composer_add_options">Opsi penambahan</string>
+    <string name="composer_commands">Perintah</string>
     <string name="slash_commands_label">Perintah garis miring</string>
     <string name="slash_command_suggestion">%1$s. %2$s</string>
     <string name="skills_mentions_label">Keahlian</string>

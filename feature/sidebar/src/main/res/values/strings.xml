@@ -6,6 +6,7 @@
     <string name="conversation_archive_back">Back to conversations</string>
     <string name="conversation_search_hint">Search conversations</string>
     <string name="clear_search">Clear search</string>
+    <string name="close_conversation_search">Close conversation search</string>
     <string name="conversation_empty">No conversations yet.</string>
     <string name="conversation_no_results">No matching conversations.</string>
     <string name="conversation_new_topic">New topic</string>

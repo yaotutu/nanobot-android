@@ -38,6 +38,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -80,6 +81,7 @@ internal fun ComposerTextField(
     editable: Boolean,
     sendAllowed: Boolean,
     onTextChange: (String, Int) -> Unit,
+    onFirstSlash: () -> Unit,
     onSend: () -> Unit,
 ) {
     val hasDraft =
@@ -121,8 +123,11 @@ internal fun ComposerTextField(
         onValueChange = { value ->
             // 必须先同步保存完整 TextFieldValue，再把业务需要的字段上报。这样即使 ViewModel
             // 更新触发整页重组，下一帧仍能把同一个 composition 返回给输入法。
+            // 只接受用户从空白编辑缓冲输入的首个斜杠。恢复草稿、插入命令以及取消后移动光标都不会重开面板。
+            val typedFirstSlash = localValue.text.isEmpty() && value.text == "/"
             localValue = value
             onTextChange(value.text, value.selection.end)
+            if (typedFirstSlash) onFirstSlash()
         },
         modifier =
             modifier.heightIn(min = 48.dp, max = 128.dp).semantics {
@@ -191,19 +196,29 @@ internal fun reconcileComposerFieldValue(
 }
 
 /**
- * 输入框左侧的“+”严格限定为附件菜单。
+ * 输入框左侧的“+”汇集低频动作，图片、文件与命令共用一个锚点。
  *
  * 采用自定义定位的 Popup，而不是直接使用 DropdownMenu 的默认窗口兜底策略。默认策略在底部
  * Composer 与输入法联动时可能把菜单回退到窗口顶部；这里仍保留 Popup 的焦点管理、返回键和
  * 点击外部关闭能力，只替换定位规则，让菜单始终贴近触发按钮。
  */
 @Composable
-internal fun AttachmentMenuButton(
+internal fun ComposerAddMenuButton(
     enabled: Boolean,
     onPickImages: () -> Unit,
     onPickFiles: () -> Unit,
+    commandEnabled: Boolean,
+    onOpenCommands: (() -> Unit)?,
 ) {
     val visibility = remember { MutableTransitionState(false) }
+    var openCommandsAfterClose by remember { mutableStateOf(false) }
+    LaunchedEffect(visibility.isIdle, visibility.currentState, openCommandsAfterClose) {
+        if (openCommandsAfterClose && visibility.isIdle && !visibility.currentState) {
+            // Popup 退场后再打开窗格内的命令面板，避免透明的旧窗口抢走首个点击或返回键。
+            openCommandsAfterClose = false
+            onOpenCommands?.invoke()
+        }
+    }
     Box {
         Surface(
             onClick = { visibility.targetState = true },
@@ -216,7 +231,9 @@ internal fun AttachmentMenuButton(
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Icon(
                     Icons.Rounded.Add,
-                    contentDescription = stringResource(R.string.add_attachment),
+                    contentDescription = stringResource(
+                        if (onOpenCommands == null) R.string.add_attachment else R.string.composer_add_options,
+                    ),
                     modifier = Modifier.size(22.dp),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -287,6 +304,17 @@ internal fun AttachmentMenuButton(
                                     onPickFiles()
                                 },
                             )
+                            if (onOpenCommands != null) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.composer_commands)) },
+                                    leadingIcon = { Icon(painterResource(R.drawable.ic_webui_terminal), null) },
+                                    enabled = visibility.targetState && commandEnabled,
+                                    onClick = {
+                                        openCommandsAfterClose = true
+                                        visibility.targetState = false
+                                    },
+                                )
+                            }
                         }
                     }
                 }

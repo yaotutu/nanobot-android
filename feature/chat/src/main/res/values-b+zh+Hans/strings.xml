@@ -51,6 +51,8 @@
         <item quantity="one">%d tool</item>
         <item quantity="other">%d tools</item>
     </plurals>
+    <string name="composer_add_options">添加选项</string>
+    <string name="composer_commands">命令</string>
     <string name="slash_commands_label">斜杠命令</string>
     <string name="slash_command_suggestion">%1$s。%2$s</string>
     <string name="skills_mentions_label">技能</string>
